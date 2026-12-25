@@ -246,6 +246,10 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         webView?.mediaCommand(MediaCommand.TOGGLE)
     }
 
+    override fun setAllowAutoplayMedia(allow: Boolean) {
+        webView?.settings?.mediaPlaybackRequiresUserGesture = !allow
+    }
+
     override fun stopPlayback() {
         webView?.mediaCommand(MediaCommand.STOP)
     }
