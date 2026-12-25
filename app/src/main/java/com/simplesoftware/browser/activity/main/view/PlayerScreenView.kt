@@ -131,10 +131,14 @@ class PlayerScreenView @JvmOverloads constructor(
     /** The activity is paused: so is the video, and the display gets its mode back */
     fun onPause() {
         player.pause()
+        player.setResumed(false)
         frameRates.pause()
     }
 
-    fun onResume() = frameRates.resume()
+    fun onResume() {
+        player.setResumed(true)
+        frameRates.resume()
+    }
 
     private fun render(state: NativePlayer.State?) {
         if (state == null) return

@@ -16,6 +16,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
 import com.simplesoftware.browser.utils.ExternalVideoPlayer
 import com.simplesoftware.browser.webengine.MediaState
 import com.simplesoftware.browser.webengine.PageVideo
@@ -50,6 +51,12 @@ class NativePlayer(private val context: Context) {
     /** Null while no video is open */
     val state: StateFlow<State?> = _state.asStateFlow()
     private var video: PageVideo? = null
+    private var session: MediaSession? = null
+    /** The activity is resumed: the session exists only then, so nothing can start the video in the background */
+    private var resumed = true
+
+    /** The Media3 session of the open video, while the activity is resumed; null otherwise */
+    val mediaSession: MediaSession? get() = session
 
     /** The ExoPlayer of the open video, for the view that shows it; null while no video is open */
     val exoPlayer: Player? get() = player
@@ -77,7 +84,29 @@ class NativePlayer(private val context: Context) {
         player.setMediaItem(item, (startPosition * 1000).toLong().coerceAtLeast(0))
         player.playWhenReady = true
         player.prepare()
+        startSession()
         update()
+    }
+
+    /**
+     * The activity is paused ([resumed] false) or resumed again. The session is released while paused: media
+     * keys and controllers that the system sends to the session can not start the video in the background
+     * (TV-NP). The media keys of the remote reach the app itself while it is in the foreground.
+     */
+    fun setResumed(resumed: Boolean) {
+        this.resumed = resumed
+        if (resumed) startSession() else stopSession()
+    }
+
+    private fun startSession() {
+        val player = player ?: return
+        if (!resumed || session != null) return
+        session = MediaSession.Builder(context, player).setId(SESSION_ID).build()
+    }
+
+    private fun stopSession() {
+        session?.release()
+        session = null
     }
 
     fun togglePlayback() {
@@ -143,6 +172,7 @@ class NativePlayer(private val context: Context) {
 
     /** Stops the playback and frees the decoders; [state] becomes null */
     fun release() {
+        stopSession()
         player?.removeListener(listener)
         player?.release()
         player = null
@@ -179,6 +209,7 @@ class NativePlayer(private val context: Context) {
 
     companion object {
         private const val USER_AGENT = "User-Agent"
+        private const val SESSION_ID = "SimpleBrowserPlayer"
 
         /** Streams by their manifests; files by what the server says */
         fun mimeType(kind: PageVideo.Kind): String? = when (kind) {
