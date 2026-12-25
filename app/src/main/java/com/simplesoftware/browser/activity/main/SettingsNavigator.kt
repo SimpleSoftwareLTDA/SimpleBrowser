@@ -51,7 +51,7 @@ class SettingsNavigator(
         INTERFACE, THEME, DARKENING, KEEP_SCREEN_ON, MATCH_FRAME_RATE,
         CURSOR_SPEED, CURSOR_ACCELERATION, JOYSTICK, SHORTCUT,
         CLEAR_CACHE, ENGINE_DEBUG, DOWNLOAD_FOLDER, PROXY, PROXY_TYPE, PROXY_HOST, PROXY_PORT, PROXY_USERNAME, PROXY_PASSWORD,
-        INFO, UPDATE, AUTO_UPDATE, UPDATE_CHANNEL,
+        INFO, INFO_TV_BRO, UPDATE, AUTO_UPDATE, UPDATE_CHANNEL,
         LINK_SOURCE, LINK_TV_BRO, LINK_LICENSE, LINK_THIRD_PARTY, LINK_PRIVACY
     }
 
@@ -1011,7 +1011,7 @@ class SettingsNavigator(
             Row.Info(Key.INFO, string(R.string.web_browser_optimized_for_tvs),
                 context.getString(R.string.settings_version_line, store.versionName, store.buildName, store.engineVersion)),
             //the license asks a modified version to state in its About screen that it uses TV Bro's sources
-            Row.Info(Key.INFO, string(R.string.settings_based_on_tv_bro), URL_TV_BRO)
+            Row.Info(Key.INFO_TV_BRO, string(R.string.settings_based_on_tv_bro), URL_TV_BRO)
         )))
         if (store.builtInUpdates) {
             val rows = ArrayList<Row>()
