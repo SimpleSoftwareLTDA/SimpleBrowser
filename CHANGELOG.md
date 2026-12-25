@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-12-25)
+
+- Improved the built-in Android TV video player: audio focus handling, keeping the screen on only during active playback, a live autoplay setting, Media3 `MediaSession` integration for remote and media keys, D-pad Up to show the seek bar without pausing, and an Aspect Ratio selector (`Fit`, `Fill`, `Zoom`) in the player menu with 16 translations.
+- Optimized memory and performance: fixed WebView teardown and cache leaks, tuned the TV player lifecycle and low-RAM buffers, improved memory trimming, optimized ad-block updates, startup database ordering, home favicons, element hiding, and TV pre-draw, started the WebView asynchronously, and lazy-inflated heavy screens.
+- Restored the upstream license text and added license and third-party notices in About.
+- Expanded the deterministic unit test suite (861 tests), resolved all Android Lint errors, and removed dead `HardwareCodecs` code.
+
 ## 1.1.3 (2026-11-01)
 
 - Aligned virtual cursor updates with display VSYNC (`postOnAnimation`) and cached cursor speed and acceleration settings in memory.
