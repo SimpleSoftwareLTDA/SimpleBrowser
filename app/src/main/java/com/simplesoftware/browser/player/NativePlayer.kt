@@ -173,7 +173,7 @@ class NativePlayer(private val context: Context) {
             ended = ended,
             error = player.playerError,
             tracks = player.currentTracks,
-            frameRate = (player as? ExoPlayer)?.videoFormat?.frameRate?.takeIf { it > 0 },
+            frameRate = player.videoFormat?.frameRate?.takeIf { it > 0 },
         )
     }
 

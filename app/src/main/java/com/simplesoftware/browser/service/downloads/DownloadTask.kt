@@ -92,7 +92,7 @@ abstract class DownloadTask(val download: Download, private val listener: Listen
                 }
                 download.bytesReceived = startOffset
                 runBlocking { repository.update(download) }
-                copy(input, output!!)
+                copy(input, output)
             }
             if (stopRequest == Stop.NONE) checkInputComplete()
         } catch (e: HttpException) {

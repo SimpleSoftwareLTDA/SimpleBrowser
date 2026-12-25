@@ -20,7 +20,7 @@ class PublicSuffixListTest {
         fun load() {
             //-PupdatePsl writes the asset from the list, for a new version of the list
             if (System.getProperty("adblock.updatePsl") == "true") {
-                assetFile.parentFile.mkdirs()
+                assetFile.parentFile?.mkdirs()
                 assetFile.writeBytes(PublicSuffixListCompiler.compile(listFile.readText()))
             }
             psl = PublicSuffixList.load(assetFile.readBytes())

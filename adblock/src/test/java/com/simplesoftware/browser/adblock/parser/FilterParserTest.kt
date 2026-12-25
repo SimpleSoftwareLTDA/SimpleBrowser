@@ -170,7 +170,7 @@ class FilterParserTest {
     fun domainOption() {
         val f = network("/ads.js\$domain=Example.com|~sub.example.com|пример.рф")
         assertEquals(listOf("example.com", "xn--e1afmkfd.xn--p1ai"), f.domains!!.include)
-        assertEquals(listOf("sub.example.com"), f.domains!!.exclude)
+        assertEquals(listOf("sub.example.com"), f.domains.exclude)
     }
 
     @Test
@@ -287,7 +287,7 @@ class FilterParserTest {
         val f = cosmetic("Example.com,~news.example.com,пример.рф##div[id^=\"ad-\"] > .banner")
         assertEquals("div[id^=\"ad-\"] > .banner", f.selector)
         assertEquals(listOf("example.com", "xn--e1afmkfd.xn--p1ai"), f.domains!!.include)
-        assertEquals(listOf("news.example.com"), f.domains!!.exclude)
+        assertEquals(listOf("news.example.com"), f.domains.exclude)
         assertFalse(f.isGeneric)
     }
 

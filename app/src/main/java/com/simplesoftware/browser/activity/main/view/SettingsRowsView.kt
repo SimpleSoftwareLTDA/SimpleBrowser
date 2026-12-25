@@ -182,8 +182,8 @@ class SettingsRowsView @JvmOverloads constructor(
             }
             if (touch && view is LinearLayout) {
                 //the segments fill a line under the text
-                (view as LinearLayout).orientation = VERTICAL
-                (view as LinearLayout).gravity = android.view.Gravity.START
+                view.orientation = VERTICAL
+                view.gravity = android.view.Gravity.START
                 llSegments.layoutParams = (llSegments.layoutParams as MarginLayoutParams).apply {
                     width = LayoutParams.MATCH_PARENT
                     marginStart = 0
