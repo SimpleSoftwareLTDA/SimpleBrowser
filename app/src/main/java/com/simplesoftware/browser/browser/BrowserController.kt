@@ -58,6 +58,8 @@ class BrowserController : ActiveModel() {
         const val BLANK_URL = "about:blank"
         /** Minimum interval between trailing blocked-ad counter UI updates during ad bursts */
         internal const val BLOCKED_ADS_PUBLISH_DELAY_MS = 150L
+        /** Short settle delay so background persistence does not contend with tab switches or activity pause */
+        internal const val DEFERRED_SAVE_DELAY_MS = 1_500L
     }
 
     /**
@@ -103,6 +105,10 @@ class BrowserController : ActiveModel() {
     val homePageLinks = HomePageLinks(config, data.history, data.favorites)
     private val historyLogger = VisitedHistoryLogger(modelScope, data.history)
     private var historyLoaded = false
+    private var pausedTab: BrowserTab? = null
+    private var pausedTabUrl: String? = null
+    private var activityStopped = false
+    private val pendingThumbnails = HashMap<BrowserTab, Bitmap>()
 
     init {
         currentTab.subscribe({ publishState() }, false)
@@ -169,8 +175,9 @@ class BrowserController : ActiveModel() {
 
     /**
      * Stores the tab: its database row and, if [withFiles], its engine state and changed thumbnail.
+     * When [defer] is true, the write waits briefly so it does not compete with foreground page loads.
      */
-    fun saveTab(tab: BrowserTab, withFiles: Boolean = true): Job {
+    fun saveTab(tab: BrowserTab, withFiles: Boolean = true, defer: Boolean = false): Job {
         //the tab as it is now: it may change (or drop its state and thumbnail) before the write runs
         val snapshot = tab.toEntity()
         val files = if (withFiles) {
@@ -183,7 +190,10 @@ class BrowserController : ActiveModel() {
         } else {
             null
         }
-        return writes.enqueue { writeTab(tab, snapshot, files) }
+        files?.thumbnail?.let { pendingThumbnails[tab] = it }
+        return writes.enqueue(delayMs = if (defer) DEFERRED_SAVE_DELAY_MS else 0L) {
+            writeTab(tab, snapshot, files)
+        }
     }
 
     private class TabFilesSnapshot(val state: Any?, val enginePrefix: String?, val thumbnail: Bitmap?)
@@ -205,6 +215,9 @@ class BrowserController : ActiveModel() {
             }
             tab.wvStateFileName = stateFile
             tab.thumbnailHash = thumbnailName
+            if (files.thumbnail != null && pendingThumbnails[tab] === files.thumbnail) {
+                pendingThumbnails.remove(tab)
+            }
         }
 
         val entity = snapshot.copy(id = tab.id, wvStateFileName = tab.wvStateFileName, thumbnailHash = tab.thumbnailHash)
@@ -216,6 +229,11 @@ class BrowserController : ActiveModel() {
 
     private fun removeTabs(tabs: List<BrowserTab>) {
         for (tab in tabs) {
+            pendingThumbnails.remove(tab)
+            if (pausedTab === tab) {
+                pausedTab = null
+                pausedTabUrl = null
+            }
             if (tab.isWebEngineCreated) {
                 tab.webEngine.onDetachFromWindow(completely = true, destroyTab = true)
             }
@@ -242,6 +260,9 @@ class BrowserController : ActiveModel() {
 
     fun onCloseAllTabs(): Job {
         val tabsClone = ArrayList(tabsStates)
+        pendingThumbnails.clear()
+        pausedTab = null
+        pausedTabUrl = null
         for (tab in tabsClone) {
             if (tab.isWebEngineCreated) {
                 tab.webEngine.onDetachFromWindow(completely = true, destroyTab = true)
@@ -270,7 +291,18 @@ class BrowserController : ActiveModel() {
         }
     }
 
+    fun onActivityStart() {
+        activityStopped = false
+    }
+
+    fun onActivityStop() {
+        activityStopped = true
+    }
+
     fun onActivityResume() {
+        pausedTab = null
+        pausedTabUrl = null
+        activityStopped = false
         currentTab.value?.webEngine?.onResume()
     }
 
@@ -278,15 +310,19 @@ class BrowserController : ActiveModel() {
         currentTab.value?.apply {
             webEngine.onPause()
             onPause()
-            saveTab(this@apply)
+            pausedTab = this
+            pausedTabUrl = url
+            saveTab(this@apply, defer = !activityStopped)
         }
     }
 
     /**
-     * Loads the saved thumbnail of the tab if it has none in memory.
+     * Loads the saved thumbnail of the tab if it has none in memory (falling back to any
+     * bitmap still awaiting a deferred disk write).
      */
     suspend fun loadThumbnail(tab: BrowserTab): Bitmap? {
         tab.thumbnail?.let { return it }
+        pendingThumbnails[tab]?.let { return it }
         val name = tab.thumbnailHash ?: return null
         val thumbnail = withContext(Dispatchers.IO) { tabFiles.loadThumbnail(name) }
         if (tab.thumbnail == null) {
@@ -601,8 +637,13 @@ class BrowserController : ActiveModel() {
                 //its engine will not report the end of the loading
                 loading = false
                 webEngine.onDetachFromWindow(completely = false, destroyTab = false)
-                onPause()
-                saveTab(this@apply)
+                val alreadyPaused = pausedTab === this && pausedTabUrl == url && savedState != null
+                pausedTab = null
+                pausedTabUrl = null
+                if (!alreadyPaused) {
+                    onPause()
+                }
+                saveTab(this@apply, withFiles = !alreadyPaused, defer = !activityStopped)
             }
 
             newTab.selected = true
@@ -633,7 +674,7 @@ class BrowserController : ActiveModel() {
         if (switched) {
             //the selection (and a new tab) is kept even if the process is killed without a pause;
             //its files did not change: the engine state was just restored from them
-            saveTab(newTab, withFiles = false)
+            saveTab(newTab, withFiles = false, defer = !activityStopped)
             //the site settings of a page that is not loaded again
             modelScope.launch {
                 loadHostConfig(newTab)

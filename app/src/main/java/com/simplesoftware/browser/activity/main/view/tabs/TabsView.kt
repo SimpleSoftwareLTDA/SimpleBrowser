@@ -140,12 +140,21 @@ class TabsView @JvmOverloads constructor(
     }
   }
 
+  override fun onVisibilityChanged(changedView: View, visibility: Int) {
+    super.onVisibilityChanged(changedView, visibility)
+    if (visibility == View.VISIBLE && isShown && ::controller.isInitialized) {
+      scrollToSeeCurrentTab()
+    }
+  }
+
   private fun scrollToSeeCurrentTab() {
+    val pos = current
+    if (pos < 0 || !isShown) return
     val lm = (vb.rvTabs.layoutManager as LinearLayoutManager)
-    if (current < lm.findFirstCompletelyVisibleItemPosition() ||
-      current > lm.findLastCompletelyVisibleItemPosition()
+    if (pos < lm.findFirstCompletelyVisibleItemPosition() ||
+      pos > lm.findLastCompletelyVisibleItemPosition()
     ) {
-      vb.rvTabs.scrollToPosition(current)
+      vb.rvTabs.scrollToPosition(pos)
     }
   }
 

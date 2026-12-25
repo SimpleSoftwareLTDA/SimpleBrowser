@@ -35,7 +35,8 @@
         android:background="?attr/tbColorDsBgChrome"
         android:elevation="5dp"
         android:clipChildren="false"
-        android:clipToPadding="false">
+        android:clipToPadding="false"
+        android:visibility="gone">
 
         <com.simplesoftware.browser.activity.main.view.ActionBar
             android:id="@+id/vActionBar"

@@ -44,7 +44,11 @@ class FakeWebEngine(val tab: BrowserTab) : WebEngine, SiteViewSupport {
 
     override fun getWebEngineName(): String = "Fake"
     override var stateFilePrefix: String = ""
-    override fun saveState(): Any = "state of ${tab.url}"
+    var saveStateCount = 0
+    override fun saveState(): Any {
+        saveStateCount++
+        return "state of ${tab.url}"
+    }
     override fun restoreState(savedInstanceState: Any) { log += "restoreState" }
     override fun stateFromBytes(bytes: ByteArray): Any = String(bytes)
     override fun loadUrl(url: String) { loadedUrls += url }

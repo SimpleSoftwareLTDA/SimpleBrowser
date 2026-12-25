@@ -447,7 +447,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
     }
 
-    private fun handleIntent(intent: Intent) = traceSection("MainActivity.handleIntent") {
+    private fun handleIntent(intent: Intent): Unit = traceSection("MainActivity.handleIntent") {
         Log.d(TAG, "handleIntent: " + intent.data?.buildUpon()?.fragment(null)?.build())
         val url = intent.data.toString()
         if (SyncLink.isSyncUrl(url) && shell.handleSyncLink(SyncLink.parse(url))) {
@@ -576,10 +576,12 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     override fun onStart() {
         super.onStart()
         downloadLauncher.onActivityStarted()
+        controller.onActivityStart()
     }
 
     override fun onStop() {
         super.onStop()
+        controller.onActivityStop()
         downloadLauncher.onActivityStopped()
         //the home screen shows now: its channels get what changed (the tabs once their files are written)
         val container = SimpleBrowser.container

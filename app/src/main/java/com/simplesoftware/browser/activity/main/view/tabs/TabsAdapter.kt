@@ -75,10 +75,19 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
     }
 
     override fun onBindViewHolder(holder: TabViewHolder, position: Int) {
-        holder.bind(tabsCopy[position])
+        holder.bind(tabsCopy[position], isPayloadUpdate = false)
+    }
+
+    override fun onBindViewHolder(holder: TabViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_UPDATE }) {
+            holder.bind(tabsCopy[position], isPayloadUpdate = true)
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
     }
 
     override fun onViewRecycled(holder: TabViewHolder) {
+        super.onViewRecycled(holder)
         holder.recycle()
     }
 
@@ -137,7 +146,7 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
             }
         }
 
-        fun bind(tabState: BrowserTab) {
+        fun bind(tabState: BrowserTab, isPayloadUpdate: Boolean = false) {
             boundTab = tabState
             vb.root.tag = tabState
 
@@ -151,10 +160,13 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
             }
 
             val url = tabState.url
+            val urlChanged = boundFaviconUrl != url
             if (url == Config.HOME_PAGE_URL || url == Config.HOME_URL_ALIAS) {
                 cancelFaviconJob()
                 boundFaviconUrl = url
-                vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
+                if (urlChanged || !isPayloadUpdate) {
+                    vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
+                }
                 return
             }
 
@@ -167,15 +179,20 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
                 return
             }
 
-            if (boundFaviconUrl == url && faviconJob?.isActive == true) return
+            if (!urlChanged && faviconJob?.isActive == true) return
+            if (!urlChanged && isPayloadUpdate) return
             cancelFaviconJob()
             boundFaviconUrl = url
             vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
-            val scope = (itemView.activity as AppCompatActivity).lifecycleScope
+            val scope = (itemView.activity as? AppCompatActivity)?.lifecycleScope ?: return
             faviconJob = scope.launch(Dispatchers.Main) {
                 val favicon = FaviconsPool.get(url)
                 val ts = boundTab ?: return@launch
-                if (url != ts.url || !itemView.isAttachedToWindow) return@launch
+                if (url != ts.url) return@launch
+                if (!itemView.isAttachedToWindow) {
+                    boundFaviconUrl = null
+                    return@launch
+                }
                 if (favicon != null) {
                     vb.ivFavicon.setImageBitmap(favicon)
                 }

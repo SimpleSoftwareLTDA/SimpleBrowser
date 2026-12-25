@@ -24,7 +24,9 @@ class TvLayoutOptimizationTest {
         try {
             val root = controller.get().layoutInflater.inflate(R.layout.activity_main, null)
             assertTrue("Expected FrameLayout root", root is FrameLayout)
-            assertTrue("Expected LinearLayout rlActionBar", root.findViewById<View>(R.id.rlActionBar) is LinearLayout)
+            val actionBar = root.findViewById<View>(R.id.rlActionBar)
+            assertTrue("Expected LinearLayout rlActionBar", actionBar is LinearLayout)
+            assertEquals(View.GONE, actionBar.visibility)
             assertEquals(View.GONE, root.findViewById<View>(R.id.progressBar).visibility)
 
             val hintLp = root.findViewById<View>(R.id.vPageVideoHint).layoutParams as FrameLayout.LayoutParams
