@@ -43,8 +43,25 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :adblock:testDebugUnitTest :app:common:testDebugUnitTest :app:testGenericDebugUnitTest
 
+      - name: Build unsigned release (verify R8/ProGuard)
+        run: ./gradlew :app:assembleGenericRelease
+
       - name: Run lint
         run: ./gradlew :app:lintGenericDebug
 
-      - name: Build unsigned release (verify R8/ProGuard)
-        run: ./gradlew :app:assembleGenericRelease
+      - name: Print lint errors
+        if: failure()
+        shell: bash
+        run: |
+          REPORT="app/build/intermediates/lint_intermediate_text_report/genericDebug/lintReportGenericDebug/lint-results-genericDebug.txt"
+          if [ -f "$REPORT" ]; then
+            python3 - "$REPORT" <<'EOF'
+          import pathlib, re, sys
+          text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          blocks = re.split(r"(?=^/|^[^ \t\n].*:\s+(?:Error|Warning|Information|Hint):)", text, flags=re.MULTILINE)
+          for b in blocks:
+              if ": Error:" in b.splitlines()[0] if b.splitlines() else False:
+                  print(b.rstrip())
+                  print("---")
+          EOF
+          fi
