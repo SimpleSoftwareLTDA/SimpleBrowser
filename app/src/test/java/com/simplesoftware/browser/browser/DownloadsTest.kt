@@ -1,6 +1,5 @@
 package com.simplesoftware.browser.browser
 
-import android.webkit.MimeTypeMap
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.webengine.DownloadRequest
 import org.junit.Assert.assertEquals
@@ -11,7 +10,6 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayInputStream
 
 @RunWith(RobolectricTestRunner::class)
@@ -68,7 +66,6 @@ class DownloadsTest {
 
     @Test
     fun linkDownloadGetsMimeTypeFromExtension() {
-        shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("apk", "application/vnd.android.package-archive")
         val request = DownloadRequest.forLink("https://site.com/app.apk", "https://site.com/", "UA", "sid=1")
         assertEquals("application/vnd.android.package-archive", request.mimeType)
         assertEquals("https://site.com/", request.referer)

@@ -173,7 +173,7 @@ class PhoneHistoryView @JvmOverloads constructor(
         screen?.let { renderHeader(it) }
         vb.etSearch.requestFocus()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(vb.etSearch, InputMethodManager.SHOW_IMPLICIT)
+        imm.showSoftInput(vb.etSearch, 0)
     }
 
     private fun closeSearch() {

@@ -68,8 +68,10 @@ class AutoUpdateModel: ActiveModel() {
 
                 val canInstallFromOtherSources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     activity.packageManager.canRequestPackageInstalls()
-                } else
+                } else {
+                    @Suppress("DEPRECATION")
                     Settings.Secure.getInt(activity.contentResolver, Settings.Secure.INSTALL_NON_MARKET_APPS) == 1
+                }
 
                 if (canInstallFromOtherSources) {
                     modelScope.launch(Dispatchers.Main) {
