@@ -173,6 +173,8 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
   [ui-and-settings.md](docs/architecture/ui-and-settings.md#look)
 - **Memory:** `onTrimMemory`, favicon and thumbnail eviction.
   [ui-and-settings.md](docs/architecture/ui-and-settings.md#memory-trimming)
+- **Baseline and Startup Profiles:** `:baselineprofile` generators, regeneration on a managed device.
+  [baseline-profiles.md](docs/architecture/baseline-profiles.md)
 
 ## Release
 
