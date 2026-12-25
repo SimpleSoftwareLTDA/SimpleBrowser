@@ -21,6 +21,7 @@ import androidx.media3.session.MediaSession
 import com.simplesoftware.browser.utils.ExternalVideoPlayer
 import com.simplesoftware.browser.webengine.MediaState
 import com.simplesoftware.browser.webengine.PageVideo
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +54,8 @@ class NativePlayer(private val context: Context) {
     val state: StateFlow<State?> = _state.asStateFlow()
     private var video: PageVideo? = null
     private var session: MediaSession? = null
+    /** The id of the session of this player: Media3 refuses two sessions with the same id in the process */
+    private val sessionId = "$SESSION_ID-${nextSessionId.incrementAndGet()}"
     /**
      * The activity is resumed: the session exists only then, so nothing can start the video in the background.
      * False until the view tells it ([setResumed]), so no session exists before the first resume.
@@ -109,7 +112,7 @@ class NativePlayer(private val context: Context) {
     private fun startSession() {
         val player = player ?: return
         if (!resumed || session != null) return
-        session = MediaSession.Builder(context, player).setId(SESSION_ID).build()
+        session = MediaSession.Builder(context, player).setId(sessionId).build()
     }
 
     private fun stopSession() {
@@ -218,6 +221,7 @@ class NativePlayer(private val context: Context) {
     companion object {
         private const val USER_AGENT = "User-Agent"
         private const val SESSION_ID = "SimpleBrowserPlayer"
+        private val nextSessionId = AtomicInteger()
 
         private val AUDIO_ATTRIBUTES = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
