@@ -15,9 +15,12 @@ import androidx.media3.ui.PlayerView
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.player.NativePlayer
 import com.simplesoftware.browser.webengine.PageVideo
+import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -26,7 +29,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
-import java.io.File
+import java.net.InetSocketAddress
+import java.util.concurrent.CountDownLatch
 import java.time.Duration
 
 /**
@@ -38,8 +42,23 @@ class PlayerScreenViewControlsTest {
     private lateinit var controller: ActivityController<AppCompatActivity>
     private lateinit var view: PlayerScreenView
 
+    /**
+     * A server on the loopback that does not answer until the test ends: the video keeps buffering, with
+     * playWhenReady, and never fails, so no source error comes later on the loading thread and shows the error
+     * panel, which would take the keys (a local file fails to decode in Robolectric, at a time of its own)
+     */
+    private val serverRelease = CountDownLatch(1)
+    private lateinit var server: HttpServer
+
     @Before
     fun openThePlayer() {
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            serverRelease.await()
+            ex.sendResponseHeaders(404, -1)
+            ex.close()
+        }
+        server.start()
         controller = Robolectric.buildActivity(AppCompatActivity::class.java).setup()
         val activity = controller.get()
         view = PlayerScreenView(activity)
@@ -49,8 +68,8 @@ class PlayerScreenViewControlsTest {
             override fun openInOtherApp(video: PageVideo): Boolean = false
             override fun onClosed() {}
         })
-        view.show(localVideo())
-        playWithoutDecoding()
+        view.show(bufferingVideo())
+        awaitBuffering()
         layout()
     }
 
@@ -58,39 +77,35 @@ class PlayerScreenViewControlsTest {
     fun closeThePlayer() {
         view.close()
         controller.close()
+        serverRelease.countDown()
+        server.stop(0)
     }
 
-    private fun localVideo(): PageVideo {
-        val file = File.createTempFile("video", ".mp4").apply { writeBytes(ByteArray(16)); deleteOnExit() }
-        return PageVideo(file.toURI().toString(), PageVideo.Kind.FILE)
-    }
+    private fun bufferingVideo() =
+        PageVideo("http://127.0.0.1:" + server.address.port + "/movie.mp4", PageVideo.Kind.FILE)
 
-    /**
-     * Robolectric has no media decoder, so the local file ends in a source error and the error panel takes the
-     * keys. The screen is put in the state of a video that plays: no error, the media with the keys.
-     */
-    private fun playWithoutDecoding() {
-        val field = NativePlayer::class.java.getDeclaredField("_state").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val flow = field.get(player()) as kotlinx.coroutines.flow.MutableStateFlow<NativePlayer.State?>
-        val current = flow.value!!
-        flow.value = current.copy(error = null, media = current.media.copy(playing = true, duration = 600.0))
+    /** Waits until the player reports the video buffering and ready to play, and the screen has taken that state */
+    private fun awaitBuffering() {
+        val end = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            val state = player().state.value
+            if (state != null && state.buffering && state.error == null && exo().playWhenReady) break
+            Thread.sleep(20)
+        }
         shadowOf(Looper.getMainLooper()).idle()
-        keys().setMedia(flow.value!!.media)
-        view.findViewById<View>(R.id.llError).isVisible = false
+        val state = player().state.value
+        assertNotNull(state)
+        assertTrue("buffering", state!!.buffering)
+        assertNull(state.error)
+        assertTrue(exo().playWhenReady)
+        assertTrue(state.media.playing)
+        assertFalse(view.findViewById<View>(R.id.llError).isVisible)
     }
 
     private fun keys(): com.simplesoftware.browser.activity.main.VideoModeController =
         PlayerScreenView::class.java.getDeclaredField("keys").apply { isAccessible = true }
             .get(view) as com.simplesoftware.browser.activity.main.VideoModeController
-
-    /** Pauses, as OK does; with the source error of Robolectric, OK would prepare the video again instead */
-    private fun pauseTheVideo() {
-        player().pause()
-        shadowOf(Looper.getMainLooper()).idle()
-        keys().setMedia(player().state.value!!.media.copy(playing = false, duration = 600.0))
-        view.findViewById<View>(R.id.llError).isVisible = false
-    }
 
     private fun layout() {
         val root = controller.get().window.decorView
@@ -187,7 +202,7 @@ class PlayerScreenViewControlsTest {
 
     @Test
     fun upWhilePausedKeepsTheVideoPausedAndTheBarShown() {
-        pauseTheVideo()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertFalse(exo().playWhenReady)
         idle(VideoModeHintWait)
         assertTrue(osd.isVisible)
@@ -213,10 +228,10 @@ class PlayerScreenViewControlsTest {
         assertTrue(menu.isOpen)
         menu.hide()
         assertTrue(exo().playWhenReady)
-        //OK plays and pauses: the keys still reach the controller of the keys
         assertTrue(press(KeyEvent.KEYCODE_DPAD_CENTER))
-        pauseTheVideo()
         assertFalse(exo().playWhenReady)
+        assertTrue(press(KeyEvent.KEYCODE_DPAD_CENTER))
+        assertTrue(exo().playWhenReady)
     }
 
     @Test
@@ -280,7 +295,8 @@ class PlayerScreenViewControlsTest {
         openAspectRatioOptions()
         clickMenuRow("Fill")
         assertEquals(AspectRatioFrameLayout.RESIZE_MODE_FILL, playerView.resizeMode)
-        view.show(localVideo())
+        view.show(bufferingVideo())
+        awaitBuffering()
         assertEquals(PlayerScreenView.AspectRatio.FIT, view.aspectRatio)
         assertEquals(AspectRatioFrameLayout.RESIZE_MODE_FIT, playerView.resizeMode)
     }
