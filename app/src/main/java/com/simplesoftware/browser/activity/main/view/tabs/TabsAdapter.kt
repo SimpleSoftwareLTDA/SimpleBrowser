@@ -1,6 +1,7 @@
 package com.simplesoftware.browser.activity.main.view.tabs
 
 import android.graphics.Outline
+import android.net.Uri
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -19,6 +20,7 @@ import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.singleton.FaviconsPool
 import com.simplesoftware.browser.utils.activity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 
@@ -29,6 +31,12 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
          * so a focused tab keeps the focus
          */
         const val PAYLOAD_UPDATE = "update"
+
+        internal val OVAL_OUTLINE_PROVIDER = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setOval(0, 0, view.width, view.height)
+            }
+        }
     }
 
     var controller: BrowserController? = null
@@ -67,7 +75,20 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
     }
 
     override fun onBindViewHolder(holder: TabViewHolder, position: Int) {
-        holder.bind(tabsCopy[position])
+        holder.bind(tabsCopy[position], isPayloadUpdate = false)
+    }
+
+    override fun onBindViewHolder(holder: TabViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_UPDATE }) {
+            holder.bind(tabsCopy[position], isPayloadUpdate = true)
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
+    }
+
+    override fun onViewRecycled(holder: TabViewHolder) {
+        super.onViewRecycled(holder)
+        holder.recycle()
     }
 
     override fun getItemCount(): Int {
@@ -84,43 +105,17 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
 
     inner class TabViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         val vb = ViewHorizontalWebtabItemBinding.bind(itemView)
+        private var boundTab: BrowserTab? = null
+        private var faviconJob: Job? = null
+        private var boundFaviconUrl: String? = null
 
         init {
-            vb.ivFavicon.outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setOval(0, 0, view.width, view.height)
-                }
-            }
+            vb.ivFavicon.outlineProvider = OVAL_OUTLINE_PROVIDER
             vb.ivFavicon.clipToOutline = true
-        }
-
-        fun bind(tabState: BrowserTab) {
-            vb.root.tag = tabState
-
-            vb.tvTitle.text = tabState.title
-            //the current tab looks selected; the focused one has the focus look
-            vb.root.isActivated = tabState == controller?.currentTab?.value
-
-            vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
-
-            val url = tabState.url
-            if (url != Config.HOME_PAGE_URL && url != Config.HOME_URL_ALIAS) {
-                val scope = (itemView.activity as AppCompatActivity).lifecycleScope
-                scope.launch(Dispatchers.Main) {
-                    val favicon = FaviconsPool.get(url)
-                    val ts = vb.root.tag as BrowserTab
-                    if (url != ts.url) return@launch //url was changed while loading favicon
-                    if (!itemView.isAttachedToWindow) return@launch
-                    favicon?.let {
-                        vb.ivFavicon.setImageBitmap(it)
-                    } ?: run {
-                        vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
-                    }
-                }
-            }
 
             //focusing a tab previews it
-            vb.root.setOnFocusChangeListener { v, hasFocus ->
+            vb.root.setOnFocusChangeListener { _, hasFocus ->
+                val tabState = boundTab ?: return@setOnFocusChangeListener
                 if (hasFocus && previewed != tabState) {
                     previewed = tabState
                     listener?.onTitleChanged(tabState.position)
@@ -129,10 +124,12 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
 
             //OK switches to it
             vb.root.setOnClickListener {
+                val tabState = boundTab ?: return@setOnClickListener
                 listener?.onTitleSelected(tabState.position)
             }
 
             vb.root.setOnLongClickListener {
+                val tabState = boundTab ?: return@setOnLongClickListener false
                 listener?.showTabMenu(tabState, vb.root)
                 true
             }
@@ -141,11 +138,76 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
                 if (keyCode != KeyEvent.KEYCODE_DPAD_DOWN && keyCode != KeyEvent.KEYCODE_MENU) {
                     return@setOnKeyListener false
                 }
+                val tabState = boundTab ?: return@setOnKeyListener false
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                     listener?.showTabMenu(tabState, vb.root)
                 }
                 true
             }
+        }
+
+        fun bind(tabState: BrowserTab, isPayloadUpdate: Boolean = false) {
+            boundTab = tabState
+            vb.root.tag = tabState
+
+            if (vb.tvTitle.text != tabState.title) {
+                vb.tvTitle.text = tabState.title
+            }
+            //the current tab looks selected; the focused one has the focus look
+            val isCurrent = tabState == controller?.currentTab?.value
+            if (vb.root.isActivated != isCurrent) {
+                vb.root.isActivated = isCurrent
+            }
+
+            val url = tabState.url
+            val urlChanged = boundFaviconUrl != url
+            if (url == Config.HOME_PAGE_URL || url == Config.HOME_URL_ALIAS) {
+                cancelFaviconJob()
+                boundFaviconUrl = url
+                if (urlChanged || !isPayloadUpdate) {
+                    vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
+                }
+                return
+            }
+
+            val host = Uri.parse(url).host
+            val cached = host?.let { FaviconsPool.cachedBitmap(it) }
+            if (cached != null) {
+                cancelFaviconJob()
+                boundFaviconUrl = url
+                vb.ivFavicon.setImageBitmap(cached)
+                return
+            }
+
+            if (!urlChanged && faviconJob?.isActive == true) return
+            if (!urlChanged && isPayloadUpdate) return
+            cancelFaviconJob()
+            boundFaviconUrl = url
+            vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
+            val scope = (itemView.activity as? AppCompatActivity)?.lifecycleScope ?: return
+            faviconJob = scope.launch(Dispatchers.Main) {
+                val favicon = FaviconsPool.get(url)
+                val ts = boundTab ?: return@launch
+                if (url != ts.url) return@launch
+                if (!itemView.isAttachedToWindow) {
+                    boundFaviconUrl = null
+                    return@launch
+                }
+                if (favicon != null) {
+                    vb.ivFavicon.setImageBitmap(favicon)
+                }
+            }
+        }
+
+        fun recycle() {
+            cancelFaviconJob()
+            boundTab = null
+            boundFaviconUrl = null
+        }
+
+        private fun cancelFaviconJob() {
+            faviconJob?.cancel()
+            faviconJob = null
         }
     }
 }

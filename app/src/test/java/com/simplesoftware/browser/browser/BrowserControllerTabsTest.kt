@@ -449,4 +449,91 @@ class BrowserControllerTabsTest {
         controller.onDetachActivity(host)
         assertNull(controller.viewHost)
     }
+
+    @Test
+    fun changeTabRightAfterActivityPauseSkipsDuplicateSaveStateAndPersistsSelection() {
+        val (a) = open("https://a.com/")
+        awaitWrites()
+        a.fakeEngine.saveStateCount = 0
+
+        controller.onActivityPause()
+        assertEquals(1, a.fakeEngine.saveStateCount)
+
+        controller.openInNewTab("https://b.com/", 1, navigateImmediately = true)
+        //a was just paused by onActivityPause: changeTab must not call saveState a second time
+        assertEquals(1, a.fakeEngine.saveStateCount)
+
+        awaitWrites()
+        assertEquals(mapOf("https://a.com/" to false, "https://b.com/" to true), storedSelection())
+    }
+
+    @Test
+    fun changeTabAfterUrlChangedWhilePausedSavesNewState() {
+        val (a) = open("https://a.com/")
+        awaitWrites()
+        a.fakeEngine.saveStateCount = 0
+
+        controller.onActivityPause()
+        assertEquals(1, a.fakeEngine.saveStateCount)
+
+        a.url = "https://a.com/updated"
+        controller.openInNewTab("https://b.com/", 1, navigateImmediately = true)
+        assertEquals(2, a.fakeEngine.saveStateCount)
+    }
+
+    @Test
+    fun changeTabAfterActivityResumeSavesStateNormally() {
+        val (a) = open("https://a.com/")
+        awaitWrites()
+        a.fakeEngine.saveStateCount = 0
+
+        controller.onActivityPause()
+        controller.onActivityResume()
+        assertEquals(1, a.fakeEngine.saveStateCount)
+
+        controller.openInNewTab("https://b.com/", 1, navigateImmediately = true)
+        assertEquals(2, a.fakeEngine.saveStateCount)
+    }
+
+    @Test
+    fun loadThumbnailReturnsPendingBitmapBeforeDeferredWriteFinishes() {
+        val (a) = open("https://a.com/")
+        val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.RGB_565)
+        a.updateThumbnail(bitmap)
+
+        controller.saveTab(a, withFiles = true, defer = true)
+        // Simulates trimMemory or onPageFinished clearing in-memory thumbnail before disk write completes
+        a.thumbnail = null
+
+        var loaded: android.graphics.Bitmap? = null
+        val job = SimpleBrowser.container.appScope.launch {
+            loaded = controller.loadThumbnail(a)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(job.isCompleted)
+        assertSame(bitmap, loaded)
+
+        awaitWrites()
+        assertFalse(a.thumbnailHash.isNullOrEmpty())
+    }
+
+    @Test
+    fun changeTabAfterActivityStopSavesWithoutDeferDelay() {
+        val (a) = open("https://a.com/")
+        awaitWrites()
+        a.fakeEngine.saveStateCount = 0
+
+        controller.onActivityStop()
+        val b = controller.openInNewTab("https://b.com/", 1, navigateImmediately = true)!!
+        assertEquals(1, a.fakeEngine.saveStateCount)
+
+        // Wait briefly without calling awaitPending(): immediate enqueue must complete without the 1.5s delay
+        val deadline = System.currentTimeMillis() + 500L
+        while (storedSelection()["https://b.com/"] != true && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertEquals(b.url, "https://b.com/")
+        assertEquals(mapOf("https://a.com/" to false, "https://b.com/" to true), storedSelection())
+    }
 }

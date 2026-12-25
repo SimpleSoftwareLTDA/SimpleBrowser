@@ -22,7 +22,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
 import androidx.appcompat.app.AlertDialog
-import androidx.core.view.isInvisible
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -61,6 +61,7 @@ import com.simplesoftware.browser.sync.SyncSettings
 import com.simplesoftware.browser.sync.SyncTab
 import com.simplesoftware.browser.utils.VoiceSearchHelper
 import com.simplesoftware.browser.utils.BaseAnimationListener
+import com.simplesoftware.browser.utils.traceSection
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
 import com.simplesoftware.browser.webengine.CursorModes
 import com.simplesoftware.browser.webengine.EngineUiHost
@@ -249,6 +250,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         val name = tab.title.ifEmpty { tab.url }
         NotificationView.show(vb.rlRoot, R.drawable.ic_close, activity.getString(R.string.tab_closed, name))
     }
+
+    /** Tracks the requested overlay state so a deferred pre-draw animation cannot re-show after hide */
+    private var menuWantedVisible = false
 
     /** The focused tab of the strip that the "Tab options" hint is under (Down opens its menu) */
     private var tabOptionsHintAnchor: View? = null
@@ -841,7 +845,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     //after the listeners: properties are initialized in their order
     init {
         vb.ivMiniatures.visibility = View.INVISIBLE
-        vb.rlActionBar.visibility = View.INVISIBLE
+        vb.rlActionBar.visibility = View.GONE
         vb.progressBar.visibility = View.GONE
 
         vb.vTabs.listener = tabsListener
@@ -890,10 +894,22 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
     }
 
+    private fun positionUnderMenu(view: View, targetHeight: Int = vb.flWebViewContainer.height) {
+        val barHeight = vb.rlActionBar.height.toFloat()
+        if (view.translationY != barHeight) view.translationY = barHeight
+        val lp = view.layoutParams
+        if (lp.height != targetHeight) {
+            lp.height = targetHeight
+            view.layoutParams = lp
+        }
+    }
+
     private fun fitThumbnailUnderMenu() {
-        if (!vb.rlActionBar.isVisible || !vb.ivMiniatures.isVisible) return
-        vb.ivMiniatures.layoutParams = vb.ivMiniatures.layoutParams.apply { height = vb.flWebViewContainer.height }
-        vb.ivMiniatures.translationY = vb.rlActionBar.height.toFloat()
+        if (!vb.rlActionBar.isVisible) return
+        if (vb.ivMiniatures.isVisible) positionUnderMenu(vb.ivMiniatures)
+        if (vb.llMiniaturePlaceholder.isVisible) {
+            positionUnderMenu(vb.llMiniaturePlaceholder, (vb.rlRoot.height - vb.rlActionBar.height).coerceAtLeast(0))
+        }
     }
 
     private fun tabByTitleIndex(index: Int) =
@@ -1080,7 +1096,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private fun toggleMenu() {
-        if (vb.rlActionBar.isInvisible) {
+        if (!menuWantedVisible) {
             showMenuOverlay()
         } else {
             hideMenuOverlay()
@@ -1159,7 +1175,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
      * instead of giving the focus to the address. The current tab stays live under the bar; ivMiniatures
      * only covers it when the user previews another tab in the strip.
      */
-    private fun showMenuOverlay(onShown: (() -> Unit)? = null) {
+    private fun showMenuOverlay(onShown: (() -> Unit)? = null) = traceSection("TvShell.showMenuOverlay") {
+        menuWantedVisible = true
         vb.ivMiniatures.visibility = View.INVISIBLE
         vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
         vb.flWebViewContainer.visibility = View.VISIBLE
@@ -1168,21 +1185,31 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
         vb.rlActionBar.animate().cancel()
         vb.rlActionBar.visibility = View.VISIBLE
-        vb.rlActionBar.translationY = -vb.rlActionBar.height.toFloat()
         vb.rlActionBar.alpha = 0f
-        vb.rlActionBar.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(300)
-                .setInterpolator(DecelerateInterpolator())
-                .withEndAction {
-                    fitThumbnailUnderMenu()
-                    if (onShown != null) onShown() else vb.vActionBar.catchFocus()
-                }
-                .start()
 
-        vb.ivMiniatures.layoutParams = vb.ivMiniatures.layoutParams.apply { this.height = vb.flWebViewContainer.height }
-        vb.ivMiniatures.translationY = vb.rlActionBar.height.toFloat()
+        val startOverlayAnimation = {
+            if (menuWantedVisible && vb.rlActionBar.isVisible) {
+                vb.rlActionBar.translationY = -vb.rlActionBar.height.toFloat()
+                vb.rlActionBar.animate()
+                        .translationY(0f)
+                        .alpha(1f)
+                        .setDuration(300)
+                        .setInterpolator(DecelerateInterpolator())
+                        .withEndAction {
+                            if (menuWantedVisible) {
+                                fitThumbnailUnderMenu()
+                                if (onShown != null) onShown() else vb.vActionBar.catchFocus()
+                            }
+                        }
+                        .start()
+                positionUnderMenu(vb.ivMiniatures)
+            }
+        }
+        if (vb.rlActionBar.height > 0) {
+            startOverlayAnimation()
+        } else {
+            vb.rlActionBar.doOnPreDraw { startOverlayAnimation() }
+        }
     }
 
     private suspend fun displayThumbnail(currentTab: BrowserTab?) {
@@ -1198,8 +1225,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
             vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
             vb.flWebViewContainer.visibility = View.INVISIBLE
-            vb.ivMiniatures.layoutParams = vb.ivMiniatures.layoutParams.apply { this.height = vb.flWebViewContainer.height }
-            vb.ivMiniatures.translationY = vb.rlActionBar.height.toFloat()
+            positionUnderMenu(vb.ivMiniatures)
             vb.ivMiniatures.visibility = View.VISIBLE
             val thumbnail = controller.loadThumbnail(currentTab)
             if (thumbnail != null) {
@@ -1209,6 +1235,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
         } else {
             vb.flWebViewContainer.visibility = View.INVISIBLE
+            positionUnderMenu(vb.llMiniaturePlaceholder, (vb.rlRoot.height - vb.rlActionBar.height).coerceAtLeast(0))
             vb.llMiniaturePlaceholder.visibility = View.VISIBLE
             vb.ivMiniatures.setImageResource(0)
             vb.ivMiniatures.visibility = View.INVISIBLE
@@ -1216,9 +1243,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private fun hideMenuOverlay() {
-        if (vb.rlActionBar.visibility == View.INVISIBLE) {
+        if (!menuWantedVisible && !vb.rlActionBar.isVisible) {
             return
         }
+        menuWantedVisible = false
         uiHandler.removeCallbacks(displayThumbnailRunnable)
         vb.vSitePanel.hide()
         vb.vTabMenu.hide()
@@ -1236,13 +1264,19 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         controller.currentTab.value?.webEngine?.getView()?.requestFocus()
 
         vb.rlActionBar.animate().cancel()
+        if (vb.rlActionBar.height == 0) {
+            vb.rlActionBar.visibility = View.GONE
+            return
+        }
         vb.rlActionBar.animate()
                 .translationY(-vb.rlActionBar.height.toFloat())
                 .alpha(0f)
                 .setDuration(300)
                 .setInterpolator(DecelerateInterpolator())
                 .withEndAction {
-                    vb.rlActionBar.visibility = View.INVISIBLE
+                    if (!menuWantedVisible) {
+                        vb.rlActionBar.visibility = View.GONE
+                    }
                 }
                 .start()
     }

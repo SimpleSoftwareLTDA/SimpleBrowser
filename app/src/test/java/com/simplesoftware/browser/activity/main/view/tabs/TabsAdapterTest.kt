@@ -1,0 +1,260 @@
+package com.simplesoftware.browser.activity.main.view.tabs
+
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.widget.FrameLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.room.Room
+import com.simplesoftware.browser.Config
+import com.simplesoftware.browser.R
+import com.simplesoftware.browser.browser.BrowserController
+import com.simplesoftware.browser.browser.FakeWebEngine
+import com.simplesoftware.browser.model.BrowserTab
+import com.simplesoftware.browser.singleton.AppDatabase
+import com.simplesoftware.browser.singleton.FaviconsPool
+import com.simplesoftware.browser.webengine.WebEngineFactory
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(RobolectricTestRunner::class)
+class TabsAdapterTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+    private lateinit var db: AppDatabase
+    private lateinit var originalDelegate: FaviconsPool.DatabaseDelegate
+    private lateinit var originalFetcher: FaviconsPool.Fetcher
+
+    @Before
+    fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        AppDatabase.setInstanceForTests(db)
+        WebEngineFactory.initializeForTests(FakeWebEngine.provider)
+        FaviconsPool.clear()
+        File(FaviconsPool.favIconsDir()).deleteRecursively()
+        originalDelegate = FaviconsPool.databaseDelegate
+        originalFetcher = FaviconsPool.fetcher
+        FaviconsPool.databaseDelegate = object : FaviconsPool.DatabaseDelegate {}
+    }
+
+    @After
+    fun tearDown() {
+        FaviconsPool.databaseDelegate = originalDelegate
+        FaviconsPool.fetcher = originalFetcher
+        FaviconsPool.clear()
+        AppDatabase.setInstanceForTests(null)
+        db.close()
+    }
+
+    private fun createActivity() = Robolectric.buildActivity(AppCompatActivity::class.java)
+        .also { it.get().setTheme(R.style.AppTheme) }
+        .setup()
+
+    @Test
+    fun payloadUpdateUsesAdapterOverloadAndListenersTrackLatestTab() {
+        val activityController = createActivity()
+        val browserController = BrowserController()
+        try {
+            val activity = activityController.get()
+            val parent = FrameLayout(activity)
+            activity.setContentView(parent)
+            val tabsView = TabsView(activity)
+            val adapter = TabsAdapter(tabsView)
+            adapter.controller = browserController
+
+            var selectedIndex = -1
+            var menuTab: BrowserTab? = null
+            var previewedIndex = -1
+            adapter.listener = object : TabsAdapter.Listener {
+                override fun onTitleChanged(index: Int) { previewedIndex = index }
+                override fun onTitleSelected(index: Int) { selectedIndex = index }
+                override fun onAddNewTabSelected() {}
+                override fun showTabMenu(tab: BrowserTab, view: View) { menuTab = tab }
+            }
+
+            val tab1 = BrowserTab(url = Config.HOME_PAGE_URL, title = "Home", position = 0)
+            browserController.tabsStates.add(tab1)
+            adapter.onTabListChanged()
+
+            val holder = adapter.onCreateViewHolder(parent, 0)
+            parent.addView(holder.vb.root)
+            holder.vb.root.layout(0, 0, 200, 48)
+            assertTrue(holder.vb.root.requestFocus())
+
+            adapter.onBindViewHolder(holder, 0)
+            assertEquals("Home", holder.vb.tvTitle.text.toString())
+            assertSame(tab1, holder.vb.root.tag)
+
+            // Update title through the 3-arg payload overload used by RecyclerView
+            tab1.title = "Updated Home"
+            adapter.onBindViewHolder(holder, 0, mutableListOf(TabsAdapter.PAYLOAD_UPDATE))
+            assertEquals("Updated Home", holder.vb.tvTitle.text.toString())
+
+            // Rebinding holder to a different tab updates listener dispatch without reallocating listeners
+            val tab2 = BrowserTab(url = Config.HOME_PAGE_URL, title = "Second", position = 1)
+            browserController.tabsStates.add(tab2)
+            adapter.onTabListChanged()
+            adapter.onBindViewHolder(holder, 1)
+
+            holder.vb.root.performClick()
+            assertEquals(1, selectedIndex)
+
+            holder.vb.root.performLongClick()
+            assertSame(tab2, menuTab)
+
+            menuTab = null
+            assertTrue(holder.vb.root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
+            assertSame(tab2, menuTab)
+            assertFalse(holder.vb.root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)))
+
+            holder.vb.root.onFocusChangeListener.onFocusChange(holder.vb.root, true)
+            assertEquals(1, previewedIndex)
+            assertSame(tab2, adapter.previewed)
+        } finally {
+            browserController.clear()
+            activityController.close()
+        }
+    }
+
+    @Test
+    fun holdersShareOvalOutlineProviderAndBindCachedFaviconSynchronously() {
+        val activityController = createActivity()
+        val browserController = BrowserController()
+        try {
+            val cachedIcon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+            val fetchCalls = AtomicInteger(0)
+            FaviconsPool.fetcher = FaviconsPool.Fetcher {
+                fetchCalls.incrementAndGet()
+                cachedIcon
+            }
+            // Warm the in-memory favicon cache before binding the holder
+            val loaded = runBlocking { FaviconsPool.get("https://cached.example/page") }
+            assertSame(cachedIcon, loaded)
+            assertSame(cachedIcon, FaviconsPool.cachedBitmap("cached.example"))
+            assertEquals(1, fetchCalls.get())
+
+            val activity = activityController.get()
+            val parent = FrameLayout(activity)
+            activity.setContentView(parent)
+            val adapter = TabsAdapter(TabsView(activity))
+            adapter.controller = browserController
+
+            val holder1 = adapter.onCreateViewHolder(parent, 0)
+            val holder2 = adapter.onCreateViewHolder(parent, 0)
+            assertSame(TabsAdapter.OVAL_OUTLINE_PROVIDER, holder1.vb.ivFavicon.outlineProvider)
+            assertSame(holder1.vb.ivFavicon.outlineProvider, holder2.vb.ivFavicon.outlineProvider)
+
+            val tab = BrowserTab(url = "https://cached.example/other", title = "Cached", position = 0)
+            browserController.tabsStates.add(tab)
+            adapter.onTabListChanged()
+            adapter.onBindViewHolder(holder1, 0)
+
+            // Applied synchronously from cache without triggering a new fetch or waiting for looper work
+            val drawable = holder1.vb.ivFavicon.drawable as? BitmapDrawable
+            assertSame(cachedIcon, drawable?.bitmap)
+            assertEquals(1, fetchCalls.get())
+        } finally {
+            browserController.clear()
+            activityController.close()
+        }
+    }
+
+    @Test
+    fun recycleCancelsActiveFaviconJobAndDetachedBindRetriesAfterAttach() {
+        val activityController = createActivity()
+        val browserController = BrowserController()
+        val releaseFetch = CountDownLatch(1)
+        val fetchStarted = CountDownLatch(1)
+        val fetchedIcon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        FaviconsPool.fetcher = FaviconsPool.Fetcher {
+            fetchStarted.countDown()
+            releaseFetch.await(5, TimeUnit.SECONDS)
+            fetchedIcon
+        }
+        try {
+            val activity = activityController.get()
+            val parent = FrameLayout(activity)
+            activity.setContentView(parent)
+            val adapter = TabsAdapter(TabsView(activity))
+            adapter.controller = browserController
+
+            val tab = BrowserTab(url = "https://slow.example/", title = "Slow", position = 0)
+            browserController.tabsStates.add(tab)
+            adapter.onTabListChanged()
+
+            // Detached holder must not apply async favicon and must clear boundFaviconUrl to allow retry
+            val detachedHolder = adapter.onCreateViewHolder(parent, 0)
+            adapter.onBindViewHolder(detachedHolder, 0)
+            awaitLatch(fetchStarted)
+            releaseFetch.countDown()
+
+            val waitEnd = System.currentTimeMillis() + 5_000L
+            while (FaviconsPool.cachedBitmap("slow.example") == null && System.currentTimeMillis() < waitEnd) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull((detachedHolder.vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap)
+
+            // Re-binding after attach retries and applies the favicon
+            parent.addView(detachedHolder.vb.root)
+            adapter.onBindViewHolder(detachedHolder, 0, mutableListOf(TabsAdapter.PAYLOAD_UPDATE))
+            assertSame(fetchedIcon, (detachedHolder.vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap)
+
+            // Verify onViewRecycled cancels pending async updates for another uncached host
+            val recycleGate = CountDownLatch(1)
+            val recycleFetchStarted = CountDownLatch(1)
+            val recycledIcon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+            FaviconsPool.fetcher = FaviconsPool.Fetcher {
+                recycleFetchStarted.countDown()
+                recycleGate.await(5, TimeUnit.SECONDS)
+                recycledIcon
+            }
+            val slowTab2 = BrowserTab(url = "https://recycle.example/", title = "Recycle", position = 1)
+            browserController.tabsStates.add(slowTab2)
+            adapter.onTabListChanged()
+            adapter.onBindViewHolder(detachedHolder, 1)
+            awaitLatch(recycleFetchStarted)
+            adapter.onViewRecycled(detachedHolder)
+            recycleGate.countDown()
+
+            val waitEnd2 = System.currentTimeMillis() + 5_000L
+            while (FaviconsPool.cachedBitmap("recycle.example") == null && System.currentTimeMillis() < waitEnd2) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNotSame(recycledIcon, (detachedHolder.vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap)
+        } finally {
+            releaseFetch.countDown()
+            browserController.clear()
+            activityController.close()
+        }
+    }
+
+    private fun awaitLatch(latch: CountDownLatch, timeoutMs: Long = 5_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!latch.await(10, TimeUnit.MILLISECONDS)) {
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Timed out waiting for latch", System.currentTimeMillis() < deadline)
+        }
+    }
+}
