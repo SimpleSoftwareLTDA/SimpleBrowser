@@ -2,6 +2,7 @@ package com.simplesoftware.browser.player
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -10,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * as [ExternalVideoPlayer] gives them to other apps) and tells its [state]. It lives on the main thread; [release]
  * it when its screen closes.
  */
+@OptIn(markerClass = [UnstableApi::class])
 class NativePlayer(private val context: Context) {
     /** What the screen of the player shows */
     data class State(

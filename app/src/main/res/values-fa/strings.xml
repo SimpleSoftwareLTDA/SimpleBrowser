@@ -308,7 +308,7 @@
     <item quantity="other">%d بارگیری از فهرست حذف می‌شوند.</item>
   </plurals>
   <plurals name="clear_all_downloads_active">
-    <item quantity="one">بارگیری در حال انجام یا متوقف‌شده می‌ماند.</item>
+    <item quantity="one">%d بارگیری در حال انجام یا متوقف‌شده می‌ماند.</item>
     <item quantity="other">%d بارگیری در حال انجام یا متوقف‌شده می‌مانند.</item>
   </plurals>
   <string name="also_delete_files">پرونده‌ها هم حذف شوند</string>

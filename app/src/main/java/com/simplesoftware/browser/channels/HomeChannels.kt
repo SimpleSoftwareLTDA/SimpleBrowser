@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.media.tv.TvContract
 import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.annotation.VisibleForTesting
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.Config
@@ -74,7 +75,7 @@ object HomeChannels {
      */
     suspend fun sync(context: Context, kinds: Collection<ChannelKind> = ChannelKind.entries,
                      mode: Mode = Mode.FULL): Map<ChannelKind, Long> {
-        if (!isSupported(context)) return emptyMap()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isSupported(context)) return emptyMap()
         val appContext = context.applicationContext
         return withContext(Dispatchers.IO) {
             mutex.withLock {
@@ -90,7 +91,7 @@ object HomeChannels {
 
     /** The user let the channel show on the home screen; null if there is no such channel */
     suspend fun isBrowsable(context: Context, kind: ChannelKind): Boolean? {
-        if (!isSupported(context)) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isSupported(context)) return null
         return withContext(Dispatchers.IO) {
             try {
                 ChannelPublisher(context.contentResolver).find(kind)?.browsable
@@ -101,6 +102,7 @@ object HomeChannels {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private suspend fun syncLocked(context: Context, kinds: Collection<ChannelKind>, mode: Mode): Map<ChannelKind, Long> {
         val publisher = ChannelPublisher(context.contentResolver)
         val config = AppContext.provideConfig()

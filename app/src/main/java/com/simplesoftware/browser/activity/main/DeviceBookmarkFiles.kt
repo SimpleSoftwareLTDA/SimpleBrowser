@@ -13,6 +13,7 @@ import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.data.BookmarksHtml
 import com.simplesoftware.browser.model.Download
@@ -67,6 +68,7 @@ class DeviceBookmarkFiles(private val activity: ComponentActivity) : BookmarksNa
     }
 
     /** @return the name the file got (MediaStore renames it if the name is taken) and its uri */
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun saveToMediaStore(name: String, bytes: ByteArray): Pair<String, String>? {
         val resolver = activity.contentResolver
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -122,6 +124,7 @@ class DeviceBookmarkFiles(private val activity: ComponentActivity) : BookmarksNa
 
     private fun isHtml(name: String) = name.endsWith(".html", ignoreCase = true) || name.endsWith(".htm", ignoreCase = true)
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun listMediaStore(): List<BookmarksNavigator.FileInfo> {
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val columns = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME,

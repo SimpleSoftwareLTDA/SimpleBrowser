@@ -1,10 +1,12 @@
 package com.simplesoftware.browser.player
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import java.util.Locale
 
 /**
@@ -12,6 +14,7 @@ import java.util.Locale
  * selection the user made ([TrackSelectionParameters]): the qualities (Auto, the adaptive choice of the player,
  * then each quality from the highest), the audio tracks and the subtitles (Off, then each language).
  */
+@OptIn(markerClass = [UnstableApi::class])
 object PlayerTracks {
     /** The texts the options need (localized by the caller) */
     class Texts(val auto: String, val off: String, val track: (Int) -> String)

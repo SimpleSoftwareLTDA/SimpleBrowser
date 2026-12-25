@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <style name="AppTheme" parent="@style/Theme.SimpleBrowser" />
 
@@ -36,7 +36,7 @@
         <item name="android:layout_height">@dimen/ds_cursor_menu_button</item>
         <item name="android:background">@drawable/ds_cursor_menu_button_bg</item>
         <item name="android:padding">@dimen/ds_cursor_menu_icon_padding</item>
-        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="26">false</item>
     </style>
 
     <!-- The grab button in the middle of the cursor menu -->
@@ -592,7 +592,7 @@
         <item name="android:textColorHint">?attr/tbColorDsInkFaint</item>
         <item name="android:inputType">textUri</item>
         <item name="android:imeOptions">actionDone</item>
-        <item name="android:importantForAutofill">no</item>
+        <item name="android:importantForAutofill" tools:targetApi="26">no</item>
     </style>
 
     <!-- The switch of a row: the row toggles it, so it takes no focus or clicks -->
