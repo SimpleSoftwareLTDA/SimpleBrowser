@@ -3,6 +3,7 @@ package com.simplesoftware.browser.player
 import androidx.media3.common.C
 import com.simplesoftware.browser.webengine.PageVideo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -96,6 +97,29 @@ class NativePlayerTest {
             assertNotNull(player.mediaSession)
         } finally {
             player.release()
+        }
+    }
+
+    @Test
+    fun twoPlayersOpenAtTheSameTimeHoldDistinctSessions() {
+        val first = NativePlayer(RuntimeEnvironment.getApplication())
+        val second = NativePlayer(RuntimeEnvironment.getApplication())
+        try {
+            first.setResumed(true)
+            second.setResumed(true)
+            first.open(video(), cookies = null)
+            //a second session with the id of the first would throw IllegalStateException
+            second.open(video("other.mp4"), cookies = null)
+            val firstSession = first.mediaSession
+            val secondSession = second.mediaSession
+            assertNotNull(firstSession)
+            assertNotNull(secondSession)
+            assertSame(first.exoPlayer, firstSession!!.player)
+            assertSame(second.exoPlayer, secondSession!!.player)
+            assertNotEquals(firstSession.id, secondSession.id)
+        } finally {
+            first.release()
+            second.release()
         }
     }
 

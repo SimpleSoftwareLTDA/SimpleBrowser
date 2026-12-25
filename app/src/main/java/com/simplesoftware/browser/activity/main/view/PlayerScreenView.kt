@@ -210,7 +210,8 @@ class PlayerScreenView @JvmOverloads constructor(
 
     private fun render(state: NativePlayer.State?) {
         if (state == null) return
-        vb.vPlayer.keepScreenOn = PlaybackScreenOn.forNativePlayer(state.media.playing, state.error != null)
+        vb.vPlayer.keepScreenOn = PlaybackScreenOn.forNativePlayer(state.media.playing, state.error != null,
+            AppContext.provideConfig().keepScreenOn)
         if (matchFrameRate) frameRates.request(state.frameRate)
         keys.setMedia(if (state.error == null) state.media else null)
         vb.pbBuffering.isVisible = state.buffering && state.error == null
