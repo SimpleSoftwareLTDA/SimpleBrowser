@@ -52,8 +52,11 @@ class NativePlayer(private val context: Context) {
     val state: StateFlow<State?> = _state.asStateFlow()
     private var video: PageVideo? = null
     private var session: MediaSession? = null
-    /** The activity is resumed: the session exists only then, so nothing can start the video in the background */
-    private var resumed = true
+    /**
+     * The activity is resumed: the session exists only then, so nothing can start the video in the background.
+     * False until the view tells it ([setResumed]), so no session exists before the first resume.
+     */
+    private var resumed = false
 
     /** The Media3 session of the open video, while the activity is resumed; null otherwise */
     val mediaSession: MediaSession? get() = session
