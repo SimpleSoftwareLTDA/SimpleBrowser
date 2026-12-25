@@ -565,8 +565,10 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     }
 
     override fun onTrimMemory(level: Int) {
-        controller.trimMemory()
         super.onTrimMemory(level)
+        if (::controller.isInitialized) {
+            controller.trimMemory(level)
+        }
     }
 
     override fun onStart() {

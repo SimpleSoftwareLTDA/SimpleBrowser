@@ -63,7 +63,7 @@ internal object WebViewIncognitoData {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
         }
-        WebView(context).clearCache(true)
+        clearWebViewCache(context)
     }
 
     /**
