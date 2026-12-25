@@ -22,7 +22,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
 import androidx.appcompat.app.AlertDialog
-import androidx.core.view.isInvisible
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -841,7 +841,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     //after the listeners: properties are initialized in their order
     init {
         vb.ivMiniatures.visibility = View.INVISIBLE
-        vb.rlActionBar.visibility = View.INVISIBLE
+        vb.rlActionBar.visibility = View.GONE
         vb.progressBar.visibility = View.GONE
 
         vb.vTabs.listener = tabsListener
@@ -1080,7 +1080,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private fun toggleMenu() {
-        if (vb.rlActionBar.isInvisible) {
+        if (!vb.rlActionBar.isVisible) {
             showMenuOverlay()
         } else {
             hideMenuOverlay()
@@ -1168,21 +1168,30 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
         vb.rlActionBar.animate().cancel()
         vb.rlActionBar.visibility = View.VISIBLE
-        vb.rlActionBar.translationY = -vb.rlActionBar.height.toFloat()
         vb.rlActionBar.alpha = 0f
-        vb.rlActionBar.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(300)
-                .setInterpolator(DecelerateInterpolator())
-                .withEndAction {
-                    fitThumbnailUnderMenu()
-                    if (onShown != null) onShown() else vb.vActionBar.catchFocus()
-                }
-                .start()
+        val startOverlayAnimation = {
+            if (vb.rlActionBar.isVisible) {
+                vb.rlActionBar.translationY = -vb.rlActionBar.height.toFloat()
+                vb.rlActionBar.animate()
+                        .translationY(0f)
+                        .alpha(1f)
+                        .setDuration(300)
+                        .setInterpolator(DecelerateInterpolator())
+                        .withEndAction {
+                            fitThumbnailUnderMenu()
+                            if (onShown != null) onShown() else vb.vActionBar.catchFocus()
+                        }
+                        .start()
 
-        vb.ivMiniatures.layoutParams = vb.ivMiniatures.layoutParams.apply { this.height = vb.flWebViewContainer.height }
-        vb.ivMiniatures.translationY = vb.rlActionBar.height.toFloat()
+                vb.ivMiniatures.layoutParams = vb.ivMiniatures.layoutParams.apply { this.height = vb.flWebViewContainer.height }
+                vb.ivMiniatures.translationY = vb.rlActionBar.height.toFloat()
+            }
+        }
+        if (vb.rlActionBar.height > 0) {
+            startOverlayAnimation()
+        } else {
+            vb.rlActionBar.doOnPreDraw { startOverlayAnimation() }
+        }
     }
 
     private suspend fun displayThumbnail(currentTab: BrowserTab?) {
@@ -1216,7 +1225,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private fun hideMenuOverlay() {
-        if (vb.rlActionBar.visibility == View.INVISIBLE) {
+        if (!vb.rlActionBar.isVisible) {
             return
         }
         uiHandler.removeCallbacks(displayThumbnailRunnable)
@@ -1242,7 +1251,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 .setDuration(300)
                 .setInterpolator(DecelerateInterpolator())
                 .withEndAction {
-                    vb.rlActionBar.visibility = View.INVISIBLE
+                    vb.rlActionBar.visibility = View.GONE
                 }
                 .start()
     }

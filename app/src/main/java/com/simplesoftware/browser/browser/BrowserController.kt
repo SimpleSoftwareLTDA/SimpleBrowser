@@ -58,6 +58,8 @@ class BrowserController : ActiveModel() {
         const val BLANK_URL = "about:blank"
         /** Minimum interval between trailing blocked-ad counter UI updates during ad bursts */
         internal const val BLOCKED_ADS_PUBLISH_DELAY_MS = 150L
+        /** Settle delay before background tab persistence runs after a pause or tab switch */
+        internal const val DEFERRED_SAVE_DELAY_MS = 1_500L
     }
 
     /**
@@ -170,7 +172,7 @@ class BrowserController : ActiveModel() {
     /**
      * Stores the tab: its database row and, if [withFiles], its engine state and changed thumbnail.
      */
-    fun saveTab(tab: BrowserTab, withFiles: Boolean = true): Job {
+    fun saveTab(tab: BrowserTab, withFiles: Boolean = true, defer: Boolean = false): Job {
         //the tab as it is now: it may change (or drop its state and thumbnail) before the write runs
         val snapshot = tab.toEntity()
         val files = if (withFiles) {
@@ -183,7 +185,8 @@ class BrowserController : ActiveModel() {
         } else {
             null
         }
-        return writes.enqueue { writeTab(tab, snapshot, files) }
+        val delayMs = if (defer) DEFERRED_SAVE_DELAY_MS else 0L
+        return writes.enqueue(delayMs = delayMs) { writeTab(tab, snapshot, files) }
     }
 
     private class TabFilesSnapshot(val state: Any?, val enginePrefix: String?, val thumbnail: Bitmap?)
@@ -270,7 +273,11 @@ class BrowserController : ActiveModel() {
         }
     }
 
+    /** Tab whose engine state and files were just saved by [onActivityPause], cleared on resume or switch */
+    private var pausedTab: BrowserTab? = null
+
     fun onActivityResume() {
+        pausedTab = null
         currentTab.value?.webEngine?.onResume()
     }
 
@@ -278,7 +285,8 @@ class BrowserController : ActiveModel() {
         currentTab.value?.apply {
             webEngine.onPause()
             onPause()
-            saveTab(this@apply)
+            pausedTab = this
+            saveTab(this@apply, defer = true)
         }
     }
 
@@ -601,8 +609,12 @@ class BrowserController : ActiveModel() {
                 //its engine will not report the end of the loading
                 loading = false
                 webEngine.onDetachFromWindow(completely = false, destroyTab = false)
-                onPause()
-                saveTab(this@apply)
+                val alreadyPaused = pausedTab === this
+                pausedTab = null
+                if (!alreadyPaused) {
+                    onPause()
+                }
+                saveTab(this@apply, withFiles = !alreadyPaused, defer = true)
             }
 
             newTab.selected = true
@@ -633,7 +645,7 @@ class BrowserController : ActiveModel() {
         if (switched) {
             //the selection (and a new tab) is kept even if the process is killed without a pause;
             //its files did not change: the engine state was just restored from them
-            saveTab(newTab, withFiles = false)
+            saveTab(newTab, withFiles = false, defer = true)
             //the site settings of a page that is not loaded again
             modelScope.launch {
                 loadHostConfig(newTab)

@@ -6,6 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -71,5 +72,61 @@ class SerialWriteQueueTest {
         assertFalse(job.isCompleted)
         job.join()
         assertTrue(job.isCompleted)
+    }
+
+    @Test
+    fun deferredWriteWaitsUntilDelayElapses() = runTest {
+        val queue = SerialWriteQueue(backgroundScope)
+        var ran = false
+        val job = queue.enqueue(delayMs = 1_500L) { ran = true }
+        advanceTimeBy(1_499L)
+        runCurrent()
+        assertFalse(ran)
+        assertFalse(job.isCompleted)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertTrue(ran)
+        assertTrue(job.isCompleted)
+    }
+
+    @Test
+    fun awaitPendingFlushesDeferredWritesImmediately() = runTest {
+        val queue = SerialWriteQueue(backgroundScope)
+        val log = mutableListOf<String>()
+        queue.enqueue(delayMs = 5_000L) { log += "first" }
+        queue.enqueue(delayMs = 5_000L) { log += "second" }
+        runCurrent()
+        assertTrue(log.isEmpty())
+
+        queue.awaitPending()
+        assertEquals(listOf("first", "second"), log)
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun immediateWriteFlushesDeferredWritesInFifoOrder() = runTest {
+        val queue = SerialWriteQueue(backgroundScope)
+        val log = mutableListOf<String>()
+        queue.enqueue(delayMs = 5_000L) { log += "deferred" }
+        runCurrent()
+        assertTrue(log.isEmpty())
+
+        queue.enqueue { log += "immediate" }
+        queue.awaitPending()
+        assertEquals(listOf("deferred", "immediate"), log)
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun backToBackDeferredWritesShareEnqueueDeadline() = runTest {
+        val queue = SerialWriteQueue(backgroundScope)
+        val log = mutableListOf<String>()
+        queue.enqueue(delayMs = 1_500L) { log += "a" }
+        queue.enqueue(delayMs = 1_500L) { log += "b" }
+
+        advanceTimeBy(1_500L)
+        runCurrent()
+        assertEquals(listOf("a", "b"), log)
     }
 }

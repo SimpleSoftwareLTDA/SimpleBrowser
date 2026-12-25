@@ -133,12 +133,21 @@ class TabsView @JvmOverloads constructor(
     }
   }
 
+  override fun onVisibilityChanged(changedView: View, visibility: Int) {
+    super.onVisibilityChanged(changedView, visibility)
+    if (visibility == View.VISIBLE && isShown && ::controller.isInitialized) {
+      scrollToSeeCurrentTab()
+    }
+  }
+
   private fun scrollToSeeCurrentTab() {
+    val pos = current
+    if (pos < 0 || !isShown) return
     val lm = (vb.rvTabs.layoutManager as LinearLayoutManager)
-    if (current < lm.findFirstCompletelyVisibleItemPosition() ||
-      current > lm.findLastCompletelyVisibleItemPosition()
+    if (pos < lm.findFirstCompletelyVisibleItemPosition() ||
+      pos > lm.findLastCompletelyVisibleItemPosition()
     ) {
-      vb.rvTabs.scrollToPosition(current)
+      vb.rvTabs.scrollToPosition(pos)
     }
   }
 
@@ -148,13 +157,20 @@ class TabsView @JvmOverloads constructor(
     scrollToSeeCurrentTab()
   }
 
-  private val currentTabObserver: (value: BrowserTab?) -> Unit =  {
-    //the previous and the new current tab change their look
-    for (tab in listOf(activeTab, it)) {
-      val index = controller.tabsStates.indexOf(tab)
-      if (index != -1) adapter.notifyItemChanged(index, TabsAdapter.PAYLOAD_UPDATE)
-    }
+  private val currentTabObserver: (value: BrowserTab?) -> Unit = {
+    val previous = activeTab
     activeTab = it
+    //the previous and the new current tab change their look
+    if (previous !== it) {
+      if (previous != null) {
+        val prevIndex = controller.tabsStates.indexOf(previous)
+        if (prevIndex != -1) adapter.notifyItemChanged(prevIndex, TabsAdapter.PAYLOAD_UPDATE)
+      }
+      if (it != null) {
+        val newIndex = controller.tabsStates.indexOf(it)
+        if (newIndex != -1) adapter.notifyItemChanged(newIndex, TabsAdapter.PAYLOAD_UPDATE)
+      }
+    }
     if (it != null && it in controller.tabsStates && adapter.previewed != it) {
       adapter.previewed = it
       scrollToSeeCurrentTab()

@@ -449,4 +449,35 @@ class BrowserControllerTabsTest {
         controller.onDetachActivity(host)
         assertNull(controller.viewHost)
     }
+
+    @Test
+    fun changeTabRightAfterActivityPauseSkipsDuplicateSaveStateAndPersistsSelection() {
+        val (a) = open("https://a.com/")
+        awaitWrites()
+        a.fakeEngine.saveStateCount = 0
+
+        controller.onActivityPause()
+        assertEquals(1, a.fakeEngine.saveStateCount)
+
+        controller.openInNewTab("https://b.com/", 1, navigateImmediately = true)
+        //a was just paused by onActivityPause: changeTab must not call saveState a second time
+        assertEquals(1, a.fakeEngine.saveStateCount)
+
+        awaitWrites()
+        assertEquals(mapOf("https://a.com/" to false, "https://b.com/" to true), storedSelection())
+    }
+
+    @Test
+    fun changeTabAfterActivityResumeSavesStateNormally() {
+        val (a) = open("https://a.com/")
+        awaitWrites()
+        a.fakeEngine.saveStateCount = 0
+
+        controller.onActivityPause()
+        controller.onActivityResume()
+        assertEquals(1, a.fakeEngine.saveStateCount)
+
+        controller.openInNewTab("https://b.com/", 1, navigateImmediately = true)
+        assertEquals(2, a.fakeEngine.saveStateCount)
+    }
 }
