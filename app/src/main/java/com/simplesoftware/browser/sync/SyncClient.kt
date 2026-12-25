@@ -5,7 +5,6 @@ import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.data.PairedDevicesRepository
 import com.simplesoftware.browser.model.PairedDevice
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
@@ -197,7 +196,7 @@ class SyncClient(
     }
 
     /** Connects to the first of the [addresses] that answers and makes a session with the [tv] */
-    private fun open(tv: PairedDevice, key: ByteArray, addresses: List<InetSocketAddress>): Session {
+    private suspend fun open(tv: PairedDevice, key: ByteArray, addresses: List<InetSocketAddress>): Session {
         val (socket, address) = connect(addresses)
         try {
             socket.soTimeout = HANDSHAKE_TIMEOUT
@@ -205,7 +204,7 @@ class SyncClient(
             channel.send(ownInfo().toJson())
             val info = DeviceInfo.fromJson(channel.receive())
             socket.soTimeout = READ_TIMEOUT
-            val seen = runBlocking { repo().markSeen(tv, info.name, address.address?.hostAddress ?: address.hostString, address.port) }
+            val seen = repo().markSeen(tv, info.name, address.address?.hostAddress ?: address.hostString, address.port)
             return Session(socket, channel, seen, info)
         } catch (e: Exception) {
             socket.close()
