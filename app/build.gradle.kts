@@ -1,6 +1,7 @@
 plugins {
     id("simplesoftware.android.application")
     alias(libs.plugins.ksp)
+    alias(libs.plugins.baselineprofile)
 }
 
 android {
@@ -97,7 +98,20 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Baseline and Startup Profiles (see docs/architecture/baseline-profiles.md). The profiles are generated on
+// demand, never during a release build, and one profile in src/main serves the generic, google and foss flavors.
+baselineProfile {
+    dexLayoutOptimization = true
+    automaticGenerationDuringBuild = false
+    mergeIntoMain = true
+    saveInSrc = true
+}
+
 dependencies {
+    // installs the bundled Baseline Profile on sideloaded installs (GitHub releases) and after updates
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
+
     implementation(project(":app:common"))
     implementation(project(":adblock"))
 

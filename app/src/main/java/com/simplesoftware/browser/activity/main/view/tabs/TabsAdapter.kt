@@ -189,10 +189,6 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
                 val favicon = FaviconsPool.get(url)
                 val ts = boundTab ?: return@launch
                 if (url != ts.url) return@launch
-                if (!itemView.isAttachedToWindow) {
-                    boundFaviconUrl = null
-                    return@launch
-                }
                 if (favicon != null) {
                     vb.ivFavicon.setImageBitmap(favicon)
                 }

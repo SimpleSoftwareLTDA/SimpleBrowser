@@ -173,6 +173,8 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
   [ui-and-settings.md](docs/architecture/ui-and-settings.md#look)
 - **Memory:** `onTrimMemory`, favicon and thumbnail eviction.
   [ui-and-settings.md](docs/architecture/ui-and-settings.md#memory-trimming)
+- **Baseline and Startup Profiles:** `:baselineprofile` generators, regeneration on a managed device.
+  [baseline-profiles.md](docs/architecture/baseline-profiles.md)
 
 ## Release
 
@@ -196,3 +198,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 
 - Follow [`REVIEW.md`](REVIEW.md) for what counts as Important, the nit cap, what not to report, and the
   checks every review must do.
+- Only findings classified as **Important** in [`REVIEW.md`](REVIEW.md) (broken user behavior, data leaks,
+  crashes/ANRs, broken upgrades/rollbacks, or license/store-policy regressions) block a pull request merge.
+- Non-critical review warnings, nits, and suggestions must be opened as separate follow-up GitHub issues
+  instead of blocking the merge once CI is green.

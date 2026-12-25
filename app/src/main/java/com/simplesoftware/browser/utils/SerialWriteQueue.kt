@@ -28,10 +28,9 @@ class SerialWriteQueue(private val scope: CoroutineScope) {
      * or any immediate write ([delayMs] <= 0) wakes it immediately while preserving FIFO order.
      */
     fun enqueue(delayMs: Long = 0L, write: suspend () -> Unit): Job {
+        val toComplete: CompletableDeferred<Unit>?
         val signal = synchronized(stateLock) {
-            if (delayMs <= 0L) {
-                flushLocked()
-            }
+            toComplete = if (delayMs <= 0L) swapFlushSignalLocked() else null
             flushSignal
         }
         val delayJob = if (delayMs > 0L) {
@@ -53,6 +52,7 @@ class SerialWriteQueue(private val scope: CoroutineScope) {
                 synchronized(stateLock) { pendingJobs.remove(job) }
             }
         }
+        toComplete?.complete(Unit)
         return job
     }
 
@@ -60,12 +60,14 @@ class SerialWriteQueue(private val scope: CoroutineScope) {
      * Cancels any active settle delay on already-enqueued deferred writes so they run immediately.
      */
     fun flush() {
-        synchronized(stateLock) { flushLocked() }
+        val toComplete = synchronized(stateLock) { swapFlushSignalLocked() }
+        toComplete.complete(Unit)
     }
 
-    private fun flushLocked() {
-        flushSignal.complete(Unit)
+    private fun swapFlushSignalLocked(): CompletableDeferred<Unit> {
+        val previous = flushSignal
         flushSignal = CompletableDeferred()
+        return previous
     }
 
     /**
@@ -75,11 +77,16 @@ class SerialWriteQueue(private val scope: CoroutineScope) {
     @MainThread
     suspend fun awaitPending() {
         while (true) {
-            val snapshot = synchronized(stateLock) {
-                flushLocked()
-                if (pendingJobs.isEmpty()) return
-                pendingJobs.toList()
+            val (toComplete, snapshot) = synchronized(stateLock) {
+                val previous = swapFlushSignalLocked()
+                if (pendingJobs.isEmpty()) {
+                    previous to null
+                } else {
+                    previous to pendingJobs.toList()
+                }
             }
+            toComplete.complete(Unit)
+            if (snapshot == null) return
             snapshot.joinAll()
             synchronized(stateLock) {
                 pendingJobs.removeAll { it.isCompleted }
