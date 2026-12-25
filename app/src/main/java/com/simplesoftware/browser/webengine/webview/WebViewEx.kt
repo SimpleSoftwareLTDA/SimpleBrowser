@@ -222,23 +222,26 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
 
             val allowDarkening = config.webviewUseAlgorithmicDarkeningWithDarkUiMode
             val uiNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                    if (uiNightMode == Configuration.UI_MODE_NIGHT_YES && allowDarkening) {
-                        WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, true)
-                    } else {
-                        WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, false)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                        if (uiNightMode == Configuration.UI_MODE_NIGHT_YES && allowDarkening) {
+                            WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, true)
+                        } else {
+                            WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, false)
+                        }
+                    }
+                } else {
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                        @Suppress("DEPRECATION")
+                        if (uiNightMode == Configuration.UI_MODE_NIGHT_YES && allowDarkening) {
+                            WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_ON)
+                        } else {
+                            WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_OFF)
+                        }
                     }
                 }
-            } else {
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                    @Suppress("DEPRECATION")
-                    if (uiNightMode == Configuration.UI_MODE_NIGHT_YES && allowDarkening) {
-                        WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_ON)
-                    } else {
-                        WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_OFF)
-                    }
-                }
+            } catch (_: UnsupportedOperationException) {
             }
         }
 
@@ -321,33 +324,35 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
                 val activity = this@WebViewEx.callback.getActivity() ?: return
                 geoPermissionOrigin = origin
                 geoPermissionsCallback = callback
-                permRequestDialog = AlertDialog.Builder(activity)
+                val dialog = AlertDialog.Builder(activity)
                         .setMessage(activity.getString(R.string.web_perm_request_confirmation, activity.getString(R.string.location)))
                         .setCancelable(false)
-                        .setNegativeButton(R.string.deny) { dialog, which ->
-                            geoPermissionsCallback!!.invoke(geoPermissionOrigin, false, false)
+                        .setNegativeButton(R.string.deny) { _, _ ->
+                            geoPermissionsCallback?.invoke(geoPermissionOrigin, false, false)
                             permRequestDialog = null
                             geoPermissionsCallback = null
+                            geoPermissionOrigin = null
                         }
-                        .setPositiveButton(R.string.allow) { dialog, which ->
+                        .setPositiveButton(R.string.allow) { _, _ ->
                             if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                                 this@WebViewEx.callback.requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), true)
                             } else {
-                                geoPermissionsCallback!!.invoke(geoPermissionOrigin, true, true)
+                                geoPermissionsCallback?.invoke(geoPermissionOrigin, true, true)
                                 geoPermissionsCallback = null
+                                geoPermissionOrigin = null
                             }
                             permRequestDialog = null
                         }
                         .create()
-                permRequestDialog!!.show()
+                permRequestDialog = dialog
+                dialog.show()
             }
 
             override fun onGeolocationPermissionsHidePrompt() {
-                if (permRequestDialog != null) {
-                    permRequestDialog!!.dismiss()
-                    permRequestDialog = null
-                }
+                permRequestDialog?.dismiss()
+                permRequestDialog = null
                 geoPermissionsCallback = null
+                geoPermissionOrigin = null
             }
 
             override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
@@ -771,16 +776,15 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
     }
 
     fun onPermissionsResult(permissions: Array<String>, grantResults: IntArray, typeGeo: Boolean) {
-        if (typeGeo) geoPermissionsCallback?.apply {
-            if (grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                this.invoke(geoPermissionOrigin, true, true)
-            } else {
-                this.invoke(geoPermissionOrigin, false, false)
-            }
+        if (typeGeo) {
+            val callback = geoPermissionsCallback
+            val origin = geoPermissionOrigin
             geoPermissionsCallback = null
             geoPermissionOrigin = null
-
-
+            if (callback != null) {
+                val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+                callback.invoke(origin, granted, granted)
+            }
         } else {
             pagePermissions.onAndroidPermissionsResult(permissions, grantResults)
         }

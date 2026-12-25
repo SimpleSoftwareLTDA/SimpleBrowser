@@ -172,4 +172,35 @@ class SerialWriteQueueTest {
             workerScope.cancel()
         }
     }
+
+    @Test
+    fun cancelledWriteIsCleanedUpAndAwaitPendingCompletes() = runTest {
+        val queue = SerialWriteQueue(backgroundScope)
+        val cancelled = queue.enqueue { delay(100) }
+        cancelled.cancel()
+        var ran = false
+        queue.enqueue { ran = true }
+        queue.awaitPending()
+        assertTrue(cancelled.isCancelled)
+        assertTrue(ran)
+    }
+
+    @Test
+    fun failedWriteDoesNotStallQueueOrAwaitPending() = runTest {
+        var caught: Throwable? = null
+        val handler = kotlinx.coroutines.CoroutineExceptionHandler { _, t -> caught = t }
+        val queueScope = CoroutineScope(backgroundScope.coroutineContext + kotlinx.coroutines.SupervisorJob() + handler)
+        try {
+            val queue = SerialWriteQueue(queueScope)
+            val failed = queue.enqueue { error("boom") }
+            var ranAfterFailure = false
+            queue.enqueue { ranAfterFailure = true }
+            queue.awaitPending()
+            assertTrue(failed.isCancelled)
+            assertEquals("boom", caught?.message)
+            assertTrue(ranAfterFailure)
+        } finally {
+            queueScope.cancel()
+        }
+    }
 }
