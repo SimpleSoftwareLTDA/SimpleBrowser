@@ -52,7 +52,7 @@ class SettingsNavigator(
         CURSOR_SPEED, CURSOR_ACCELERATION, JOYSTICK, SHORTCUT,
         CLEAR_CACHE, ENGINE_DEBUG, DOWNLOAD_FOLDER, PROXY, PROXY_TYPE, PROXY_HOST, PROXY_PORT, PROXY_USERNAME, PROXY_PASSWORD,
         INFO, UPDATE, AUTO_UPDATE, UPDATE_CHANNEL,
-        LINK_SOURCE, LINK_SUPPORT, LINK_ICON, LINK_LICENSE, LINK_PRIVACY, LINK_PUBLIC_SUFFIX_LIST
+        LINK_SOURCE, LINK_TV_BRO, LINK_LICENSE, LINK_THIRD_PARTY, LINK_PRIVACY
     }
 
     /** The values that are read when the app starts: changing one needs a restart */
@@ -190,6 +190,8 @@ class SettingsNavigator(
         fun pickFromList(title: String, options: List<String>, checked: Int, onChosen: (Int) -> Unit)
         /** Opens the page in a new tab (the screen closes) */
         fun open(url: String)
+        /** Shows the text of a notice shipped in the assets of the app, under the [title] */
+        fun showNotice(title: String, assetPath: String)
         /** Closes the screen and offers to install the new version */
         fun startUpdate()
         /** Restarts the app to apply the settings marked [Row.restart] */
@@ -205,6 +207,7 @@ class SettingsNavigator(
         fun pickDownloadFolder(onDone: () -> Unit)
         fun pickFromList(title: String, options: List<String>, checked: Int, onChosen: (Int) -> Unit)
         fun open(url: String)
+        fun showNotice(title: String, assetPath: String)
         fun startUpdate()
         fun restart()
     }
@@ -270,7 +273,10 @@ class SettingsNavigator(
             override val id: String get() = "${Key.SHORTCUT}_${shortcut.name}"
         }
 
-        data class Link(override val key: Key, override val title: String, val url: String) : Row() {
+        /** Opens the [url], or shows the notice at [assetPath] in the assets of the app when it is set */
+        data class Link(
+            override val key: Key, override val title: String, val url: String, val assetPath: String? = null
+        ) : Row() {
             override val summary: String? get() = null
         }
 
@@ -294,13 +300,14 @@ class SettingsNavigator(
     )
 
     companion object {
-        const val URL_SOURCE = "https://github.com/truefedex/tv-bro"
-        const val URL_SUPPORT_AUTHOR = "https://donatello.to/truefedex"
-        const val URL_WHY_ICON = "https://tv-bro-3546c.web.app/msg001.html"
-        const val URL_LICENSE = "https://raw.githubusercontent.com/truefedex/tv-bro/refs/heads/master/LICENSE.md"
-        const val URL_PRIVACY_POLICY = "https://raw.githubusercontent.com/truefedex/tv-bro/refs/heads/master/PRIVACY.md"
-        /** The data of the ad blocker (MPL-2.0, which asks to tell where its source is) */
-        const val URL_PUBLIC_SUFFIX_LIST = "https://publicsuffix.org/"
+        const val URL_SOURCE = "https://github.com/SimpleSoftwareLTDA/SimpleBrowser"
+        /** The original project: the license asks a modified version to link to it from its About screen */
+        const val URL_TV_BRO = "https://github.com/truefedex/tv-bro"
+        const val URL_PRIVACY_POLICY = "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/blob/master/PRIVACY.md"
+        /** The license of the app, shipped in its assets so it can be read offline */
+        const val ASSET_LICENSE = "notices/LICENSE.md"
+        /** The notices of the code and resources of other authors, shipped in the assets */
+        const val ASSET_THIRD_PARTY = "notices/THIRD-PARTY.md"
 
         /** The index of the custom search engine in the options of Search engine */
         val CUSTOM_SEARCH_ENGINE = Config.SearchEnginesURLs.size - 1
@@ -632,7 +639,7 @@ class SettingsNavigator(
     fun act(row: Row) {
         when (row) {
             is Row.ShortcutKey -> host.captureKey(row.shortcut) { render() }
-            is Row.Link -> host.open(row.url)
+            is Row.Link -> if (row.assetPath != null) host.showNotice(row.title, row.assetPath) else host.open(row.url)
             else -> when (row.key) {
                 Key.UPDATE_LISTS -> if (!filterListsUpdating && !store.filterLists.updating) {
                     filterListsUpdating = true
@@ -1000,8 +1007,12 @@ class SettingsNavigator(
     }
 
     private fun aboutSections(): List<Section> {
-        val sections = arrayListOf(Section(null, listOf(Row.Info(Key.INFO, string(R.string.web_browser_optimized_for_tvs),
-            context.getString(R.string.settings_version_line, store.versionName, store.buildName, store.engineVersion)))))
+        val sections = arrayListOf(Section(null, listOf(
+            Row.Info(Key.INFO, string(R.string.web_browser_optimized_for_tvs),
+                context.getString(R.string.settings_version_line, store.versionName, store.buildName, store.engineVersion)),
+            //the license asks a modified version to state in its About screen that it uses TV Bro's sources
+            Row.Info(Key.INFO, string(R.string.settings_based_on_tv_bro), URL_TV_BRO)
+        )))
         if (store.builtInUpdates) {
             val rows = ArrayList<Row>()
             val updates = updates
@@ -1020,11 +1031,10 @@ class SettingsNavigator(
         }
         sections += Section(string(R.string.settings_group_links), listOf(
             Row.Link(Key.LINK_SOURCE, string(R.string.settings_source_code), URL_SOURCE),
-            Row.Link(Key.LINK_SUPPORT, string(R.string.settings_support_author), URL_SUPPORT_AUTHOR),
-            Row.Link(Key.LINK_ICON, string(R.string.why_icon_changed), URL_WHY_ICON),
-            Row.Link(Key.LINK_LICENSE, string(R.string.settings_license), URL_LICENSE),
-            Row.Link(Key.LINK_PRIVACY, string(R.string.settings_privacy_policy), URL_PRIVACY_POLICY),
-            Row.Link(Key.LINK_PUBLIC_SUFFIX_LIST, string(R.string.settings_public_suffix_list), URL_PUBLIC_SUFFIX_LIST)
+            Row.Link(Key.LINK_TV_BRO, string(R.string.settings_tv_bro_source_code), URL_TV_BRO),
+            Row.Link(Key.LINK_LICENSE, string(R.string.settings_license), "", ASSET_LICENSE),
+            Row.Link(Key.LINK_THIRD_PARTY, string(R.string.settings_third_party_licenses), "", ASSET_THIRD_PARTY),
+            Row.Link(Key.LINK_PRIVACY, string(R.string.settings_privacy_policy), URL_PRIVACY_POLICY)
         ))
         return sections
     }

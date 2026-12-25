@@ -2,7 +2,7 @@
 
 **Last updated:** March 28, 2026
 
-This policy describes how **Simple Browser** (“the application”) handles information. The application is open-source software. The primary author is **Fedir Tsapana**. Development may also involve a **changing set of voluntary contributors**; you can see the current list on the [GitHub contributors page](https://github.com/truefedex/tv-bro/graphs/contributors).
+This policy describes how **Simple Browser** (“the application”) handles information. The application is open-source software. Simple Browser is a fork of [TV Bro](https://github.com/truefedex/tv-bro), originally written by **Fedir Tsapana**, and is maintained by **SimpleSoftware**. The contributors of this fork are listed on its [GitHub contributors page](https://github.com/SimpleSoftwareLTDA/SimpleBrowser/graphs/contributors).
 
 ---
 
@@ -40,8 +40,8 @@ We may update this policy from time to time. The **“Last updated”** date at 
 
 #### Contact ####
 
-For privacy-related questions about this project, you may reach the author via the contact options linked from the official project page:  
-https://github.com/truefedex/tv-bro
+For privacy-related questions about this project, you may open an issue in the Simple Browser repository:  
+https://github.com/SimpleSoftwareLTDA/SimpleBrowser/issues
 
 ---
 

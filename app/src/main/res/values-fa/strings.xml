@@ -78,7 +78,6 @@
   <string name="incognito_mode">حالت ناشناس</string>
   <string name="incognito_mode_hint">اکنون می‌توانید به‌صورت خصوصی مرور کنید و سایر افرادی که از این دستگاه استفاده می‌کنند فعالیت شما را نخواهند دید. Simple Browser تاریخچه مرور، کوکی‌ها، داده‌های سایت‌ها و اطلاعات واردشده در فرم‌ها را ذخیره نمی‌کند.\n\nبا این حال، بارگیری‌ها و نشانک‌ها ذخیره خواهند شد. ممکن است فعالیت شما همچنان برای وب‌سایت‌هایی که بازدید می‌کنید، سازمان شما یا ارائه‌دهنده خدمات اینترنت قابل مشاهده باشد.</string>
   <string name="don_t_show_again">دیگر نشان نده</string>
-  <string name="why_icon_changed">چرا نماد تغییر کرد؟</string>
   <string name="no_bookmarks_yet">هنوز هیچ نشانکی وجود ندارد</string>
   <string name="done">تمام</string>
   <string name="block_popups">مسدودسازی پنجره‌های بازشو</string>
@@ -520,7 +519,6 @@
   <string name="settings_filter_list_updated_s">به‌روزشده %s</string>
   <string name="settings_filter_list_never_updated">هرگز به‌روز نشده</string>
   <string name="settings_filter_list_updating">در حال به‌روزرسانی…</string>
-  <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0)، مورد استفاده مسدودسازی تبلیغات</string>
   <string name="settings_tracking_protection">محافظت در برابر ردیابی</string>
   <string name="settings_tracking_protection_summary">محافظت Firefox در برابر ردیاب‌ها، در همه سایت‌ها</string>
   <string name="settings_group_filter_lists">فهرست‌های فیلتر</string>
@@ -599,7 +597,9 @@
   <string name="settings_update_channel_summary">کانال Beta نسخه‌های جدید را زودتر دریافت می‌کند</string>
   <string name="settings_group_links">پیوندها</string>
   <string name="settings_source_code">کد منبع</string>
-  <string name="settings_support_author">حمایت از نویسنده</string>
   <string name="settings_license">مجوز</string>
   <string name="settings_privacy_policy">سیاست حفظ حریم خصوصی</string>
+    <string name="settings_third_party_licenses">مجوزهای شخص ثالث</string>
+    <string name="settings_tv_bro_source_code">کد منبع TV Bro</string>
+    <string name="settings_based_on_tv_bro">Simple Browser از کد منبع TV Bro اثر Fedir Tsapana استفاده می‌کند</string>
 </resources>

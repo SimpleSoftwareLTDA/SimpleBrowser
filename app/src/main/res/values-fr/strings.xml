@@ -81,7 +81,6 @@
     <string name="incognito_mode">Mode navigation privée</string>
     <string name="incognito_mode_hint">Vous pouvez maintenant naviguer en privé : les autres personnes qui utilisent cet appareil ne verront pas votre activité. Simple Browser n’enregistrera pas votre historique de navigation, les cookies et données de sites, ni les informations saisies dans les formulaires.\n\nToutefois, les téléchargements et les favoris seront enregistrés. Votre activité peut rester visible par les sites web que vous consultez, votre organisation ou votre fournisseur d’accès à Internet.</string>
     <string name="don_t_show_again">Ne plus afficher</string>
-    <string name="why_icon_changed">Pourquoi l’icône a-t-elle changé ?</string>
     <string name="block_popups">Blocage des fenêtres pop-up</string>
     <string name="block_popups_s">Blocage des fenêtres pop-up (%s)</string>
     <string name="popup_dialog_blocked">Boîte de dialogue pop-up bloquée</string>
@@ -537,7 +536,6 @@
     <string name="settings_filter_list_updated_s">Mise à jour %s</string>
     <string name="settings_filter_list_never_updated">Jamais mise à jour</string>
     <string name="settings_filter_list_updating">Mise à jour…</string>
-    <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), utilisée par le blocage des publicités</string>
     <string name="settings_tracking_protection">Protection contre le pistage</string>
     <string name="settings_tracking_protection_summary">La protection de Firefox contre les traqueurs, sur tous les sites</string>
     <string name="settings_group_filter_lists">Listes de filtres</string>
@@ -617,7 +615,9 @@
     <string name="settings_update_channel_summary">Beta reçoit les nouvelles versions en premier</string>
     <string name="settings_group_links">Liens</string>
     <string name="settings_source_code">Code source</string>
-    <string name="settings_support_author">Soutenir l’auteur</string>
     <string name="settings_license">Licence</string>
     <string name="settings_privacy_policy">Politique de confidentialité</string>
+    <string name="settings_third_party_licenses">Licences tierces</string>
+    <string name="settings_tv_bro_source_code">Code source de TV Bro</string>
+    <string name="settings_based_on_tv_bro">Simple Browser utilise les sources de TV Bro de Fedir Tsapana</string>
 </resources>

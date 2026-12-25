@@ -81,7 +81,6 @@
     <string name="incognito_mode">Λειτουργία ανώνυμης περιήγησης</string>
     <string name="incognito_mode_hint">Τώρα μπορείτε να περιηγείστε ιδιωτικά και τα άλλα άτομα που χρησιμοποιούν αυτή τη συσκευή δεν θα βλέπουν τη δραστηριότητά σας. Το Simple Browser δεν θα αποθηκεύει το ιστορικό περιήγησης, τα cookies και τα δεδομένα ιστοτόπων ή τις πληροφορίες που εισάγετε σε φόρμες.\n\nΩστόσο, οι λήψεις και οι σελιδοδείκτες θα αποθηκεύονται. Η δραστηριότητά σας μπορεί να εξακολουθεί να είναι ορατή στους ιστοτόπους που επισκέπτεστε, στον οργανισμό σας ή στον πάροχο υπηρεσιών διαδικτύου.</string>
     <string name="don_t_show_again">Να μην εμφανιστεί ξανά</string>
-    <string name="why_icon_changed">Γιατί άλλαξε το εικονίδιο;</string>
     <string name="block_popups">Αποκλεισμός αναδυόμενων παραθύρων</string>
     <string name="block_popups_s">Αποκλεισμός αναδυόμενων παραθύρων (%s)</string>
     <string name="popup_dialog_blocked">Αποκλείστηκε αναδυόμενο παράθυρο διαλόγου</string>
@@ -521,7 +520,6 @@
     <string name="settings_filter_list_updated_s">Ενημερώθηκε %s</string>
     <string name="settings_filter_list_never_updated">Δεν έχει ενημερωθεί ποτέ</string>
     <string name="settings_filter_list_updating">Ενημέρωση…</string>
-    <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), χρησιμοποιείται από τον αποκλεισμό διαφημίσεων</string>
     <string name="settings_tracking_protection">Προστασία από παρακολούθηση</string>
     <string name="settings_tracking_protection_summary">Η προστασία του Firefox από ιχνηλάτες, σε όλους τους ιστοτόπους</string>
     <string name="settings_group_filter_lists">Λίστες φίλτρων</string>
@@ -600,7 +598,9 @@
     <string name="settings_update_channel_summary">Το Beta λαμβάνει πρώτο τις νέες εκδόσεις</string>
     <string name="settings_group_links">Σύνδεσμοι</string>
     <string name="settings_source_code">Πηγαίος κώδικας</string>
-    <string name="settings_support_author">Υποστήριξη του δημιουργού</string>
     <string name="settings_license">Άδεια χρήσης</string>
     <string name="settings_privacy_policy">Πολιτική απορρήτου</string>
+    <string name="settings_third_party_licenses">Άδειες τρίτων</string>
+    <string name="settings_tv_bro_source_code">Πηγαίος κώδικας του TV Bro</string>
+    <string name="settings_based_on_tv_bro">Το Simple Browser χρησιμοποιεί τον πηγαίο κώδικα του TV Bro του Fedir Tsapana</string>
 </resources>

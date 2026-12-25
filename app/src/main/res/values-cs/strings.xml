@@ -81,7 +81,6 @@
     <string name="incognito_mode">Anonymní režim</string>
     <string name="incognito_mode_hint">Nyní můžete prohlížet soukromě a ostatní lidé, kteří toto zařízení používají, neuvidí vaši aktivitu. Simple Browser nebude ukládat historii prohlížení, soubory cookie a data webů ani informace zadané do formulářů.\n\nStažené soubory a záložky se však uloží. Vaše aktivita může být stále viditelná pro navštěvované weby, vaši organizaci nebo poskytovatele internetových služeb.</string>
     <string name="don_t_show_again">Znovu nezobrazovat</string>
-    <string name="why_icon_changed">Proč se změnila ikona?</string>
     <string name="block_popups">Blokování vyskakovacích oken</string>
     <string name="block_popups_s">Blokování vyskakovacích oken (%s)</string>
     <string name="popup_dialog_blocked">Vyskakovací dialog zablokován</string>
@@ -553,7 +552,6 @@
     <string name="settings_filter_list_updated_s">Aktualizováno %s</string>
     <string name="settings_filter_list_never_updated">Nikdy neaktualizováno</string>
     <string name="settings_filter_list_updating">Aktualizace…</string>
-    <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), používá ji blokování reklam</string>
     <string name="settings_tracking_protection">Ochrana proti sledování</string>
     <string name="settings_tracking_protection_summary">Ochrana Firefoxu proti sledovacím prvkům, na všech webech</string>
     <string name="settings_group_filter_lists">Seznamy filtrů</string>
@@ -634,7 +632,9 @@
     <string name="settings_update_channel_summary">Beta dostává nové verze jako první</string>
     <string name="settings_group_links">Odkazy</string>
     <string name="settings_source_code">Zdrojový kód</string>
-    <string name="settings_support_author">Podpořit autora</string>
     <string name="settings_license">Licence</string>
     <string name="settings_privacy_policy">Zásady ochrany osobních údajů</string>
+    <string name="settings_third_party_licenses">Licence třetích stran</string>
+    <string name="settings_tv_bro_source_code">Zdrojový kód TV Bro</string>
+    <string name="settings_based_on_tv_bro">Simple Browser používá zdrojový kód TV Bro od Fedora Tsapany</string>
 </resources>

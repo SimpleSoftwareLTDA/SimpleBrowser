@@ -73,7 +73,7 @@ Published APKs live under [Releases](https://github.com/SimpleSoftwareLTDA/Simpl
 
 ## License and attribution
 
-This project is a fork of [TV Bro](https://github.com/truefedex/tv-bro) (c) 2019 Fedir Tsapana. The original license is preserved, and attribution appears in the app's About screen as required.
+This project is a fork of [TV Bro](https://github.com/truefedex/tv-bro) (c) 2019 Fedir Tsapana. The original license is preserved in [LICENSE.md](LICENSE.md). The app's About screen states that Simple Browser uses TV Bro's sources by Fedir Tsapana, links to the TV Bro repository, and shows the license and the third-party notices shipped in the app.
 
 See [LICENSE.md](LICENSE.md) and [THIRD-PARTY.md](THIRD-PARTY.md).
 

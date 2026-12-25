@@ -161,6 +161,7 @@ class SettingsNavigatorTest {
             pickedOption?.let(onChosen)
         }
         override fun open(url: String) { log += "open $url" }
+        override fun showNotice(title: String, assetPath: String) { log += "notice $assetPath" }
         override fun startUpdate() { log += "update" }
         override fun restart() { log += "restart" }
     }
@@ -539,8 +540,29 @@ class SettingsNavigatorTest {
     fun linksOpenTheirPages() {
         val navigator = navigator(tvUi = false)
         navigator.show(Category.ABOUT)
+        navigator.act(row<Row.Link>(Key.LINK_SOURCE))
+        assertEquals("open ${SettingsNavigator.URL_SOURCE}", log.last())
+        navigator.act(row<Row.Link>(Key.LINK_TV_BRO))
+        assertEquals("open ${SettingsNavigator.URL_TV_BRO}", log.last())
+    }
+
+    @Test
+    fun aboutStatesThatItUsesTvBroSources() {
+        val navigator = navigator(tvUi = true)
+        navigator.show(Category.ABOUT)
+        val attribution = context.getString(R.string.settings_based_on_tv_bro)
+        assertTrue(screen.sections.flatMap { it.rows }.any { it is Row.Info && it.title == attribution })
+        assertEquals("https://github.com/truefedex/tv-bro", SettingsNavigator.URL_TV_BRO)
+    }
+
+    @Test
+    fun licenseAndThirdPartyNoticesOpenFromTheAssets() {
+        val navigator = navigator(tvUi = false)
+        navigator.show(Category.ABOUT)
         navigator.act(row<Row.Link>(Key.LINK_LICENSE))
-        assertEquals("open ${SettingsNavigator.URL_LICENSE}", log.last())
+        assertEquals("notice ${SettingsNavigator.ASSET_LICENSE}", log.last())
+        navigator.act(row<Row.Link>(Key.LINK_THIRD_PARTY))
+        assertEquals("notice ${SettingsNavigator.ASSET_THIRD_PARTY}", log.last())
     }
 
     @Test

@@ -78,7 +78,6 @@
   <string name="incognito_mode">מצב גלישה בסתר</string>
   <string name="incognito_mode_hint">עכשיו אתה יכול לגלוש באופן פרטי, ואנשים אחרים שמשתמשים במכשיר הזה לא יראו את הפעילות שלך. Simple Browser לא ישמור את היסטוריית הגלישה שלך, קובצי Cookie, נתוני אתרים או מידע שהוזן בטפסים.\n\nעם זאת, הורדות וסימניות יישמרו. ייתכן שהפעילות שלך עדיין תהיה גלויה לאתרים שבהם אתה מבקר, לארגון שלך או לספק שירותי האינטרנט שלך.</string>
   <string name="don_t_show_again">אל תראה שוב</string>
-  <string name="why_icon_changed">למה הסמל השתנה?</string>
   <string name="no_bookmarks_yet">עדיין אין סימניות</string>
   <string name="done">בוצע</string>
   <string name="block_popups">חסימת חלונות קופצים</string>
@@ -552,7 +551,6 @@
   <string name="settings_filter_list_updated_s">עודכנה %s</string>
   <string name="settings_filter_list_never_updated">לא עודכנה אף פעם</string>
   <string name="settings_filter_list_updating">מעדכן…</string>
-  <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), בשימוש של חסימת הפרסומות</string>
   <string name="settings_tracking_protection">הגנה מפני מעקב</string>
   <string name="settings_tracking_protection_summary">ההגנה של Firefox מפני רכיבי מעקב, בכל האתרים</string>
   <string name="settings_group_filter_lists">רשימות סינון</string>
@@ -633,7 +631,9 @@
   <string name="settings_update_channel_summary">ערוץ Beta מקבל גרסאות חדשות ראשון</string>
   <string name="settings_group_links">קישורים</string>
   <string name="settings_source_code">קוד מקור</string>
-  <string name="settings_support_author">תמוך במפתח</string>
   <string name="settings_license">רישיון</string>
   <string name="settings_privacy_policy">מדיניות פרטיות</string>
+    <string name="settings_third_party_licenses">רישיונות צד שלישי</string>
+    <string name="settings_tv_bro_source_code">קוד המקור של TV Bro</string>
+    <string name="settings_based_on_tv_bro">Simple Browser משתמש בקוד המקור של TV Bro מאת Fedir Tsapana</string>
 </resources>

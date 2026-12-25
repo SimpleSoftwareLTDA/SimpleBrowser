@@ -78,7 +78,6 @@
   <string name="incognito_mode">Chế độ ẩn danh</string>
   <string name="incognito_mode_hint">Giờ đây, bạn có thể duyệt web một cách riêng tư và những người khác sử dụng thiết bị này sẽ không thấy hoạt động của bạn. Simple Browser sẽ không lưu lịch sử duyệt web, cookie, dữ liệu trang web và thông tin bạn đã nhập vào biểu mẫu.\n\nTuy nhiên, các tệp tải xuống và dấu trang vẫn sẽ được lưu. Hoạt động của bạn có thể vẫn hiển thị với các trang web bạn truy cập, tổ chức của bạn hoặc nhà cung cấp dịch vụ internet.</string>
   <string name="don_t_show_again">Không hiển thị lại</string>
-  <string name="why_icon_changed">Tại sao biểu tượng thay đổi?</string>
   <string name="no_bookmarks_yet">Chưa có dấu trang nào</string>
   <string name="done">Xong</string>
   <string name="block_popups">Chặn cửa sổ bật lên</string>
@@ -504,7 +503,6 @@
   <string name="settings_filter_list_updated_s">Cập nhật %s</string>
   <string name="settings_filter_list_never_updated">Chưa từng cập nhật</string>
   <string name="settings_filter_list_updating">Đang cập nhật…</string>
-  <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), dùng cho tính năng chặn quảng cáo</string>
   <string name="settings_tracking_protection">Chống theo dõi</string>
   <string name="settings_tracking_protection_summary">Tính năng chống trình theo dõi của Firefox, trên mọi trang web</string>
   <string name="settings_group_filter_lists">Danh sách bộ lọc</string>
@@ -582,7 +580,9 @@
   <string name="settings_update_channel_summary">Kênh Beta nhận phiên bản mới trước</string>
   <string name="settings_group_links">Liên kết</string>
   <string name="settings_source_code">Mã nguồn</string>
-  <string name="settings_support_author">Ủng hộ tác giả</string>
   <string name="settings_license">Giấy phép</string>
   <string name="settings_privacy_policy">Chính sách quyền riêng tư</string>
+    <string name="settings_third_party_licenses">Giấy phép của bên thứ ba</string>
+    <string name="settings_tv_bro_source_code">Mã nguồn TV Bro</string>
+    <string name="settings_based_on_tv_bro">Simple Browser sử dụng mã nguồn TV Bro của Fedir Tsapana</string>
 </resources>
