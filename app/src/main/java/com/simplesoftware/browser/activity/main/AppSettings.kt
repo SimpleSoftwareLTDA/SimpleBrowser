@@ -162,7 +162,12 @@ class AppSettingsStore(
             config.userAgent = value
             controller.onSiteViewSettingsChanged()
         }
-    override var allowAutoplayMedia: Boolean by config::allowAutoplayMedia
+    override var allowAutoplayMedia: Boolean
+        get() = config.allowAutoplayMedia
+        set(value) {
+            config.allowAutoplayMedia = value
+            controller.onAutoplaySettingChanged()
+        }
     override var adBlockEnabled: Boolean by config::adBlockEnabled
     override val supportsTrackingProtection: Boolean
         get() = WebEngineFactory.supportsSetting(EngineSpecificSetting.TRACKING_PROTECTION)

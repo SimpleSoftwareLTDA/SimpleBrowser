@@ -505,6 +505,16 @@ class BrowserController : ActiveModel() {
     /** The site view of sites without their own: the setting, or the one of the interface */
     val defaultDesktopView: Boolean get() = config.defaultDesktopView ?: interfaceDesktopView
 
+    /** The setting "allow autoplay" changed: the tabs whose engine exists follow it now */
+    fun onAutoplaySettingChanged() {
+        val allow = config.allowAutoplayMedia
+        for (tab in tabsStates) {
+            if (tab.isWebEngineCreated) {
+                tab.webEngine.setAllowAutoplayMedia(allow)
+            }
+        }
+    }
+
     /**
      * Tabs get the new default view or User-Agent (settings of all sites); the current tab loads again if its view
      * changed

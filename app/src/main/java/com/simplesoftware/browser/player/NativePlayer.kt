@@ -3,6 +3,7 @@ package com.simplesoftware.browser.player
 import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -69,6 +70,10 @@ class NativePlayer(private val context: Context) {
         headers[USER_AGENT]?.let { http.setUserAgent(it) }
         val player = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+            //the player takes the audio focus (other apps pause) and pauses when the audio output goes away
+            //(a Bluetooth headset disconnects, for example)
+            .setAudioAttributes(AUDIO_ATTRIBUTES, true)
+            .setHandleAudioBecomingNoisy(true)
             .build()
         this.player = player
         if (ownFrameRate) player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
@@ -179,6 +184,11 @@ class NativePlayer(private val context: Context) {
 
     companion object {
         private const val USER_AGENT = "User-Agent"
+
+        private val AUDIO_ATTRIBUTES = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
 
         /** Streams by their manifests; files by what the server says */
         fun mimeType(kind: PageVideo.Kind): String? = when (kind) {
