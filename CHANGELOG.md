@@ -15,14 +15,14 @@
 
 ## 1.1.1 (2026-11-01)
 
-- Alinhado o domínio e o esquema de pareamento entre TV e celular (`https://sb.robsoncassiano.software/sync` e `simplebrowser://sync`).
-- Correções de segurança (assinatura do token interno de troca de processo, guarda de origem e limite no bridge de download de blobs, sanitização de nomes de arquivos e neutralização de componentes em intents externos).
+- Aligned the TV and phone pairing domain and URI scheme (`https://sb.robsoncassiano.software/sync` and `simplebrowser://sync`).
+- Security fixes (signing the internal process-kill token, origin guard and size limit on the blob download bridge, download filename sanitization, and neutralizing component targets in external intents).
 
 ## 1.1.0 (2026-11-01)
 
-- **Foco em WebView.** O projeto passa a distribuir apenas a variante WebView
-  (`geckoExcluded`), usando a WebView do sistema. Motivação: maior penetração e
-  distribuição no mercado, a WebView é padrão em todos os Android TV/Google TV,
-  dispensa download de engine no APK e mantém o app leve.
-- Removida a variante GeckoView (`geckoIncluded`) e o módulo `app/gecko`.
-- Simplificado o fluxo de release e o `latest_version.json` (1 APK universal por release).
+- **WebView-only focus.** The project now ships only the WebView variant
+  (`geckoExcluded`), using the system WebView. Rationale: broader reach and
+  distribution, since WebView is preinstalled on all Android TV/Google TV
+  devices, avoids bundling an engine in the APK, and keeps the app lightweight.
+- Removed the GeckoView variant (`geckoIncluded`) and the `app/gecko` module.
+- Simplified the release workflow and `latest_version.json` (1 universal APK per release).
