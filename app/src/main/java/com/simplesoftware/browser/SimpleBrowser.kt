@@ -74,8 +74,8 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
         }
         container = AppContainer(this)
 
-        AppContext.init(this, Config(getSharedPreferences(MAIN_PREFS_NAME, MODE_MULTI_PROCESS),
-            getSharedPreferences(Config.CREDENTIALS_PREFS_NAME, MODE_MULTI_PROCESS)))
+        AppContext.init(this, Config(getSharedPreferences(MAIN_PREFS_NAME, MODE_PRIVATE),
+            getSharedPreferences(Config.CREDENTIALS_PREFS_NAME, MODE_PRIVATE)))
 
         val downloadsProcess = process == AppProcesses.Kind.DOWNLOADS
         ProxySetup.start(AppContext.provideConfig(), browserProcess = !downloadsProcess)

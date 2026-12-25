@@ -50,6 +50,7 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
         }
 
     private var cursorRadiusAnimationMultiplier: Float = 1f
+    private var appearAnimator: ValueAnimator? = null
     /** Pixels/sec cap baseline from display width (see [init]); scaled by [Config.cursorMaxSpeedPercent]. */
     private var maxSpeedBaselinePx: Float = 0f
     private var scrollStartPadding = 100
@@ -190,6 +191,9 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
      * page would keep a stuck pointer. The grab mode is left as it is.
      */
     fun cancelActiveGestures() {
+        appearAnimator?.cancel()
+        appearAnimator = null
+        cursorRadiusAnimationMultiplier = 1f
         surface.removeCallbacks(longPressRunnable)
         surface.removeCallbacks(cursorUpdateRunnable)
         endPress(cancel = true)
@@ -403,19 +407,24 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     }
 
     fun animateAppearing() {
+        appearAnimator?.cancel()
         lastCursorUpdate = SystemClock.uptimeMillis()
         scheduleCursorHide()
         cursorRadiusAnimationMultiplier = 2f
-        val animator = ValueAnimator.ofFloat(2f, 1f)
-        animator.duration = 300
-        animator.addUpdateListener { valueAnimator ->
-            cursorRadiusAnimationMultiplier = valueAnimator.animatedValue as Float
-            surface.postInvalidate()
+        appearAnimator = ValueAnimator.ofFloat(2f, 1f).apply {
+            duration = 300
+            addUpdateListener { valueAnimator ->
+                cursorRadiusAnimationMultiplier = valueAnimator.animatedValue as Float
+                surface.postInvalidate()
+            }
+            start()
         }
-        animator.start()
     }
 
     fun hideCursor() {
+        appearAnimator?.cancel()
+        appearAnimator = null
+        cursorRadiusAnimationMultiplier = 1f
         // a press already in the page is released as before, a mouse press that waited is dropped
         endPress(cancel = mousePressPending)
         grabMode = false

@@ -63,7 +63,12 @@ class BookmarksChannelSource(
             val title = item.title?.takeIf { it.isNotBlank() } ?: url
             val favicon = favicons.fileName(host)
             val poster = ChannelPosters.poster(context, ChannelKind.BOOKMARKS, ChannelPosters.key(host, favicon)) {
-                ChannelPosters.siteTile(context, host, favicons.load(favicon))
+                val faviconBitmap = favicons.load(favicon)
+                try {
+                    ChannelPosters.siteTile(context, host, faviconBitmap)
+                } finally {
+                    faviconBitmap?.recycle()
+                }
             }
             ChannelProgram("b:$url", title, url, poster,
                 MainActivity.channelBookmarkIntent(context, url).toUri(Intent.URI_INTENT_SCHEME))
@@ -88,13 +93,25 @@ class TabsChannelSource(
             val thumbnail = tab.thumbnailHash?.let { tabFiles.existingThumbnailFile(it) }
             val poster = if (thumbnail != null) {
                 ChannelPosters.poster(context, ChannelKind.TABS, ChannelPosters.key("thumb", thumbnail.name)) {
-                    BitmapFactory.decodeFile(thumbnail.absolutePath)?.let { ChannelPosters.wideCrop(it) }
+                    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                    BitmapFactory.decodeFile(thumbnail.absolutePath, options)?.let { decoded ->
+                        try {
+                            ChannelPosters.wideCrop(decoded)
+                        } finally {
+                            decoded.recycle()
+                        }
+                    }
                 }
             } else null
             val favicon = if (poster == null) favicons.fileName(host) else null
             ChannelProgram("t:${tab.id}", tab.title.ifBlank { url }, url,
                 poster ?: ChannelPosters.poster(context, ChannelKind.TABS, ChannelPosters.key("site", host, favicon)) {
-                    ChannelPosters.wideSiteTile(context, host, favicons.load(favicon))
+                    val faviconBitmap = favicons.load(favicon)
+                    try {
+                        ChannelPosters.wideSiteTile(context, host, faviconBitmap)
+                    } finally {
+                        faviconBitmap?.recycle()
+                    }
                 },
                 MainActivity.channelTabIntent(context, tab.id, url).toUri(Intent.URI_INTENT_SCHEME))
         }
@@ -114,8 +131,13 @@ class DownloadsChannelSource(private val downloads: DownloadsRepository) : Chann
             val kind = DownloadsNavigator.kindOf(item)
             val poster = ChannelPosters.poster(context, ChannelKind.DOWNLOADS,
                 ChannelPosters.key(download.id, download.filepath, download.size)) {
-                preview(context, download, kind)?.let { ChannelPosters.wideCover(it) }
-                    ?: ChannelPosters.fileTile(context, kind.icon, download.filename, download.filename)
+                preview(context, download, kind)?.let { decoded ->
+                    try {
+                        ChannelPosters.wideCover(decoded)
+                    } finally {
+                        decoded.recycle()
+                    }
+                } ?: ChannelPosters.fileTile(context, kind.icon, download.filename, download.filename)
             }
             val description = listOf(Formatter.formatShortFileSize(context, download.size),
                 DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(download.time))).joinToString(" · ")

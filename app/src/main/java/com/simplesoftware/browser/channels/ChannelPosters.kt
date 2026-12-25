@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -75,9 +76,14 @@ object ChannelPosters {
             if (!dir.isDirectory && !dir.mkdirs()) return null
             val temp = File(dir, "$key.tmp")
             try {
-                temp.outputStream().use { out ->
+                val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
                     @Suppress("DEPRECATION")
-                    bitmap.compress(Bitmap.CompressFormat.WEBP, 85, out)
+                    Bitmap.CompressFormat.WEBP
+                }
+                temp.outputStream().use { out ->
+                    bitmap.compress(format, 85, out)
                 }
                 if (!temp.renameTo(file)) return null
             } catch (e: Exception) {
@@ -99,7 +105,7 @@ object ChannelPosters {
 
     /** A square tile of a site: its favicon (or its first letter) on a color of its own, with its name below */
     fun siteTile(context: Context, host: String, favicon: Bitmap?, width: Int = SQUARE_SIDE, height: Int = SQUARE_SIDE): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
         val canvas = Canvas(bitmap)
         canvas.drawColor(TILE_COLORS[(host.hashCode() and Int.MAX_VALUE) % TILE_COLORS.size])
         val captionHeight = height * 0.2f
@@ -134,7 +140,7 @@ object ChannelPosters {
 
     /** A wide tile with the [icon] of a kind of file and its [name] (up to two lines) */
     fun fileTile(context: Context, @DrawableRes icon: Int, name: String, colorSeed: String): Bitmap {
-        val bitmap = Bitmap.createBitmap(WIDE_WIDTH, WIDE_HEIGHT, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(WIDE_WIDTH, WIDE_HEIGHT, Bitmap.Config.RGB_565)
         val canvas = Canvas(bitmap)
         canvas.drawColor(TILE_COLORS[(colorSeed.hashCode() and Int.MAX_VALUE) % TILE_COLORS.size])
         val captionHeight = WIDE_HEIGHT * 0.34f
@@ -157,7 +163,7 @@ object ChannelPosters {
         val srcHeight = min(thumbnail.height, thumbnail.width * WIDE_HEIGHT / WIDE_WIDTH)
         val srcWidth = min(thumbnail.width, thumbnail.height * WIDE_WIDTH / WIDE_HEIGHT)
         val left = (thumbnail.width - srcWidth) / 2
-        val bitmap = Bitmap.createBitmap(WIDE_WIDTH, WIDE_HEIGHT, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(WIDE_WIDTH, WIDE_HEIGHT, Bitmap.Config.RGB_565)
         Canvas(bitmap).drawBitmap(thumbnail, Rect(left, 0, left + srcWidth, srcHeight),
             Rect(0, 0, WIDE_WIDTH, WIDE_HEIGHT), Paint(Paint.FILTER_BITMAP_FLAG))
         return bitmap
@@ -169,7 +175,7 @@ object ChannelPosters {
         val srcHeight = min(picture.height, picture.width * WIDE_HEIGHT / WIDE_WIDTH)
         val left = (picture.width - srcWidth) / 2
         val top = (picture.height - srcHeight) / 2
-        val bitmap = Bitmap.createBitmap(WIDE_WIDTH, WIDE_HEIGHT, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(WIDE_WIDTH, WIDE_HEIGHT, Bitmap.Config.RGB_565)
         Canvas(bitmap).drawBitmap(picture, Rect(left, top, left + srcWidth, top + srcHeight),
             Rect(0, 0, WIDE_WIDTH, WIDE_HEIGHT), Paint(Paint.FILTER_BITMAP_FLAG))
         return bitmap
