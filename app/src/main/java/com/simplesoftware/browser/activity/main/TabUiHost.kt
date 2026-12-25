@@ -33,6 +33,7 @@ import com.simplesoftware.browser.webengine.DownloadRequest
 import com.simplesoftware.browser.webengine.EngineUiHost
 import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
 import kotlinx.coroutines.launch
+import java.net.URISyntaxException
 
 /**
  * What the engine of the [tab] needs from the activity that shows it. The parts that depend on
@@ -57,7 +58,16 @@ class TabUiHost(
 
         /** Opens an "intent:" url in the app it names */
         fun openInExternalApp(activity: Activity, url: String) {
-            val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            //a page can link to a malformed intent: url, which parseUri rejects
+            val intent = try {
+                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            } catch (e: URISyntaxException) {
+                Toast.makeText(activity, R.string.external_app_open_error, Toast.LENGTH_SHORT).show()
+                return
+            } catch (e: IllegalArgumentException) {
+                Toast.makeText(activity, R.string.external_app_open_error, Toast.LENGTH_SHORT).show()
+                return
+            }
             //an intent: url comes from a page: it must not name a component or a selector, or it would start
             //the component of another app without the CATEGORY_BROWSABLE rule of its filter
             intent.component = null

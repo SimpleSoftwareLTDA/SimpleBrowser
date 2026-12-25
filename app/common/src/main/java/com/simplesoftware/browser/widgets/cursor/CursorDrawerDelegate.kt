@@ -95,7 +95,8 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
                 pointer.contextClick(cursorPosition.x, cursorPosition.y)
             }
         }
-        surface.keyDispatcherState.reset(this@CursorDrawerDelegate)
+        // null while the view is not attached to a window
+        surface.keyDispatcherState?.reset(this@CursorDrawerDelegate)
         grabMode = false
         callback?.onLongPress(cursorPosition.x.toInt(), cursorPosition.y.toInt())
     }

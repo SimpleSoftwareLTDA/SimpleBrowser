@@ -27,8 +27,7 @@ internal class DesktopView(private val webView: WebView) {
         val settings = webView.settings
         //the metadata of the system is kept before the User-Agent changes, which may change what WebView gives
         val metadataSupported = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
-        val system = if (!metadataSupported) null else systemUserAgentMetadata
-            ?: WebSettingsCompat.getUserAgentMetadata(settings).also { systemUserAgentMetadata = it }
+        val system = if (!metadataSupported) null else systemUserAgentMetadata ?: readSystemUserAgentMetadata(settings)
         //null gives the system User-Agent back
         settings.userAgentString = userAgent ?: if (desktop) DesktopUserAgent.from(systemUserAgent(webView)) else null
         if (system != null) {
@@ -40,6 +39,18 @@ internal class DesktopView(private val webView: WebView) {
             viewportScript = WebViewCompat.addDocumentStartJavaScript(webView, WIDE_VIEWPORT_SCRIPT, setOf("*"))
         }
     }
+
+    /**
+     * The client hints of the system, or null when the WebView can not give them: some WebView builds (for
+     * example the one of Fire OS) report the feature as supported and then throw. The hints of the system
+     * are then left as they are, and the desktop view still changes the User-Agent and the viewport.
+     */
+    private fun readSystemUserAgentMetadata(settings: WebSettings): UserAgentMetadata? =
+        try {
+            WebSettingsCompat.getUserAgentMetadata(settings).also { systemUserAgentMetadata = it }
+        } catch (_: RuntimeException) {
+            null
+        }
 
     private fun desktopMetadata(system: UserAgentMetadata): UserAgentMetadata {
         val builder = UserAgentMetadata.Builder(system)
