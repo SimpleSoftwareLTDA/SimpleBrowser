@@ -807,12 +807,30 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
      * navigation history before [destroy] is called.
      */
     fun teardown(clearHistory: Boolean) {
-        uiHandler.removeCallbacksAndMessages(null)
-        stopLoading()
-        removeJavascriptInterface("SimpleBrowser")
-        elementHiding.detach()
-        if (clearHistory) {
-            clearHistory()
-        }
+        teardownWebView(
+            webView = this,
+            clearHistory = clearHistory,
+            clearCallbacks = { uiHandler.removeCallbacksAndMessages(null) },
+            detachElementHiding = elementHiding::detach,
+        )
+    }
+}
+
+/**
+ * Stops active loads, clears pending main-thread callbacks, removes JS interfaces, and optionally clears
+ * navigation history before [WebView.destroy] is called.
+ */
+internal fun teardownWebView(
+    webView: WebView,
+    clearHistory: Boolean,
+    clearCallbacks: () -> Unit,
+    detachElementHiding: () -> Unit,
+) {
+    clearCallbacks()
+    webView.stopLoading()
+    webView.removeJavascriptInterface("SimpleBrowser")
+    detachElementHiding()
+    if (clearHistory) {
+        webView.clearHistory()
     }
 }
