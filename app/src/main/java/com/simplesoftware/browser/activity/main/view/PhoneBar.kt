@@ -106,7 +106,7 @@ class PhoneBar @JvmOverloads constructor(
         updatePill()
         vb.etUrl.requestFocus()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(vb.etUrl, InputMethodManager.SHOW_IMPLICIT)
+        imm.showSoftInput(vb.etUrl, 0)
         callback?.onEditingChanged(true)
     }
 

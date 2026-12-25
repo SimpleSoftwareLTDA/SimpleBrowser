@@ -231,7 +231,7 @@ class ActionBar @JvmOverloads constructor(
         vb.etUrl.isFocusableInTouchMode = true
         vb.etUrl.requestFocus()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(vb.etUrl, InputMethodManager.SHOW_IMPLICIT)
+        imm.showSoftInput(vb.etUrl, 0)
         if (selectAllLater) {
             postDelayed({ if (editing) vb.etUrl.selectAll() }, 500)
         }

@@ -6,7 +6,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.text.Html
 import android.view.LayoutInflater
 import android.webkit.MimeTypeMap
 import android.widget.TextView
@@ -14,6 +13,7 @@ import android.widget.Toast
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
+import androidx.core.text.HtmlCompat
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.databinding.DialogUpdateDownloadBinding
 import kotlinx.coroutines.*
@@ -112,7 +112,7 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
             }
         }
         val textView = TextView(context)
-        textView.text = Html.fromHtml(message)
+        textView.text = HtmlCompat.fromHtml(message, HtmlCompat.FROM_HTML_MODE_LEGACY)
         val padding = Utils.D2P(context, 25f).toInt()
         textView.setPadding(padding, padding, padding, padding)
         AlertDialog.Builder(context)
@@ -205,11 +205,12 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
         if (!downloaded) return
 
         val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(downloadedFile.extension)
+            ?: "application/vnd.android.package-archive"
         val apkURI = FileProvider.getUriForFile(
                 context,
                 context.applicationContext.packageName + ".provider", downloadedFile)
 
-        val install = Intent(Intent.ACTION_INSTALL_PACKAGE)
+        val install = Intent(Intent.ACTION_VIEW)
         install.setDataAndType(apkURI, mimeType)
         install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

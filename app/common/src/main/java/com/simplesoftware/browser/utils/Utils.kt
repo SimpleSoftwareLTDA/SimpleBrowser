@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Bundle
 import android.os.Parcel
 import android.widget.Toast
@@ -86,7 +87,12 @@ object Utils {
     }
 
     fun isInstalledByAPK(context: Context): Boolean {
-        val installer = context.packageManager.getInstallerPackageName(context.packageName)
+        val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getInstallerPackageName(context.packageName)
+        }
         return installer == null || "com.google.android.packageinstaller".equals(installer)
     }
 

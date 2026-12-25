@@ -230,6 +230,7 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
                 }
             } else {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                    @Suppress("DEPRECATION")
                     if (uiNightMode == Configuration.UI_MODE_NIGHT_YES && allowDarkening) {
                         WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_ON)
                     } else {

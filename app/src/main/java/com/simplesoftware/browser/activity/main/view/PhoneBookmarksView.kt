@@ -388,7 +388,7 @@ class PhoneBookmarksView @JvmOverloads constructor(
 
     private fun showKeyboard(view: View) {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        imm.showSoftInput(view, 0)
     }
 
     private fun hideKeyboard() {

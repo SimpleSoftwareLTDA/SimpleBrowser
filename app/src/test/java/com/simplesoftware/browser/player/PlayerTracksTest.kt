@@ -12,12 +12,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class PlayerTracksTest {
     private val texts = PlayerTracks.Texts("Auto", "Off") { "Track $it" }
-    private val params = TrackSelectionParameters.Builder(RuntimeEnvironment.getApplication()).build()
+    private val params = TrackSelectionParameters.Builder().build()
 
     private fun video(height: Int, bitrate: Int) = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H264)
         .setHeight(height).setWidth(height * 16 / 9).setAverageBitrate(bitrate).setPeakBitrate(bitrate).build()
