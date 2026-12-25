@@ -2,6 +2,7 @@ package com.simplesoftware.browser.widgets
 
 import android.content.Context
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.ViewPropertyAnimator
@@ -25,14 +26,27 @@ open class NotificationView @JvmOverloads constructor(
         private var lastView: NotificationView? = null
 
         /** Shows a toast at the bottom center of [parent]; it replaces the toast shown before */
-        fun show(parent: RelativeLayout, @DrawableRes icon: Int, message: String): NotificationView {
+        fun show(parent: ViewGroup, @DrawableRes icon: Int, message: String): NotificationView {
             val view = NotificationView(parent.context)
             view.setIcon(icon)
             view.setMessage(message)
-            val lp = RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.addRule(RelativeLayout.CENTER_HORIZONTAL)
-            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-            lp.bottomMargin = parent.resources.getDimensionPixelSize(R.dimen.ds_toast_margin_bottom)
+            val bottomMargin = parent.resources.getDimensionPixelSize(R.dimen.ds_toast_margin_bottom)
+            val lp: ViewGroup.MarginLayoutParams = when (parent) {
+                is RelativeLayout -> RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    addRule(RelativeLayout.CENTER_HORIZONTAL)
+                    addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+                    this.bottomMargin = bottomMargin
+                }
+                is FrameLayout -> FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                ).apply {
+                    this.bottomMargin = bottomMargin
+                }
+                else -> throw IllegalArgumentException("Unsupported NotificationView parent: ${parent::class.java.name}")
+            }
             //above the panels and screens over the page (all downloads covers the whole window)
             view.elevation = parent.resources.getDimension(R.dimen.ds_toast_elevation)
             parent.addView(view, lp)

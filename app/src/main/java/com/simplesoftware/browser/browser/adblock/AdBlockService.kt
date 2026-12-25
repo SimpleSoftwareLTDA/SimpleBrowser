@@ -7,6 +7,7 @@ import com.simplesoftware.browser.adblock.AdblockFormatException
 import com.simplesoftware.browser.adblock.FilterCompiler
 import com.simplesoftware.browser.adblock.FilterEngine
 import com.simplesoftware.browser.adblock.psl.PublicSuffixList
+import com.simplesoftware.browser.utils.traceSection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -173,15 +174,15 @@ class AdBlockService(
     // --- Under the lock ---
 
     /** @return true when the engine of the file fits the lists, or there are no lists to build one of */
-    private fun loadEngine(): Boolean {
+    private fun loadEngine(): Boolean = traceSection("AdBlock.loadEngine") {
         if (availableSources().isEmpty()) {
             engine = null
-            return true
+            return@traceSection true
         }
-        if (!engineFile.exists()) return false
-        return try {
+        if (!engineFile.exists()) return@traceSection false
+        return@traceSection try {
             val loaded = FilterEngine.load(engineFile, psl)
-            if (loaded.fingerprint != fingerprint()) return false
+            if (loaded.fingerprint != fingerprint()) return@traceSection false
             engine = loaded
             true
         } catch (e: AdblockFormatException) {
@@ -262,13 +263,13 @@ class AdBlockService(
         if (!temp.renameTo(file)) throw IOException("can not rename $temp")
     }
 
-    private fun rebuild() {
+    private fun rebuild() = traceSection("AdBlock.rebuild") {
         val sources = availableSources()
         if (sources.isEmpty()) {
             engine = null
             engineFile.delete()
             publish()
-            return
+            return@traceSection
         }
         val tid = Process.myTid()
         val priority = Process.getThreadPriority(tid)

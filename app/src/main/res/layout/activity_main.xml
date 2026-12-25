@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/rlRoot"
@@ -25,12 +25,13 @@
         android:progressBackgroundTint="@android:color/transparent"
         android:elevation="6dp"
         android:outlineProvider="none"
-        android:visibility="visible" />
+        android:visibility="gone" />
 
-    <RelativeLayout
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:id="@+id/rlActionBar"
+        android:orientation="vertical"
         android:background="?attr/tbColorDsBgChrome"
         android:elevation="5dp"
         android:clipChildren="false"
@@ -44,25 +45,31 @@
             android:layout_marginEnd="@dimen/ds_space_screen_x"
             android:layout_marginTop="@dimen/ds_space_screen_top" />
 
-        <!-- the bottom edge of the bar; the tabs are drawn over it -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/ds_border_hairline"
-            android:layout_alignBottom="@+id/vTabs"
-            android:background="?attr/tbColorDsLine" />
-
-        <com.simplesoftware.browser.activity.main.view.tabs.TabsView
-            android:id="@+id/vTabs"
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="@dimen/ds_size_tab_height"
-            android:layout_below="@+id/vActionBar"
             android:layout_marginTop="@dimen/ds_tab_strip_margin_top"
-            android:paddingStart="@dimen/ds_space_screen_x"
-            android:paddingEnd="@dimen/ds_space_screen_x"
-            android:clipToPadding="false"
-            android:focusable="true"
-            />
-    </RelativeLayout>
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <!-- the bottom edge of the bar; the tabs are drawn over it -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/ds_border_hairline"
+                android:layout_gravity="bottom"
+                android:background="?attr/tbColorDsLine" />
+
+            <com.simplesoftware.browser.activity.main.view.tabs.TabsView
+                android:id="@+id/vTabs"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:paddingStart="@dimen/ds_space_screen_x"
+                android:paddingEnd="@dimen/ds_space_screen_x"
+                android:clipToPadding="false"
+                android:focusable="true"
+                />
+        </FrameLayout>
+    </LinearLayout>
 
     <ImageView
         android:id="@+id/ivMiniatures"
@@ -77,9 +84,6 @@
         android:gravity="center"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerInside"
-        android:layout_below="@+id/rlActionBar"
-        android:layout_alignWithParentIfMissing="true"
         android:visibility="gone">
         <ImageView
             android:layout_width="wrap_content"
@@ -130,8 +134,7 @@
         android:id="@+id/vPageVideoHint"
         android:layout_width="wrap_content"
         android:layout_height="@dimen/ds_size_toast_height"
-        android:layout_alignParentTop="true"
-        android:layout_alignParentEnd="true"
+        android:layout_gravity="top|end"
         android:layout_marginTop="@dimen/ds_space_screen_top"
         android:layout_marginEnd="@dimen/ds_space_screen_x"
         android:elevation="6dp" />
@@ -235,7 +238,7 @@
         android:id="@+id/vVideoOsd"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_alignParentBottom="true"
+        android:layout_gravity="bottom"
         android:layout_marginStart="@dimen/video_osd_margin_x"
         android:layout_marginEnd="@dimen/video_osd_margin_x"
         android:layout_marginBottom="@dimen/video_osd_margin_bottom"
@@ -247,9 +250,9 @@
         style="?android:attr/progressBarStyleLarge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_centerInParent="true"
+        android:layout_gravity="center"
         android:focusable="true"
         android:focusableInTouchMode="true"
         />
 
-</RelativeLayout>
+</FrameLayout>

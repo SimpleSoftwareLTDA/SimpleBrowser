@@ -61,6 +61,7 @@ import com.simplesoftware.browser.sync.SyncSettings
 import com.simplesoftware.browser.sync.SyncTab
 import com.simplesoftware.browser.utils.VoiceSearchHelper
 import com.simplesoftware.browser.utils.BaseAnimationListener
+import com.simplesoftware.browser.utils.traceSection
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
 import com.simplesoftware.browser.webengine.CursorModes
 import com.simplesoftware.browser.webengine.EngineUiHost
@@ -890,10 +891,22 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
     }
 
+    private fun positionUnderMenu(view: View, targetHeight: Int = vb.flWebViewContainer.height) {
+        val barHeight = vb.rlActionBar.height.toFloat()
+        if (view.translationY != barHeight) view.translationY = barHeight
+        val lp = view.layoutParams
+        if (lp.height != targetHeight) {
+            lp.height = targetHeight
+            view.layoutParams = lp
+        }
+    }
+
     private fun fitThumbnailUnderMenu() {
-        if (!vb.rlActionBar.isVisible || !vb.ivMiniatures.isVisible) return
-        vb.ivMiniatures.layoutParams = vb.ivMiniatures.layoutParams.apply { height = vb.flWebViewContainer.height }
-        vb.ivMiniatures.translationY = vb.rlActionBar.height.toFloat()
+        if (!vb.rlActionBar.isVisible) return
+        if (vb.ivMiniatures.isVisible) positionUnderMenu(vb.ivMiniatures)
+        if (vb.llMiniaturePlaceholder.isVisible) {
+            positionUnderMenu(vb.llMiniaturePlaceholder, (vb.rlRoot.height - vb.rlActionBar.height).coerceAtLeast(0))
+        }
     }
 
     private fun tabByTitleIndex(index: Int) =
@@ -1159,7 +1172,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
      * instead of giving the focus to the address. The current tab stays live under the bar; ivMiniatures
      * only covers it when the user previews another tab in the strip.
      */
-    private fun showMenuOverlay(onShown: (() -> Unit)? = null) {
+    private fun showMenuOverlay(onShown: (() -> Unit)? = null) = traceSection("TvShell.showMenuOverlay") {
         vb.ivMiniatures.visibility = View.INVISIBLE
         vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
         vb.flWebViewContainer.visibility = View.VISIBLE
@@ -1181,8 +1194,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 }
                 .start()
 
-        vb.ivMiniatures.layoutParams = vb.ivMiniatures.layoutParams.apply { this.height = vb.flWebViewContainer.height }
-        vb.ivMiniatures.translationY = vb.rlActionBar.height.toFloat()
+        positionUnderMenu(vb.ivMiniatures)
     }
 
     private suspend fun displayThumbnail(currentTab: BrowserTab?) {
@@ -1198,8 +1210,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
             vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
             vb.flWebViewContainer.visibility = View.INVISIBLE
-            vb.ivMiniatures.layoutParams = vb.ivMiniatures.layoutParams.apply { this.height = vb.flWebViewContainer.height }
-            vb.ivMiniatures.translationY = vb.rlActionBar.height.toFloat()
+            positionUnderMenu(vb.ivMiniatures)
             vb.ivMiniatures.visibility = View.VISIBLE
             val thumbnail = controller.loadThumbnail(currentTab)
             if (thumbnail != null) {
@@ -1209,6 +1220,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
         } else {
             vb.flWebViewContainer.visibility = View.INVISIBLE
+            positionUnderMenu(vb.llMiniaturePlaceholder, (vb.rlRoot.height - vb.rlActionBar.height).coerceAtLeast(0))
             vb.llMiniaturePlaceholder.visibility = View.VISIBLE
             vb.ivMiniatures.setImageResource(0)
             vb.ivMiniatures.visibility = View.INVISIBLE

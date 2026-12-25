@@ -81,7 +81,14 @@ class TabsView @JvmOverloads constructor(
   fun focusTab(tab: BrowserTab) {
     val index = controller.tabsStates.indexOf(tab)
     if (index == -1) return
-    val view = (0 until vb.rvTabs.childCount).map { vb.rvTabs.getChildAt(it) }.firstOrNull { it.tag === tab }
+    var view: View? = null
+    for (i in 0 until vb.rvTabs.childCount) {
+      val child = vb.rvTabs.getChildAt(i)
+      if (child.tag === tab) {
+        view = child
+        break
+      }
+    }
     if (view != null) {
       view.requestFocus()
     } else {
@@ -149,10 +156,15 @@ class TabsView @JvmOverloads constructor(
   }
 
   private val currentTabObserver: (value: BrowserTab?) -> Unit =  {
+    val previous = activeTab
     //the previous and the new current tab change their look
-    for (tab in listOf(activeTab, it)) {
-      val index = controller.tabsStates.indexOf(tab)
-      if (index != -1) adapter.notifyItemChanged(index, TabsAdapter.PAYLOAD_UPDATE)
+    if (previous != null) {
+      val prevIndex = controller.tabsStates.indexOf(previous)
+      if (prevIndex != -1) adapter.notifyItemChanged(prevIndex, TabsAdapter.PAYLOAD_UPDATE)
+    }
+    if (it != null && it !== previous) {
+      val nextIndex = controller.tabsStates.indexOf(it)
+      if (nextIndex != -1) adapter.notifyItemChanged(nextIndex, TabsAdapter.PAYLOAD_UPDATE)
     }
     activeTab = it
     if (it != null && it in controller.tabsStates && adapter.previewed != it) {

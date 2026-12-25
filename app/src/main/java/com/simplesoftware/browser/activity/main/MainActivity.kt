@@ -50,6 +50,7 @@ import com.simplesoftware.browser.utils.BackNavigationEventsAdapter
 import com.simplesoftware.browser.utils.InternalIntentToken
 import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.VoiceSearchHelper
+import com.simplesoftware.browser.utils.traceSection
 import com.simplesoftware.browser.utils.launchForResult
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
 import com.simplesoftware.browser.utils.sameDay
@@ -446,12 +447,12 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
     }
 
-    private fun handleIntent(intent: Intent) {
+    private fun handleIntent(intent: Intent) = traceSection("MainActivity.handleIntent") {
         Log.d(TAG, "handleIntent: " + intent.data?.buildUpon()?.fragment(null)?.build())
         val url = intent.data.toString()
         if (SyncLink.isSyncUrl(url) && shell.handleSyncLink(SyncLink.parse(url))) {
             if (controller.currentTab.value == null) controller.selectStartTab()
-            return
+            return@traceSection
         }
         //a tile of a home screen channel: the tab that is there already
         val tabId = intent.getLongExtra(EXTRA_TAB_ID, 0L)
@@ -461,7 +462,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }?.let {
             controller.changeTab(it)
             shell.showPage()
-            return
+            return@traceSection
         }
         if (intent.getBooleanExtra("com.simplesoftware.browser.EXTRA_OPEN_IN_SAME_TAB", false) &&
             controller.tabsStates.isNotEmpty()) {
@@ -469,7 +470,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
                 controller.changeTab(controller.tabsStates[0])
             }
             navigate(intent.data.toString())
-            return
+            return@traceSection
         }
 
         openInNewTab(intent.data.toString(), controller.tabsStates.size)
