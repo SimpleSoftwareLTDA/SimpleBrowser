@@ -8,7 +8,9 @@ import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleCoroutineScope
+import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.HttpDataSource
@@ -97,6 +99,8 @@ class PlayerScreenView @JvmOverloads constructor(
     fun attach(scope: LifecycleCoroutineScope, callback: Callback) {
         this.scope = scope
         this.callback = callback
+        //the session follows the activity from its state now (the lifecycle callbacks of the shell may be added later)
+        player.setResumed((context as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) ?: false)
     }
 
     /** Plays [video] from [startPosition] seconds */
@@ -133,10 +137,14 @@ class PlayerScreenView @JvmOverloads constructor(
     /** The activity is paused: so is the video, and the display gets its mode back */
     fun onPause() {
         player.pause()
+        player.setResumed(false)
         frameRates.pause()
     }
 
-    fun onResume() = frameRates.resume()
+    fun onResume() {
+        player.setResumed(true)
+        frameRates.resume()
+    }
 
     private fun render(state: NativePlayer.State?) {
         if (state == null) return
