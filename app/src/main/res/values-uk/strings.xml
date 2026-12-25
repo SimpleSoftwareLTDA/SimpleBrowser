@@ -636,4 +636,8 @@
     <string name="settings_third_party_licenses">Ліцензії сторонніх компонентів</string>
     <string name="settings_tv_bro_source_code">Вихідний код TV Bro</string>
     <string name="settings_based_on_tv_bro">Simple Browser використовує вихідний код TV Bro від Fedir Tsapana</string>
+    <string name="player_aspect_ratio">Співвідношення сторін</string>
+    <string name="player_aspect_fit">Вписати</string>
+    <string name="player_aspect_fill">Розтягнути</string>
+    <string name="player_aspect_zoom">Збільшити</string>
 </resources>

@@ -620,4 +620,8 @@
     <string name="settings_third_party_licenses">Licences tierces</string>
     <string name="settings_tv_bro_source_code">Code source de TV Bro</string>
     <string name="settings_based_on_tv_bro">Simple Browser utilise les sources de TV Bro de Fedir Tsapana</string>
+    <string name="player_aspect_ratio">Format d\'image</string>
+    <string name="player_aspect_fit">Ajuster</string>
+    <string name="player_aspect_fill">Remplir</string>
+    <string name="player_aspect_zoom">Zoom</string>
 </resources>

@@ -585,4 +585,8 @@
     <string name="settings_third_party_licenses">第三方授權</string>
     <string name="settings_tv_bro_source_code">TV Bro 原始碼</string>
     <string name="settings_based_on_tv_bro">Simple Browser 使用 Fedir Tsapana 開發的 TV Bro 原始碼</string>
+    <string name="player_aspect_ratio">長寬比</string>
+    <string name="player_aspect_fit">符合</string>
+    <string name="player_aspect_fill">填滿</string>
+    <string name="player_aspect_zoom">縮放</string>
 </resources>

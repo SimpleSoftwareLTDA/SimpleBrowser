@@ -637,4 +637,8 @@
     <string name="settings_third_party_licenses">Licence třetích stran</string>
     <string name="settings_tv_bro_source_code">Zdrojový kód TV Bro</string>
     <string name="settings_based_on_tv_bro">Simple Browser používá zdrojový kód TV Bro od Fedira Tsapany</string>
+    <string name="player_aspect_ratio">Poměr stran</string>
+    <string name="player_aspect_fit">Přizpůsobit</string>
+    <string name="player_aspect_fill">Vyplnit</string>
+    <string name="player_aspect_zoom">Přiblížit</string>
 </resources>

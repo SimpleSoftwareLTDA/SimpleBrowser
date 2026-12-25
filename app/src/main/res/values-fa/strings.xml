@@ -602,4 +602,8 @@
     <string name="settings_third_party_licenses">مجوزهای شخص ثالث</string>
     <string name="settings_tv_bro_source_code">کد منبع TV Bro</string>
     <string name="settings_based_on_tv_bro">Simple Browser از کد منبع TV Bro اثر Fedir Tsapana استفاده می‌کند</string>
+    <string name="player_aspect_ratio">نسبت تصویر</string>
+    <string name="player_aspect_fit">متناسب</string>
+    <string name="player_aspect_fill">پرکردن</string>
+    <string name="player_aspect_zoom">بزرگ‌نمایی</string>
 </resources>
