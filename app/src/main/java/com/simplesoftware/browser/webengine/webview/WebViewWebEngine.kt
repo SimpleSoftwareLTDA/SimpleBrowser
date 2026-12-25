@@ -292,19 +292,19 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         cursorLayout?.let { (it.parent as? ViewGroup)?.removeView(it) }
         callback = null
         if (completely) {
-            dropView()
+            dropView(destroyView = true, clearHistory = destroyTab)
         }
     }
 
     override fun trimMemory() {
         val webView = webView
         if (webView != null && !webView.isAttachedToWindow) {
-            dropView()
+            dropView(destroyView = true, clearHistory = false)
         }
     }
 
     /** Forgets the view and its cursor surface (taking them out of the window); a new one is created when needed */
-    private fun dropView(destroyView: Boolean = true) {
+    private fun dropView(destroyView: Boolean = true, clearHistory: Boolean = false) {
         val oldWebView = webView
         cursorLayout?.let {
             (it.parent as? ViewGroup)?.removeView(it)
@@ -315,8 +315,9 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         _mediaState.value = null
         _pageVideos.value = emptyList()
         _mediaVideo.value = null
-        if (destroyView) {
-            oldWebView?.destroy()
+        if (destroyView && oldWebView != null) {
+            oldWebView.teardown(clearHistory = clearHistory)
+            oldWebView.destroy()
         }
     }
 
@@ -551,7 +552,7 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                 }
 
                 override suspend fun clearCache(ctx: Context) {
-                    WebView(ctx).clearCache(true)
+                    clearWebViewCache(ctx)
                 }
 
                 override fun onThemeSettingUpdated(value: Config.Theme) {
@@ -621,5 +622,18 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
             }
             dialogBuilder.show()
         }
+    }
+}
+
+/**
+ * Clears the app WebView cache without leaking the temporary [WebView] or an Activity context.
+ */
+internal fun clearWebViewCache(context: Context, createWebView: (Context) -> WebView = ::WebView) {
+    val tempWebView = createWebView(context.applicationContext)
+    try {
+        tempWebView.clearCache(true)
+    } finally {
+        tempWebView.stopLoading()
+        tempWebView.destroy()
     }
 }

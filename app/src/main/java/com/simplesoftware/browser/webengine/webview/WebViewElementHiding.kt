@@ -35,6 +35,11 @@ internal class WebViewElementHiding(private val webView: WebView, private val to
         if (!documentStart) webView.evaluateJavascript(script(webView.context), null)
     }
 
+    /** Removes the JS interface binding before the WebView is destroyed. */
+    fun detach() {
+        webView.removeJavascriptInterface(BRIDGE)
+    }
+
     /** What the script asks; any page can call it, it only tells the CSS of a page */
     private inner class Bridge {
         @JavascriptInterface

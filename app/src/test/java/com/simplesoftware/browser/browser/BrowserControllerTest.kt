@@ -118,4 +118,52 @@ class BrowserControllerTest {
         awaitWrites()
         assertTrue(storedTabs().isEmpty())
     }
+
+    @Test
+    fun trimMemoryUiHiddenReleasesSavedThumbnailsAndKeepsUnsavedAndSavedState() {
+        val model = BrowserController()
+        val selected = BrowserTab(url = "https://selected.com/", selected = true).apply {
+            thumbnail = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.RGB_565)
+            savedState = "selected-state"
+        }
+        val bgSaved = BrowserTab(url = "https://bg-saved.com/", selected = false).apply {
+            thumbnail = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.RGB_565)
+            savedState = "bg-state"
+        }
+        val bgUnsaved = BrowserTab(url = "https://bg-unsaved.com/", selected = false).apply {
+            updateThumbnail(android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.RGB_565))
+            savedState = "unsaved-state"
+        }
+        model.tabsStates.replaceAll(listOf(selected, bgSaved, bgUnsaved))
+
+        model.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+
+        assertTrue(selected.thumbnail != null)
+        assertEquals("selected-state", selected.savedState)
+        assertEquals(null, bgSaved.thumbnail)
+        assertEquals("bg-state", bgSaved.savedState)
+        assertTrue(bgUnsaved.thumbnail != null)
+        assertEquals("unsaved-state", bgUnsaved.savedState)
+    }
+
+    @Test
+    fun trimMemoryBackgroundDropsBackgroundSavedStateAndSavedThumbnails() {
+        val model = BrowserController()
+        val selected = BrowserTab(url = "https://selected.com/", selected = true).apply {
+            thumbnail = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.RGB_565)
+            savedState = "selected-state"
+        }
+        val bg = BrowserTab(url = "https://bg.com/", selected = false).apply {
+            thumbnail = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.RGB_565)
+            savedState = "bg-state"
+        }
+        model.tabsStates.replaceAll(listOf(selected, bg))
+
+        model.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+
+        assertTrue(selected.thumbnail != null)
+        assertEquals("selected-state", selected.savedState)
+        assertEquals(null, bg.thumbnail)
+        assertEquals(null, bg.savedState)
+    }
 }

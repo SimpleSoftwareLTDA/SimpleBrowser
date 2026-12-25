@@ -62,6 +62,16 @@ class PlayerScreenView @JvmOverloads constructor(
     /** The display follows the frame rate of the video while the setting is on (read when a video opens) */
     private val frameRates = FrameRateSwitcher(context as Activity)
     private var matchFrameRate = false
+    private var openVideo: PageVideo? = null
+    private var suspended: SuspendedPlayback? = null
+
+    private class SuspendedPlayback(
+        val video: PageVideo,
+        val position: Double,
+        val trackSelection: androidx.media3.common.TrackSelectionParameters?,
+        val speed: Float,
+        val looping: Boolean,
+    )
 
     val isOpen: Boolean get() = isVisible
 
@@ -96,7 +106,7 @@ class PlayerScreenView @JvmOverloads constructor(
         vb.vPlayer.keepScreenOn = false
         vb.btnBack.setOnClickListener { close() }
         vb.btnOtherApp.setOnClickListener {
-            val video = player.state.value?.video ?: return@setOnClickListener
+            val video = player.state.value?.video ?: openVideo ?: return@setOnClickListener
             if (callback.openInOtherApp(video)) close()
         }
     }
@@ -112,6 +122,8 @@ class PlayerScreenView @JvmOverloads constructor(
     fun show(video: PageVideo, startPosition: Double = 0.0) {
         visibility = VISIBLE
         backCallback.isEnabled = true
+        openVideo = video
+        suspended = null
         vb.tvTitle.text = ExternalVideoPlayer.title(video)
         vb.tvCaption.text = PageVideoRowText.caption(video)
         matchFrameRate = AppContext.provideConfig().matchFrameRate
@@ -130,6 +142,8 @@ class PlayerScreenView @JvmOverloads constructor(
         vb.vMenu.hide()
         stateJob?.cancel()
         stateJob = null
+        openVideo = null
+        suspended = null
         keys.setFullscreen(false)
         keys.setMedia(null)
         vb.vPlayer.player = null
@@ -141,6 +155,31 @@ class PlayerScreenView @JvmOverloads constructor(
         callback.onClosed()
     }
 
+    /** The activity starts again: restores a player released in [onStop], paused at its saved position. */
+    fun onStart() = restoreIfSuspended()
+
+    /** The activity stops: releases ExoPlayer and hardware decoders while keeping the screen open. */
+    fun onStop() {
+        if (!isOpen || player.exoPlayer == null) return
+        val state = player.state.value
+        val video = state?.video ?: openVideo
+        if (video != null && state?.error == null) {
+            suspended = SuspendedPlayback(
+                video = video,
+                position = player.currentPositionSeconds,
+                trackSelection = player.trackSelection,
+                speed = player.speed,
+                looping = player.looping,
+            )
+        }
+        stateJob?.cancel()
+        stateJob = null
+        keys.setMedia(null)
+        vb.vPlayer.player = null
+        player.release()
+        vb.vPlayer.keepScreenOn = false
+    }
+
     /** The activity is paused: so is the video, and the display gets its mode back */
     fun onPause() {
         player.pause()
@@ -149,13 +188,37 @@ class PlayerScreenView @JvmOverloads constructor(
     }
 
     fun onResume() {
+        restoreIfSuspended()
         player.setResumed(true)
         frameRates.resume()
     }
 
+    private fun restoreIfSuspended() {
+        val saved = suspended ?: return
+        if (!isOpen) {
+            suspended = null
+            return
+        }
+        suspended = null
+        player.open(
+            video = saved.video,
+            cookies = callback.cookies(saved.video.url),
+            startPosition = saved.position,
+            ownFrameRate = matchFrameRate,
+            playWhenReady = false,
+        )
+        saved.trackSelection?.let(player::setTrackSelection)
+        if (saved.speed != 1f) player.setSpeed(saved.speed)
+        if (saved.looping) player.looping = true
+        vb.vPlayer.player = player.exoPlayer
+        stateJob?.cancel()
+        stateJob = scope.launch { player.state.collect { render(it) } }
+    }
+
     private fun render(state: NativePlayer.State?) {
         if (state == null) return
-        vb.vPlayer.keepScreenOn = PlaybackScreenOn.forNativePlayer(state.media.playing, state.error != null)
+        vb.vPlayer.keepScreenOn = PlaybackScreenOn.forNativePlayer(state.media.playing, state.error != null,
+            AppContext.provideConfig().keepScreenOn)
         if (matchFrameRate) frameRates.request(state.frameRate)
         keys.setMedia(if (state.error == null) state.media else null)
         vb.pbBuffering.isVisible = state.buffering && state.error == null

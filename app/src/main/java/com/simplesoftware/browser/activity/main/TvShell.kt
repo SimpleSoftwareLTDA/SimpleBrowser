@@ -467,10 +467,15 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     override fun onFullscreenChanged(fullscreen: Boolean) {
         this.fullscreen = fullscreen
+        //the view opens: the page has not reported the media of this view yet
+        mediaReportedInFullscreen = false
         videoMode.setFullscreen(fullscreen)
         updatePageCovered()
         if (fullscreen) updateFullscreenScreenOn()
     }
+
+    /** The page reported its media since the fullscreen view opened ([PlaybackScreenOn.mediaWhenFullscreenOpens]) */
+    private var mediaReportedInFullscreen = false
 
     /**
      * In the fullscreen view of a page, the window keeps the screen on only while the video of the page plays
@@ -479,7 +484,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
      */
     private fun updateFullscreenScreenOn() {
         if (!fullscreen) return
-        val keep = PlaybackScreenOn.forPageFullscreen(fullscreen, media, AppContext.provideConfig().keepScreenOn)
+        //until the page reports the media of this view, a cached state that is not fullscreen is not trusted
+        val known = if (mediaReportedInFullscreen) media else PlaybackScreenOn.mediaWhenFullscreenOpens(media)
+        val keep = PlaybackScreenOn.forPageFullscreen(fullscreen, known, AppContext.provideConfig().keepScreenOn)
         if (keep) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -535,6 +542,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     private fun onMediaStateChanged(media: MediaState?) {
         this.media = media
+        if (fullscreen) mediaReportedInFullscreen = true
         videoMode.setMedia(media)
         pageVideoHint.setMedia(media)
         updatePlayingVideo()
@@ -770,7 +778,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.vSyncScreen.attach(lifecycleScope, syncScreenCallback)
         vb.vSettingsScreen.attach(lifecycleScope, vb.vPopupMenu, settingsCallback, ::onSettingsClosed)
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = syncServer.start()
+            override fun onStart(owner: LifecycleOwner) {
+                syncServer.start()
+                vb.vPlayerScreen.onStart()
+            }
             override fun onPause(owner: LifecycleOwner) {
                 vb.vPlayerScreen.onPause()
                 pageVideoHint.setBlocked(true)
@@ -779,7 +790,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 vb.vPlayerScreen.onResume()
                 updatePageCovered()
             }
-            override fun onStop(owner: LifecycleOwner) = syncServer.stop()
+            override fun onStop(owner: LifecycleOwner) {
+                syncServer.stop()
+                vb.vPlayerScreen.onStop()
+            }
             override fun onDestroy(owner: LifecycleOwner) {
                 syncServer.destroy()
                 vb.vPlayerScreen.close()

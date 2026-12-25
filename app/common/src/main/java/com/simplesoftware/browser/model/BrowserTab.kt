@@ -52,11 +52,17 @@ class BrowserTab(var id: Long = 0,
     /** A page is loading; known only while the tab is the current one (other tabs' engines report nothing) */
     var loading = false
 
-    fun trimMemory() {
-        if (isWebEngineCreated) {
+    fun trimMemory(releaseWebView: Boolean = true, releaseThumbnail: Boolean = true) {
+        if (releaseWebView && isWebEngineCreated) {
             webEngine.trimMemory()
         }
-        savedState = null
+        if (releaseWebView) {
+            savedState = null
+        }
+        // Keep an unsaved thumbnail until the pending write takes it
+        if (releaseThumbnail && !thumbnailChanged) {
+            thumbnail = null
+        }
     }
 
     fun onPause() {
