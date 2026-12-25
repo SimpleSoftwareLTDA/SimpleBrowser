@@ -133,7 +133,9 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
             .setCancelable(true)
             .show()
         var downloaded = false
-        var downloadedFile = Utils.createTempFile(context, UPDATE_APK_FILE_NAME)
+        val downloadedFile = Utils.createTempFile(context, "$UPDATE_DIR/$UPDATE_APK_FILE_NAME").also {
+            it.parentFile?.mkdirs()
+        }
         var nextDialogUpdateTime = System.currentTimeMillis()
 
         val job = modelScope.launch(Dispatchers.IO) io_launch@{
@@ -226,15 +228,13 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
     companion object {
         /** The variant that has the app id of the versions knowing no variants: the APKs of a channel are its ones */
         const val CHANNEL_APKS_VARIANT = "geckoExcluded"
+        private const val UPDATE_DIR = "updates"
         private const val UPDATE_APK_FILE_NAME = "update.apk"
         fun clearTempFilesIfAny(context: Context) {
-            var tempFile = File(context.cacheDir, UPDATE_APK_FILE_NAME)
-            if (tempFile.exists()) {
-                tempFile.delete()
-            }
-            tempFile = File(context.externalCacheDir, UPDATE_APK_FILE_NAME)
-            if (tempFile.exists()) {
-                tempFile.delete()
+            for (dir in listOfNotNull(context.cacheDir, context.externalCacheDir)) {
+                File(dir, "$UPDATE_DIR/$UPDATE_APK_FILE_NAME").takeIf { it.exists() }?.delete()
+                // Also remove any APK left at the cache root by older versions
+                File(dir, UPDATE_APK_FILE_NAME).takeIf { it.exists() }?.delete()
             }
         }
     }

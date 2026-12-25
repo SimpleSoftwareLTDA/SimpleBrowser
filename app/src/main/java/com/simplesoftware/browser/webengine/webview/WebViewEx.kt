@@ -13,6 +13,7 @@ import android.graphics.Canvas
 import android.graphics.PointF
 import android.media.MediaDrm
 import android.net.Uri
+import android.net.http.SslCertificate
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
@@ -82,6 +83,24 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
         private val EMPTY_BYTES = ByteArray(0)
         private const val MAX_THUMBNAIL_WIDTH = 960
         private const val MAX_THUMBNAIL_HEIGHT = 540
+
+        /** Compares two SSL certificates by their DER-encoded X.509 bytes rather than their string summary. */
+        internal fun certificatesEqual(a: SslCertificate?, b: SslCertificate?): Boolean {
+            if (a == null || b == null) return false
+            val bytesA = encodedCertificate(a) ?: return false
+            val bytesB = encodedCertificate(b) ?: return false
+            return bytesA.isNotEmpty() && bytesA.contentEquals(bytesB)
+        }
+
+        private fun encodedCertificate(certificate: SslCertificate): ByteArray? = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                certificate.x509Certificate?.encoded
+            } else {
+                SslCertificate.saveState(certificate)?.getByteArray("x509-certificate")
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private var virtualCursorMode: Boolean = true
@@ -518,7 +537,7 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 Log.e(TAG, "onReceivedSslError url: ${error.url}")
-                if (trustSsl && lastSSLError?.certificate?.toString()?.equals(error.certificate.toString()) == true) {
+                if (trustSsl && certificatesEqual(lastSSLError?.certificate, error.certificate)) {
                     trustSsl = false
                     lastSSLError = null
                     handler.proceed()

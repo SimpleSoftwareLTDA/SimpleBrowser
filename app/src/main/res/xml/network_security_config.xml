@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--Android 7.0 has no roots of Let's Encrypt, which many sites use: they are added to the system ones.
-    With this config the manifest's usesCleartextTraffic is ignored, so cleartext is allowed here.-->
+<!-- Android 7.0 has no roots of Let's Encrypt, which many sites use: they are added to the system ones.
+     As a general browser, cleartext HTTP stays allowed in base-config; app and update endpoints require HTTPS. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
@@ -9,4 +9,9 @@
             <certificates src="@raw/isrg_root_x2" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">sb.robsoncassiano.software</domain>
+        <domain includeSubdomains="false">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+    </domain-config>
 </network-security-config>

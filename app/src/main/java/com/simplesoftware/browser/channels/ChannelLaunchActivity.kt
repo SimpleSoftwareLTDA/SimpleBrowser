@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -35,7 +36,12 @@ class ChannelLaunchActivity : ComponentActivity() {
         val id = intent.getLongExtra(EXTRA_DOWNLOAD_ID, 0L)
         val token = intent.getStringExtra(EXTRA_TOKEN)
         val secret = existingSecret(this)
-        if (id <= 0L || token == null || secret == null || token != tokenOf(this, id, secret)) {
+        if (id <= 0L || token == null || secret == null ||
+            !MessageDigest.isEqual(
+                tokenOf(this, id, secret).toByteArray(Charsets.US_ASCII),
+                token.toByteArray(Charsets.US_ASCII)
+            )
+        ) {
             Log.w(TAG, "A link to download $id without a valid token")
             finish()
             return

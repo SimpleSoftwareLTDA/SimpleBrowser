@@ -7,19 +7,14 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
-# Add any project specific keep options here:
+# WebViewWebEngine is loaded via Class.forName(BuildConfig.WEB_ENGINE_CLASS) to trigger its companion init
+-keep class com.simplesoftware.browser.webengine.webview.WebViewWebEngine
 
--keep class com.simplesoftware.browser.webengine.webview.WebViewWebEngine { *; }
-
--keepclassmembers class com.simplesoftware.browser.model.** {
-   public *;
-}
+# Keep @JavascriptInterface methods exposed to WebView pages
+-keepattributes JavascriptInterface
 -keepclassmembers class com.simplesoftware.browser.webengine.webview.AndroidJSInterface {
-   public *;
-   private *;
+    @android.webkit.JavascriptInterface <methods>;
 }
-
-
-#-keepclasseswithmembers class com.simplesoftware.browser.model.** {
-#    <fields>;
-#}
+-keepclassmembers class com.simplesoftware.browser.webengine.webview.WebViewElementHiding$Bridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
