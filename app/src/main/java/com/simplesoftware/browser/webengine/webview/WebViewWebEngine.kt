@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -16,10 +17,17 @@ import android.webkit.WebView
 import androidx.appcompat.app.AlertDialog
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.net.AppProxy
 import com.simplesoftware.browser.net.ProxySettings
@@ -569,6 +577,10 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                     WebViewIncognitoData.prepareIncognitoProcess()
                 }
 
+                override fun warmUp(context: Context) {
+                    WebViewStartup.default.start(context)
+                }
+
                 override suspend fun clearIncognitoBrowsingData(context: Context) {
                     WebViewIncognitoData.clearBrowsingData(context)
                 }
@@ -636,5 +648,55 @@ internal fun clearWebViewCache(context: Context, createWebView: (Context) -> Web
     } finally {
         tempWebView.stopLoading()
         tempWebView.destroy()
+    }
+}
+
+/**
+ * Triggers asynchronous WebView initialization off the main thread once per process.
+ */
+internal class WebViewStartup(
+    private val starter: (Context, WebViewStartUpConfig, WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException>) -> Unit =
+        WebViewCompat::startUpWebView,
+    private val executorProvider: () -> Executor = { defaultExecutor }
+) {
+    private val started = AtomicBoolean(false)
+
+    fun start(context: Context) {
+        if (!started.compareAndSet(false, true)) return
+        val appContext = context.applicationContext ?: context
+        val config = WebViewStartUpConfig.Builder(executorProvider())
+            .setShouldRunUiThreadStartUpTasks(false)
+            .build()
+        try {
+            starter(appContext, config, object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                override fun onResult(result: WebViewStartUpResult) {
+                    if (BuildConfig.DEBUG) {
+                        val blocking = result.uiThreadBlockingStartUpLocations?.size ?: 0
+                        Log.d(
+                            TAG,
+                            "WebView async startup complete (uiThreadBlockingLocations=$blocking, " +
+                                "totalUiMs=${result.totalTimeInUiThreadMillis}, " +
+                                "maxUiTaskMs=${result.maxTimePerTaskInUiThreadMillis})"
+                        )
+                    }
+                }
+
+                override fun onError(error: WebViewStartupException) {
+                    Log.w(TAG, "WebView async startup failed", error)
+                }
+            })
+        } catch (t: Throwable) {
+            Log.w(TAG, "WebView async startup unavailable", t)
+        }
+    }
+
+    companion object {
+        private const val TAG = "WebViewStartup"
+        val default = WebViewStartup()
+        private val defaultExecutor: Executor by lazy {
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "WebViewStartup").apply { isDaemon = true }
+            }
+        }
     }
 }

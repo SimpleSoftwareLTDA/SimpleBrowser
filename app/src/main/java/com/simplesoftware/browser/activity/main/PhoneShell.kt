@@ -33,7 +33,11 @@ import com.simplesoftware.browser.R
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.activity.main.view.ClearDownloadsDialog
 import com.simplesoftware.browser.activity.main.view.PhoneBar
+import com.simplesoftware.browser.activity.main.view.PhoneDownloadsView
+import com.simplesoftware.browser.activity.main.view.PhoneHistoryView
 import com.simplesoftware.browser.activity.main.view.PhoneMenuSheet
+import com.simplesoftware.browser.activity.main.view.PhoneSettingsView
+import com.simplesoftware.browser.activity.main.view.PhoneSyncView
 import com.simplesoftware.browser.activity.main.view.PhoneTabSwitcher
 import com.simplesoftware.browser.activity.main.view.ScrollAwayBar
 import com.simplesoftware.browser.activity.main.view.SiteSettingsView
@@ -76,6 +80,23 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     private var renderedUrl: String? = null
     private var renderedLoading = false
 
+    private var downloads: PhoneDownloadsView? = null
+    private var history: PhoneHistoryView? = null
+    private var sync: PhoneSyncView? = null
+    private var settings: PhoneSettingsView? = null
+
+    private var lastBarsLeft = 0
+    private var lastBarsTop = 0
+    private var lastBarsRight = 0
+    private var lastBarsBottom = 0
+    private var lastKeyboardBottom = 0
+    private var hasInsets = false
+
+    private var backDispatcher: OnBackPressedDispatcher? = null
+    private var fullscreenBackCallback: OnBackPressedCallback? = null
+    private var voiceSearchBackCallback: OnBackPressedCallback? = null
+    private val registeredBackCallbacks = mutableListOf<OnBackPressedCallback>()
+
     init {
         //the window is drawn edge to edge: the content keeps out of the system bars and the keyboard,
         //the menu sheet out of the navigation bar (its scrim covers the bars), the tab switcher out of both;
@@ -83,6 +104,12 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         ViewCompat.setOnApplyWindowInsetsListener(vb.root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            lastBarsLeft = bars.left
+            lastBarsTop = bars.top
+            lastBarsRight = bars.right
+            lastBarsBottom = bars.bottom
+            lastKeyboardBottom = keyboard.bottom
+            hasInsets = true
             if (fullscreen) {
                 vb.rlRoot.setPadding(0, 0, 0, 0)
             } else {
@@ -92,10 +119,10 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
             vb.vSiteSheet.setInsets(bars.left, bars.right, bars.bottom)
             vb.vTabSwitcher.setInsets(bars.left, bars.top, bars.right, bars.bottom)
             vb.vBookmarks.setInsets(bars.left, bars.top, bars.right, bars.bottom, keyboard.bottom)
-            vb.vDownloads.setInsets(bars.left, bars.top, bars.right, bars.bottom)
-            vb.vHistory.setInsets(bars.left, bars.top, bars.right, bars.bottom, keyboard.bottom)
-            vb.vSync.setInsets(bars.left, bars.top, bars.right, bars.bottom)
-            vb.vSettings.setInsets(bars.left, bars.top, bars.right, bars.bottom, keyboard.bottom)
+            downloads?.setInsets(bars.left, bars.top, bars.right, bars.bottom)
+            history?.setInsets(bars.left, bars.top, bars.right, bars.bottom, keyboard.bottom)
+            sync?.setInsets(bars.left, bars.top, bars.right, bars.bottom)
+            settings?.setInsets(bars.left, bars.top, bars.right, bars.bottom, keyboard.bottom)
             vb.vActionsSheet.setInsets(bars.left, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
@@ -104,6 +131,34 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         vb.root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) scrollAwayBar.show(animate = false)
         }
+    }
+
+    private fun getOrCreateDownloads(): PhoneDownloadsView = downloads ?: (vb.stubDownloads.inflate() as PhoneDownloadsView).also { view ->
+        view.attach(activity.lifecycleScope, vb.vActionsSheet, downloadsCallback)
+        if (hasInsets) view.setInsets(lastBarsLeft, lastBarsTop, lastBarsRight, lastBarsBottom)
+        downloads = view
+        reregisterBackCallbacks()
+    }
+
+    private fun getOrCreateHistory(): PhoneHistoryView = history ?: (vb.stubHistory.inflate() as PhoneHistoryView).also { view ->
+        view.attach(activity.lifecycleScope, vb.vActionsSheet, historyCallback)
+        if (hasInsets) view.setInsets(lastBarsLeft, lastBarsTop, lastBarsRight, lastBarsBottom, lastKeyboardBottom)
+        history = view
+        reregisterBackCallbacks()
+    }
+
+    private fun getOrCreateSync(): PhoneSyncView = sync ?: (vb.stubSync.inflate() as PhoneSyncView).also { view ->
+        view.attach(syncNavigator)
+        if (hasInsets) view.setInsets(lastBarsLeft, lastBarsTop, lastBarsRight, lastBarsBottom)
+        sync = view
+        reregisterBackCallbacks()
+    }
+
+    private fun getOrCreateSettings(): PhoneSettingsView = settings ?: (vb.stubSettings.inflate() as PhoneSettingsView).also { view ->
+        view.attach(activity.lifecycleScope, vb.vActionsSheet, settingsCallback)
+        if (hasInsets) view.setInsets(lastBarsLeft, lastBarsTop, lastBarsRight, lastBarsBottom, lastKeyboardBottom)
+        settings = view
+        reregisterBackCallbacks()
     }
 
     private val barCallback = object : PhoneBar.Callback {
@@ -155,13 +210,13 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
             }
         }
 
-        override fun showHistory() = vb.vHistory.show()
+        override fun showHistory() = getOrCreateHistory().show()
 
         override fun showBookmarks() = vb.vBookmarks.show()
 
-        override fun showDownloads() = vb.vDownloads.show()
+        override fun showDownloads() = getOrCreateDownloads().show()
 
-        override fun showSendToTv() = vb.vSync.show()
+        override fun showSendToTv() = getOrCreateSync().show()
 
         override fun showSettings() = this@PhoneShell.showSettings(null)
     }
@@ -169,12 +224,12 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     override fun showSettings(category: SettingsNavigator.Category?) {
         vb.vPhoneBar.stopEditing()
         vb.vMenuSheet.hide()
-        vb.vSettings.show(category)
+        getOrCreateSettings().show(category)
     }
 
     private val settingsCallback by lazy {
         SettingsShellCallback(host) { icon, message ->
-            NotificationView.show(if (vb.vSettings.isOpen) vb.vSettings else vb.rlRoot, icon, message)
+            NotificationView.show(settings?.takeIf { it.isOpen } ?: vb.rlRoot, icon, message)
         }
     }
 
@@ -294,10 +349,12 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     private var localNetworkCallbacks: MutableList<() -> Unit>? = null
 
     private val syncHost = object : PhoneSyncNavigator.Host {
-        override fun render(screen: PhoneSyncNavigator.Screen, busy: PhoneSyncNavigator.Busy?) = vb.vSync.render(screen, busy)
+        override fun render(screen: PhoneSyncNavigator.Screen, busy: PhoneSyncNavigator.Busy?) {
+            sync?.render(screen, busy)
+        }
 
         override fun showMessage(message: String) {
-            NotificationView.show(if (vb.vSync.isOpen) vb.vSync else vb.rlRoot, R.drawable.ic_tv, message)
+            NotificationView.show(sync?.takeIf { it.isOpen } ?: vb.rlRoot, R.drawable.ic_tv, message)
         }
 
         override fun ensureLocalNetworkAccess(onGranted: () -> Unit) {
@@ -374,7 +431,9 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
             }
         }
 
-        override fun close() = vb.vSync.hide()
+        override fun close() {
+            sync?.hide()
+        }
     }
 
     private val syncNavigator = PhoneSyncNavigator(activity, syncClient, SimpleBrowser.container.data.pairedDevices,
@@ -386,7 +445,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     override fun handleSyncLink(link: SyncLink?): Boolean {
         if (link != null && syncSettings.isUsedPairingLink(link)) return true
         showPage()
-        vb.vSync.show()
+        getOrCreateSync().show()
         if (link == null) {
             syncHost.showMessage(activity.getString(R.string.sync_pairing_failed))
         } else {
@@ -397,7 +456,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
 
     /** The snackbar tells when a download ends, with the action OK would do on its row */
     private fun onDownloadEvent(event: DownloadEvent) {
-        if (vb.vDownloads.isOpen) return
+        if (downloads?.isOpen == true) return
         val item = event.item
         when (event) {
             is DownloadEvent.Completed -> {
@@ -409,7 +468,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
             }
             is DownloadEvent.Failed -> vb.vSnackbar.show(R.drawable.ic_error,
                 activity.getString(R.string.download_failed_named, item.filename), null,
-                activity.getString(R.string.show)) { vb.vDownloads.show(item.id) }
+                activity.getString(R.string.show)) { getOrCreateDownloads().show(item.id) }
         }
     }
 
@@ -438,10 +497,6 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         vb.vTabSwitcher.bind(controller)
         vb.vTabSwitcher.callback = tabSwitcherCallback
         vb.vBookmarks.attach(activity.lifecycleScope, vb.vActionsSheet, bookmarksCallback)
-        vb.vDownloads.attach(activity.lifecycleScope, vb.vActionsSheet, downloadsCallback)
-        vb.vHistory.attach(activity.lifecycleScope, vb.vActionsSheet, historyCallback)
-        vb.vSync.attach(syncNavigator)
-        vb.vSettings.attach(activity.lifecycleScope, vb.vActionsSheet, settingsCallback)
         activity.lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
         controller.tabsStates.subscribe(activity, observer = { vb.vPhoneBar.setTabCount(it.size) })
     }
@@ -455,22 +510,47 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         }
     }
 
-    override fun registerBackCallbacks(dispatcher: OnBackPressedDispatcher, fullscreen: OnBackPressedCallback) {
+    override fun registerBackCallbacks(
+        dispatcher: OnBackPressedDispatcher,
+        fullscreen: OnBackPressedCallback,
+        voiceSearch: OnBackPressedCallback
+    ) {
+        backDispatcher = dispatcher
+        fullscreenBackCallback = fullscreen
+        voiceSearchBackCallback = voiceSearch
+        reregisterBackCallbacks()
+    }
+
+    /** Re-registers callbacks in LIFO priority order whenever a lazy screen is inflated */
+    private fun reregisterBackCallbacks() {
+        val dispatcher = backDispatcher ?: return
+        val fullscreen = fullscreenBackCallback ?: return
+        val voiceSearch = voiceSearchBackCallback ?: return
+        for (callback in registeredBackCallbacks) {
+            callback.remove()
+        }
+        registeredBackCallbacks.clear()
+        fun add(callback: OnBackPressedCallback) {
+            dispatcher.addCallback(activity, callback)
+            registeredBackCallbacks.add(callback)
+        }
         //the enabled callback added last goes first
-        dispatcher.addCallback(activity, pageBackCallback)
-        dispatcher.addCallback(activity, editingBackCallback)
-        dispatcher.addCallback(activity, vb.vMenuSheet.backCallback)
-        dispatcher.addCallback(activity, vb.vSiteSheet.backCallback)
-        dispatcher.addCallback(activity, vb.vTabSwitcher.backCallback)
-        dispatcher.addCallback(activity, vb.vBookmarks.backCallback)
-        dispatcher.addCallback(activity, vb.vDownloads.backCallback)
-        dispatcher.addCallback(activity, vb.vHistory.backCallback)
-        dispatcher.addCallback(activity, vb.vSync.backCallback)
-        dispatcher.addCallback(activity, vb.vSettings.backCallback)
-        dispatcher.addCallback(activity, vb.vActionsSheet.backCallback)
-        dispatcher.addCallback(activity, fullscreen)
+        add(pageBackCallback)
+        add(editingBackCallback)
+        add(vb.vMenuSheet.backCallback)
+        add(vb.vSiteSheet.backCallback)
+        add(vb.vTabSwitcher.backCallback)
+        add(vb.vBookmarks.backCallback)
+        downloads?.backCallback?.let(::add)
+        history?.backCallback?.let(::add)
+        sync?.backCallback?.let(::add)
+        settings?.backCallback?.let(::add)
+        add(vb.vActionsSheet.backCallback)
+        add(fullscreen)
         //the voice input of the bookmarks search: Back cancels it
-        dispatcher.addCallback(activity, bookmarksVoiceSearch.backCallback)
+        add(bookmarksVoiceSearch.backCallback)
+        //highest priority: Back cancels the voice input in progress
+        add(voiceSearch)
     }
 
     /** Videos are mostly wide: fullscreen turns the screen to landscape (either way, whatever the rotation lock) */
@@ -483,10 +563,10 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
             vb.vTabSwitcher.hide()
             vb.vActionsSheet.hide()
             vb.vBookmarks.hide()
-            vb.vDownloads.hide()
-            vb.vHistory.hide()
-            vb.vSync.hide()
-            vb.vSettings.hide()
+            downloads?.hide()
+            history?.hide()
+            sync?.hide()
+            settings?.hide()
             vb.vSnackbar.hide()
             scrollAwayBar.show(animate = false)
         }
@@ -552,26 +632,26 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     }
 
     override fun showPage() {
-        vb.vSync.hide()
-        vb.vSettings.hide()
+        sync?.hide()
+        settings?.hide()
         vb.vPhoneBar.stopEditing()
         vb.vMenuSheet.hide()
         vb.vSiteSheet.hide()
         vb.vTabSwitcher.hide()
         vb.vActionsSheet.hide()
         vb.vBookmarks.hide()
-        vb.vDownloads.hide()
-        vb.vHistory.hide()
+        downloads?.hide()
+        history?.hide()
     }
 
     override fun onDownloadStarted(download: Download) {
         vb.vSnackbar.show(R.drawable.ic_downloads, activity.getString(R.string.downloading_named_file, download.filename),
-            null, activity.getString(R.string.show)) { vb.vDownloads.show(download.id) }
+            null, activity.getString(R.string.show)) { getOrCreateDownloads().show(download.id) }
     }
 
     override fun showAllDownloads(focusId: Long?) {
         vb.vMenuSheet.hide()
-        vb.vDownloads.show(focusId)
+        getOrCreateDownloads().show(focusId)
     }
 
     /** A long press on a link: the actions for the link (there is no cursor menu) */

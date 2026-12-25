@@ -34,7 +34,10 @@ import com.simplesoftware.browser.R
 import com.simplesoftware.browser.activity.main.view.ActionBar
 import com.simplesoftware.browser.activity.main.view.BookmarksPanelView
 import com.simplesoftware.browser.activity.main.view.ClearDownloadsDialog
+import com.simplesoftware.browser.activity.main.view.DownloadsScreenView
+import com.simplesoftware.browser.activity.main.view.HistoryScreenView
 import com.simplesoftware.browser.activity.main.view.PopupMenuView
+import com.simplesoftware.browser.activity.main.view.SettingsScreenView
 import com.simplesoftware.browser.activity.main.view.SiteSettingsView
 import com.simplesoftware.browser.activity.main.view.TabMenuView
 import com.simplesoftware.browser.activity.main.view.TvSyncScreenView
@@ -99,6 +102,52 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     override val root: View get() = vb.root
     override val tabsContainer: ViewGroup get() = vb.flWebViewContainer
     override val screenOrientation: Int get() = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
+    private var downloadsScreen: DownloadsScreenView? = null
+    private var historyScreen: HistoryScreenView? = null
+    private var settingsScreen: SettingsScreenView? = null
+    private var syncScreen: TvSyncScreenView? = null
+    private var playerScreen: PlayerScreenView? = null
+
+    private var backDispatcher: OnBackPressedDispatcher? = null
+    private var fullscreenBackCallback: OnBackPressedCallback? = null
+    private var voiceSearchBackCallback: OnBackPressedCallback? = null
+    private val registeredBackCallbacks = mutableListOf<OnBackPressedCallback>()
+
+    private fun getOrCreateDownloadsScreen(): DownloadsScreenView =
+        downloadsScreen ?: (vb.stubDownloadsScreen.inflate() as DownloadsScreenView).also { view ->
+            view.attach(lifecycleScope, vb.vPopupMenu, downloadsCallback, ::onDownloadsScreenClosed)
+            downloadsScreen = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateHistoryScreen(): HistoryScreenView =
+        historyScreen ?: (vb.stubHistoryScreen.inflate() as HistoryScreenView).also { view ->
+            view.attach(lifecycleScope, vb.vPopupMenu, historyCallback, ::onHistoryScreenClosed)
+            historyScreen = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateSettingsScreen(): SettingsScreenView =
+        settingsScreen ?: (vb.stubSettingsScreen.inflate() as SettingsScreenView).also { view ->
+            view.attach(lifecycleScope, vb.vPopupMenu, settingsCallback, ::onSettingsClosed)
+            settingsScreen = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateSyncScreen(): TvSyncScreenView =
+        syncScreen ?: (vb.stubSyncScreen.inflate() as TvSyncScreenView).also { view ->
+            view.attach(lifecycleScope, syncScreenCallback)
+            syncScreen = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreatePlayerScreen(): PlayerScreenView =
+        playerScreen ?: (vb.stubPlayerScreen.inflate() as PlayerScreenView).also { view ->
+            view.attach(lifecycleScope, playerCallback)
+            playerScreen = view
+            reregisterBackCallbacks()
+        }
 
     private val progressBarHideRunnable: Runnable = Runnable {
         val anim = AnimationUtils.loadAnimation(activity, android.R.anim.fade_out)
@@ -296,7 +345,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         val engine = controller.currentTab.value?.webEngine
         engine?.mediaPlayback?.pausePlayback()
         if (fullscreen) engine?.hideFullscreenView()
-        vb.vPlayerScreen.show(video, startPosition)
+        getOrCreatePlayerScreen().show(video, startPosition)
     }
 
     private val playerCallback = object : PlayerScreenView.Callback {
@@ -309,7 +358,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
     }
 
-    override fun onMediaCommand(command: MediaCommand): Boolean = vb.vPlayerScreen.mediaCommand(command)
+    override fun onMediaCommand(command: MediaCommand): Boolean = playerScreen?.mediaCommand(command) ?: false
 
     /** The Downloads button of the bar */
     override fun showDownloads() {
@@ -318,7 +367,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     override fun showAllDownloads(focusId: Long?) {
         vb.vDownloadsPanel.hide()
-        vb.vDownloadsScreen.show(focusId)
+        getOrCreateDownloadsScreen().show(focusId)
     }
 
     private val downloadsModel = ActiveModelsRepository.get(DownloadsModel::class, activity)
@@ -357,7 +406,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     private fun showHistory() {
         vb.vPopupMenu.hide()
-        vb.vHistoryScreen.show()
+        getOrCreateHistoryScreen().show()
     }
 
     private val historyCallback = object : HistoryNavigator.ShellCallback {
@@ -446,7 +495,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     override fun showSettings(category: SettingsNavigator.Category?) {
         vb.vPopupMenu.hide()
-        vb.vSettingsScreen.show(category)
+        getOrCreateSettingsScreen().show(category)
     }
 
     private val settingsCallback by lazy {
@@ -575,7 +624,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     private val coveringOverlays = arrayOf<View>(
         vb.vSitePanel, vb.vTabMenu, vb.vPopupMenu, vb.vBookmarksPanel, vb.vDownloadsPanel, vb.vVideosPanel,
-        vb.vDownloadsScreen, vb.vHistoryScreen, vb.vSyncScreen, vb.vSettingsScreen, vb.vPlayerScreen,
         vb.vCursorMenu, vb.progressBarGeneric
     )
 
@@ -589,7 +637,11 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         for (i in coveringOverlays.indices) {
             if (coveringOverlays[i].isVisible) return true
         }
-        return false
+        return downloadsScreen?.isVisible == true ||
+            historyScreen?.isVisible == true ||
+            syncScreen?.isVisible == true ||
+            settingsScreen?.isVisible == true ||
+            playerScreen?.isVisible == true
     }
 
     private fun updatePageCovered() = pageVideoHint.setBlocked(isPageCovered())
@@ -634,7 +686,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (vb.vPlayerScreen.dispatchPlayerKey(event)) return true
+        if (playerScreen?.dispatchPlayerKey(event) == true) return true
         //the Menu key (where it reaches the app) does what Down does in the video mode
         if (event.keyCode == KeyEvent.KEYCODE_MENU && videoMode.isActive && mediaVideo != null) {
             if (event.action == KeyEvent.ACTION_UP) openMediaVideoInPlayer()
@@ -654,7 +706,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
             override fun onBookmarksReplaced(from: PairedDevice, changes: BookmarksReplacer.Changes) {
                 controller.modelScope.launch { controller.homePageLinks.load() }
-                vb.vSyncScreen.refresh()
+                syncScreen?.refresh()
                 NotificationView.show(vb.rlRoot, R.drawable.ic_favorites, activity.getString(R.string.sync_bookmarks_updated, from.name))
             }
 
@@ -685,10 +737,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         tabs.forEachIndexed { i, tab ->
             val open = controller.tabsStates.firstOrNull { it.url == tab.url }
             if (i == 0 && !fullscreen) {
-                vb.vSyncScreen.hide()
-                vb.vSettingsScreen.hide()
-                vb.vDownloadsScreen.hide()
-                vb.vHistoryScreen.hide()
+                syncScreen?.hide()
+                settingsScreen?.hide()
+                downloadsScreen?.hide()
+                historyScreen?.hide()
                 if (open != null) {
                     controller.changeTab(open)
                     showPage()
@@ -705,7 +757,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** Android 17 asks the user before the app talks to devices of the local network */
     private fun showPhoneSync() {
-        vb.vSyncScreen.show()
+        getOrCreateSyncScreen().show()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && ContextCompat.checkSelfPermission(activity,
                 Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
             activity.launchForResult(ActivityResultContracts.RequestPermission(), Manifest.permission.ACCESS_LOCAL_NETWORK) {}
@@ -740,7 +792,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                             controller.homePageLinks.load()
                             NotificationView.show(vb.rlRoot, R.drawable.ic_favorites, activity.getString(R.string.sync_bookmarks_restored))
                         }
-                        vb.vSyncScreen.refresh()
+                        syncScreen?.refresh()
                     }
                 }
                 .setNegativeButton(R.string.cancel, null)
@@ -800,34 +852,29 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.vBookmarksPanel.attach(lifecycleScope, vb.vPopupMenu, bookmarksCallback)
         vb.vDownloadsPanel.attach(lifecycleScope, vb.vPopupMenu, downloadsCallback) { showAllDownloads(it) }
         vb.vVideosPanel.attach(vb.vPopupMenu, videosCallback)
-        vb.vPlayerScreen.attach(lifecycleScope, playerCallback)
-        vb.vDownloadsScreen.attach(lifecycleScope, vb.vPopupMenu, downloadsCallback, ::onDownloadsScreenClosed)
-        vb.vHistoryScreen.attach(lifecycleScope, vb.vPopupMenu, historyCallback, ::onHistoryScreenClosed)
-        vb.vSyncScreen.attach(lifecycleScope, syncScreenCallback)
-        vb.vSettingsScreen.attach(lifecycleScope, vb.vPopupMenu, settingsCallback, ::onSettingsClosed)
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 syncServer.start()
-                vb.vPlayerScreen.onStart()
+                playerScreen?.onStart()
             }
             override fun onPause(owner: LifecycleOwner) {
-                vb.vPlayerScreen.onPause()
+                playerScreen?.onPause()
                 syncPageCoveredListener(attachedAllowed = false)
                 pageVideoHint.setBlocked(true)
             }
             override fun onResume(owner: LifecycleOwner) {
-                vb.vPlayerScreen.onResume()
+                playerScreen?.onResume()
                 syncPageCoveredListener()
                 updatePageCovered()
             }
             override fun onStop(owner: LifecycleOwner) {
                 syncServer.stop()
-                vb.vPlayerScreen.onStop()
+                playerScreen?.onStop()
             }
             override fun onDestroy(owner: LifecycleOwner) {
                 syncPageCoveredListener(attachedAllowed = false)
                 syncServer.destroy()
-                vb.vPlayerScreen.close()
+                playerScreen?.close()
             }
         })
         lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
@@ -1057,29 +1104,54 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
     }
 
-    override fun registerBackCallbacks(dispatcher: OnBackPressedDispatcher, fullscreen: OnBackPressedCallback) {
+    override fun registerBackCallbacks(
+        dispatcher: OnBackPressedDispatcher,
+        fullscreen: OnBackPressedCallback,
+        voiceSearch: OnBackPressedCallback
+    ) {
+        backDispatcher = dispatcher
+        fullscreenBackCallback = fullscreen
+        voiceSearchBackCallback = voiceSearch
+        reregisterBackCallbacks()
+    }
+
+    /** Re-registers callbacks in LIFO priority order whenever a lazy screen is inflated */
+    private fun reregisterBackCallbacks() {
+        val dispatcher = backDispatcher ?: return
+        val fullscreen = fullscreenBackCallback ?: return
+        val voiceSearch = voiceSearchBackCallback ?: return
+        for (callback in registeredBackCallbacks) {
+            callback.remove()
+        }
+        registeredBackCallbacks.clear()
+        fun add(callback: OnBackPressedCallback) {
+            dispatcher.addCallback(activity, callback)
+            registeredBackCallbacks.add(callback)
+        }
         //the enabled callback added last goes first
-        dispatcher.addCallback(activity, menuBackCallback)
+        add(menuBackCallback)
         //Back on the hint plate opens the bar at the Videos panel; it shows only while nothing else is open
-        dispatcher.addCallback(activity, pageVideoHint.backCallback)
-        dispatcher.addCallback(activity, vb.vSitePanel.backCallback)
-        dispatcher.addCallback(activity, vb.vTabMenu.backCallback)
-        dispatcher.addCallback(activity, vb.vBookmarksPanel.backCallback)
-        dispatcher.addCallback(activity, vb.vDownloadsScreen.backCallback)
-        dispatcher.addCallback(activity, vb.vHistoryScreen.backCallback)
-        dispatcher.addCallback(activity, vb.vSyncScreen.backCallback)
-        dispatcher.addCallback(activity, vb.vSettingsScreen.backCallback)
-        dispatcher.addCallback(activity, vb.vDownloadsPanel.backCallback)
-        dispatcher.addCallback(activity, vb.vVideosPanel.backCallback)
-        dispatcher.addCallback(activity, vb.vPopupMenu.backCallback)
-        dispatcher.addCallback(activity, fullscreen)
-        dispatcher.addCallback(activity, videoMode.backCallback)
-        dispatcher.addCallback(activity, vb.vCursorMenu.backCallback)
-        dispatcher.addCallback(activity, cursorModesBackCallback)
+        add(pageVideoHint.backCallback)
+        add(vb.vSitePanel.backCallback)
+        add(vb.vTabMenu.backCallback)
+        add(vb.vBookmarksPanel.backCallback)
+        downloadsScreen?.backCallback?.let(::add)
+        historyScreen?.backCallback?.let(::add)
+        syncScreen?.backCallback?.let(::add)
+        settingsScreen?.backCallback?.let(::add)
+        add(vb.vDownloadsPanel.backCallback)
+        add(vb.vVideosPanel.backCallback)
+        add(vb.vPopupMenu.backCallback)
+        add(fullscreen)
+        add(videoMode.backCallback)
+        add(vb.vCursorMenu.backCallback)
+        add(cursorModesBackCallback)
         //the built-in player over everything: Back closes it, whatever the cursor of the page under it does
-        dispatcher.addCallback(activity, vb.vPlayerScreen.backCallback)
+        playerScreen?.backCallback?.let(::add)
         //the voice input of the bookmarks search: Back cancels it
-        dispatcher.addCallback(activity, bookmarksVoiceSearch.backCallback)
+        add(bookmarksVoiceSearch.backCallback)
+        //highest priority: Back cancels the voice input in progress
+        add(voiceSearch)
     }
 
     /**

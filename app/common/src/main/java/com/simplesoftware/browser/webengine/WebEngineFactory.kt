@@ -37,6 +37,9 @@ interface WebEngineProviderCallback {
     /** Called in the incognito process before the engine is initialized */
     fun prepareIncognitoProcess() {}
 
+    /** Starts engine initialization asynchronously when safe (after incognito isolation, if applicable) */
+    fun warmUp(context: Context) {}
+
     /** Leaving the incognito mode, before its tabs are closed */
     suspend fun clearIncognitoBrowsingData(context: Context) {}
 
@@ -112,6 +115,10 @@ object WebEngineFactory {
 
     fun prepareIncognitoProcess() {
         selectedProvider()?.callback?.prepareIncognitoProcess()
+    }
+
+    fun warmUp(context: Context) {
+        selectedProvider()?.callback?.warmUp(context)
     }
 
     suspend fun clearIncognitoBrowsingData(context: Context) {

@@ -102,6 +102,10 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
         }
 
         registerActivityLifecycleCallbacks(this)
+
+        if (!AppProcesses.isIncognitoProcess(this) && !AppContext.provideConfig().incognitoMode) {
+            WebEngineFactory.warmUp(this)
+        }
     }
 
     private fun clearUpdateFilesAfterAppUpdate() {

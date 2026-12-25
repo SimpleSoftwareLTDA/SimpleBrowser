@@ -159,36 +159,36 @@
         android:outlineProvider="none" />
 
     <!-- all downloads, over the whole window and the bar; its menus and the downloads panel go above it -->
-    <com.simplesoftware.browser.activity.main.view.DownloadsScreenView
-        android:id="@+id/vDownloadsScreen"
+    <ViewStub
+        android:id="@+id/stubDownloadsScreen"
+        android:inflatedId="@+id/vDownloadsScreen"
+        android:layout="@layout/stub_tv_downloads_screen"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
     <!-- the history, over the whole window and the bar; its menus go above it -->
-    <com.simplesoftware.browser.activity.main.view.HistoryScreenView
-        android:id="@+id/vHistoryScreen"
+    <ViewStub
+        android:id="@+id/stubHistoryScreen"
+        android:inflatedId="@+id/vHistoryScreen"
+        android:layout="@layout/stub_tv_history_screen"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
     <!-- the settings, over the whole window and the bar -->
-    <com.simplesoftware.browser.activity.main.view.SettingsScreenView
-        android:id="@+id/vSettingsScreen"
+    <ViewStub
+        android:id="@+id/stubSettingsScreen"
+        android:inflatedId="@+id/vSettingsScreen"
+        android:layout="@layout/stub_tv_settings_screen"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
     <!-- pairing of phones, over the whole window and the bar -->
-    <com.simplesoftware.browser.activity.main.view.TvSyncScreenView
-        android:id="@+id/vSyncScreen"
+    <ViewStub
+        android:id="@+id/stubSyncScreen"
+        android:inflatedId="@+id/vSyncScreen"
+        android:layout="@layout/stub_tv_sync_screen"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
     <com.simplesoftware.browser.activity.main.view.DownloadsPanelView
         android:id="@+id/vDownloadsPanel"
@@ -206,12 +206,12 @@
         android:outlineProvider="none" />
 
     <!-- the built-in player, over the whole window and the bar -->
-    <com.simplesoftware.browser.activity.main.view.PlayerScreenView
-        android:id="@+id/vPlayerScreen"
+    <ViewStub
+        android:id="@+id/stubPlayerScreen"
+        android:inflatedId="@+id/vPlayerScreen"
+        android:layout="@layout/stub_tv_player_screen"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7.5dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
     <!-- the menus of the bookmarks and downloads panels, above them -->
     <com.simplesoftware.browser.activity.main.view.PopupMenuView

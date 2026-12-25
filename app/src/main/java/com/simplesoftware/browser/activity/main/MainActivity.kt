@@ -164,6 +164,9 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         if (incognitoMode) {
             WebEngineFactory.prepareIncognitoProcess()
         }
+        // In normal mode SimpleBrowser.onCreate() already started warmup (no-op here).
+        // In incognito mode it waited until prepareIncognitoProcess() isolated WebView data above.
+        WebEngineFactory.warmUp(this)
         AppSettingsStore.rememberStartupValues(config)
         settingsModel = ActiveModelsRepository.get(SettingsModel::class, this)
         controller = ActiveModelsRepository.get(BrowserController::class, this)
@@ -218,9 +221,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
 
         onBackPressedDispatcher.addCallback(onBackPressedCallback)
-        shell.registerBackCallbacks(screenBackDispatcher, fullscreenBackCallback)
-        //highest priority: Back cancels the voice input in progress
-        screenBackDispatcher.addCallback(this, voiceSearchHelper.backCallback)
+        shell.registerBackCallbacks(screenBackDispatcher, fullscreenBackCallback, voiceSearchHelper.backCallback)
 
         loadState()
     }

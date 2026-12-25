@@ -41,9 +41,14 @@ interface BrowserShell {
 
     /**
      * Adds the Back callbacks of the shell's overlays to the screen's [dispatcher] (the callback added
-     * last goes first), with [fullscreen] (enabled while a page shows a fullscreen view) at its place among them.
+     * last goes first), with [fullscreen] (enabled while a page shows a fullscreen view) and [voiceSearch]
+     * (highest priority, cancels voice input in progress) at their places among them.
      */
-    fun registerBackCallbacks(dispatcher: OnBackPressedDispatcher, fullscreen: OnBackPressedCallback)
+    fun registerBackCallbacks(
+        dispatcher: OnBackPressedDispatcher,
+        fullscreen: OnBackPressedCallback,
+        voiceSearch: OnBackPressedCallback
+    )
 
     /**
      * The engine view of the [tab] was created. It is created again when the engine dropped it to free
