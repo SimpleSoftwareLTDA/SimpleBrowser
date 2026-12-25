@@ -213,11 +213,36 @@ class BrowserControllerEventsTest {
         val tab = open("https://a.com/")
         tab.callback.onBlockedAd("https://ads.com/1")
         tab.callback.onBlockedAd("https://ads.com/2")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(BrowserController.BLOCKED_ADS_PUBLISH_DELAY_MS))
         assertEquals(2, state.blockedAds)
 
         config.adBlockEnabled = false
         tab.callback.onBlockedAd("https://ads.com/3")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(BrowserController.BLOCKED_ADS_PUBLISH_DELAY_MS))
         assertEquals(2, tab.blockedAds)
+    }
+
+    @Test
+    fun blockedAdsBurstIsCoalesced() {
+        config.adBlockEnabled = true
+        val tab = open("https://a.com/")
+        val counts = ArrayList<Int>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val job = scope.launch { controller.currentTabState.collect { counts += it.blockedAds } }
+        try {
+            counts.clear()
+            repeat(20) { tab.callback.onBlockedAd("https://ads.com/$it") }
+            // Only the leading update emitted synchronously
+            assertEquals(listOf(1), counts)
+            assertEquals(20, tab.blockedAds)
+
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(BrowserController.BLOCKED_ADS_PUBLISH_DELAY_MS))
+            assertEquals(listOf(1, 20), counts)
+            assertEquals(20, state.blockedAds)
+        } finally {
+            job.cancel()
+            scope.cancel()
+        }
     }
 
     @Test

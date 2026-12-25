@@ -54,17 +54,35 @@ internal class WebViewElementHiding(private val webView: WebView, private val to
             val blocker = WebEngineFactory.adBlocker ?: return ""
             if (url == null) return ""
             val document = Uri.parse(url)
-            return blocker.genericHidingStyles(document, page(document, top), names(classes), names(ids))
+            return blocker.genericHidingStyles(document, page(document, top), parseNames(classes), parseNames(ids))
         }
 
         private fun page(document: Uri, top: Boolean): Uri? = if (top) document else topUrl()
-
-        private fun names(text: String?): List<String> = text?.split(' ')?.filter { it.isNotEmpty() } ?: emptyList()
     }
 
     companion object {
         private const val BRIDGE = "TVBroHiding"
+        @Volatile
         private var script: String? = null
+
+        internal fun parseNames(text: String?): List<String> {
+            if (text.isNullOrEmpty()) return emptyList()
+            val result = ArrayList<String>()
+            var start = 0
+            val len = text.length
+            while (start < len) {
+                val end = text.indexOf(' ', start)
+                if (end == -1) {
+                    if (start < len) result.add(text.substring(start))
+                    break
+                }
+                if (end > start) {
+                    result.add(text.substring(start, end))
+                }
+                start = end + 1
+            }
+            return result
+        }
 
         /** The shared script in a function of its own, started with the bridge */
         private fun script(context: Context): String = script ?: ("(function () {\n" +

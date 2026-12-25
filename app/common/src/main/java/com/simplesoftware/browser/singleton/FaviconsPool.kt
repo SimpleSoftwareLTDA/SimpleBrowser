@@ -154,6 +154,17 @@ object FaviconsPool {
         cache.evictAll()
     }
 
+    /** Returns an already-cached in-memory bitmap for [host] without disk or network I/O. */
+    fun cachedBitmap(host: String): Bitmap? =
+        if (host.isEmpty() || host.contains("://")) null else cache.get(host)?.bitmap
+
+    /** Returns the already-saved PNG file on disk for [host], or null if missing. */
+    suspend fun savedFile(host: String): File? {
+        if (host.isEmpty() || host.contains("://")) return null
+        val fileName = databaseDelegate.findFavicon(host) ?: return null
+        return File(favIconsDir(), fileName).takeIf { it.isFile }
+    }
+
     fun clear() {
         cache.evictAll()
         failures.clear()

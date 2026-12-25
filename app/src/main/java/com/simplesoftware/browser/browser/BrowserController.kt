@@ -56,6 +56,8 @@ class BrowserController : ActiveModel() {
         private const val AD_BLOCK_LOAD_TIMEOUT_MS = 1000L
         /** The url of a tab that shows no page */
         const val BLANK_URL = "about:blank"
+        /** Minimum interval between trailing blocked-ad counter UI updates during ad bursts */
+        internal const val BLOCKED_ADS_PUBLISH_DELAY_MS = 150L
     }
 
     /**
@@ -124,17 +126,14 @@ class BrowserController : ActiveModel() {
     }
 
     fun loadState() = modelScope.launch(Dispatchers.Main) {
-        if (!historyLoaded) {
-            initHistory()
-            homePageLinks.load()
-            historyLoaded = true
-        }
+        val shouldLoadHistory = !historyLoaded
         if (loaded) {
             //check is incognito mode changed
             if (incognitoMode != config.incognitoMode) {
                 incognitoMode = config.incognitoMode
                 loaded = false
             } else {
+                if (shouldLoadHistory) startBackgroundHistoryLoad()
                 return@launch
             }
         }
@@ -146,17 +145,26 @@ class BrowserController : ActiveModel() {
         writes.awaitPending()
         tabsStates.replaceAll(data.tabs.load(config.incognitoMode).map(BrowserTab::fromEntity))
         loaded = true
+        if (shouldLoadHistory) startBackgroundHistoryLoad()
+    }
+
+    private fun startBackgroundHistoryLoad() {
+        historyLoaded = true
+        modelScope.launch {
+            initHistory()
+            homePageLinks.load()
+        }
     }
 
     private suspend fun initHistory() {
         Log.d(TAG, "initHistory")
-        data.history.trim()
         try {
             //its title changes when the page shown again gets one
             historyLogger.lastHistoryItem = data.history.last(1).firstOrNull()?.also { it.saved = true }
         } catch (e: Exception) {
             e.printStackTrace()
         }
+        data.history.trim()
     }
 
     /**
@@ -691,6 +699,30 @@ class BrowserController : ActiveModel() {
         uiEventsChannel.trySend(event)
     }
 
+    private var blockedAdsPublishScheduled = false
+    private val flushBlockedAdsRunnable = Runnable { flushBlockedAds() }
+
+    private fun scheduleBlockedAdsPublish(tab: BrowserTab) {
+        if (blockedAdsPublishScheduled) return
+        // Leading update without IPC, then coalesce bursts over BLOCKED_ADS_PUBLISH_DELAY_MS
+        updateBlockedAdsCount(tab)
+        blockedAdsPublishScheduled = true
+        mainHandler.postDelayed(flushBlockedAdsRunnable, BLOCKED_ADS_PUBLISH_DELAY_MS)
+    }
+
+    private fun flushBlockedAds() {
+        blockedAdsPublishScheduled = false
+        val tab = currentTab.value ?: return
+        updateBlockedAdsCount(tab)
+    }
+
+    private fun updateBlockedAdsCount(tab: BrowserTab) {
+        val current = _currentTabState.value
+        if (current.tabIdentity == System.identityHashCode(tab) && current.blockedAds != tab.blockedAds) {
+            _currentTabState.value = current.copy(blockedAds = tab.blockedAds)
+        }
+    }
+
     /**
      * Updates [currentTabState] from the current tab. Can be called from any thread.
      */
@@ -698,6 +730,10 @@ class BrowserController : ActiveModel() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { publishState() }
             return
+        }
+        if (blockedAdsPublishScheduled) {
+            mainHandler.removeCallbacks(flushBlockedAdsRunnable)
+            blockedAdsPublishScheduled = false
         }
         val tab = currentTab.value
         _currentTabState.value = if (tab == null) CurrentTabState() else CurrentTabState(
@@ -889,7 +925,7 @@ class BrowserController : ActiveModel() {
             //the engine may still report requests blocked before the setting changed
             if (!policies.isAdBlockingEnabled()) return
             tab.blockedAds++
-            publishState()
+            scheduleBlockedAdsPublish(tab)
         }
 
         override fun onBlockedDialog(newTab: Boolean) {

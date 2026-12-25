@@ -470,6 +470,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         //the view opens: the page has not reported the media of this view yet
         mediaReportedInFullscreen = false
         videoMode.setFullscreen(fullscreen)
+        syncPageCoveredListener()
         updatePageCovered()
         if (fullscreen) updateFullscreenScreenOn()
     }
@@ -534,6 +535,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         mediaVideo = video
         videoMode.hint = if (video != null) activity.getString(R.string.built_in_player) else null
         pageVideoHint.setMediaVideo(video)
+        syncPageCoveredListener()
         updatePlayingVideo()
     }
 
@@ -577,6 +579,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.vCursorMenu, vb.progressBarGeneric
     )
 
+    private var pageCoveredListenerAttached = false
+
     /** Something covers the page (the hint waits): the bar, a panel, menu or screen, the player, fullscreen */
     private fun isPageCovered(): Boolean {
         if (fullscreen || vb.rlActionBar.isVisible || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -590,9 +594,33 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     private fun updatePageCovered() = pageVideoHint.setBlocked(isPageCovered())
 
-    /** Overlays come and go with a redraw */
+    /**
+     * Overlays come and go with a redraw, so observe pre-draw only while a video hint could show
+     * (avoiding a 14-view scan on every frame during normal browsing or 60 fps fullscreen playback).
+     */
+    private fun syncPageCoveredListener(attachedAllowed: Boolean = true) {
+        val shouldAttach = attachedAllowed &&
+            mediaVideo != null &&
+            !fullscreen &&
+            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (shouldAttach == pageCoveredListenerAttached) return
+        val observer = vb.rlRoot.viewTreeObserver
+        if (!observer.isAlive) {
+            pageCoveredListenerAttached = false
+            return
+        }
+        if (shouldAttach) {
+            observer.addOnPreDrawListener(pageCoveredDrawListener)
+            pageCoveredListenerAttached = true
+            updatePageCovered()
+        } else {
+            observer.removeOnPreDrawListener(pageCoveredDrawListener)
+            pageCoveredListenerAttached = false
+        }
+    }
+
     private val pageCoveredDrawListener = ViewTreeObserver.OnPreDrawListener {
-        updatePageCovered()
+        if (mediaVideo != null && !fullscreen) updatePageCovered()
         true
     }
 
@@ -784,10 +812,12 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
             override fun onPause(owner: LifecycleOwner) {
                 vb.vPlayerScreen.onPause()
+                syncPageCoveredListener(attachedAllowed = false)
                 pageVideoHint.setBlocked(true)
             }
             override fun onResume(owner: LifecycleOwner) {
                 vb.vPlayerScreen.onResume()
+                syncPageCoveredListener()
                 updatePageCovered()
             }
             override fun onStop(owner: LifecycleOwner) {
@@ -795,6 +825,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 vb.vPlayerScreen.onStop()
             }
             override fun onDestroy(owner: LifecycleOwner) {
+                syncPageCoveredListener(attachedAllowed = false)
                 syncServer.destroy()
                 vb.vPlayerScreen.close()
             }
@@ -802,7 +833,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
         vb.rlRoot.viewTreeObserver.addOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
         vb.rlRoot.viewTreeObserver.addOnPreDrawListener(tabOptionsHintDrawListener)
-        vb.rlRoot.viewTreeObserver.addOnPreDrawListener(pageCoveredDrawListener)
 
         //TV screens do not rotate, but large screens may ignore the requested orientation:
         //the thumbnail under the open menu has the height of the screen it was shown on

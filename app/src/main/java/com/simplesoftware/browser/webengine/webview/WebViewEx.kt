@@ -83,6 +83,8 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
         private val EMPTY_BYTES = ByteArray(0)
         private const val MAX_THUMBNAIL_WIDTH = 960
         private const val MAX_THUMBNAIL_HEIGHT = 540
+        @Volatile
+        private var genericInjects: String? = null
 
         /** Compares two SSL certificates by their DER-encoded X.509 bytes rather than their string summary. */
         internal fun certificatesEqual(a: SslCertificate?, b: SslCertificate?): Boolean {
@@ -104,7 +106,6 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
     }
 
     private var virtualCursorMode: Boolean = true
-    private var genericInjects: String? = null
     private var webChromeClient_: WebChromeClient
     private var fullscreenViewCallback: WebChromeClient.CustomViewCallback? = null
     private var pickFileCallback: ValueCallback<Array<Uri>>? = null
@@ -301,22 +302,6 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
                     PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID == request.resources[0]) {
                     //fast path for grant/deny RESOURCE_PROTECTED_MEDIA_ID
                     if (MediaDrm.isCryptoSchemeSupported(WIDEVINE_UUID)) {
-                        try {
-                            val widevineKeyDrm = MediaDrm(WIDEVINE_UUID)
-                            try {
-                                val version = widevineKeyDrm.getPropertyString(MediaDrm.PROPERTY_VERSION)
-                                Log.i(TAG, "DRM widevine version = " + version)
-                            } finally {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                    widevineKeyDrm.close()
-                                } else {
-                                    @Suppress("DEPRECATION")
-                                    widevineKeyDrm.release()
-                                }
-                            }
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to query Widevine MediaDrm version", e)
-                        }
                         request.grant(request.resources)
                     } else {
                         request.deny()
@@ -365,11 +350,13 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
             }
 
             override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                val msg: String = "(" + consoleMessage.sourceId() + "[" + consoleMessage.lineNumber() + "]): " + consoleMessage.message()
-                when (consoleMessage.messageLevel()) {
-                    ConsoleMessage.MessageLevel.ERROR -> Log.e(WEB_VIEW_TAG, msg)
-                    ConsoleMessage.MessageLevel.WARNING -> Log.w(WEB_VIEW_TAG, msg)
-                    else -> Log.i(WEB_VIEW_TAG, msg)
+                if (com.simplesoftware.browser.BuildConfig.DEBUG || config.webEngineDebug) {
+                    val msg = "(" + consoleMessage.sourceId() + "[" + consoleMessage.lineNumber() + "]): " + consoleMessage.message()
+                    when (consoleMessage.messageLevel()) {
+                        ConsoleMessage.MessageLevel.ERROR -> Log.e(WEB_VIEW_TAG, msg)
+                        ConsoleMessage.MessageLevel.WARNING -> Log.w(WEB_VIEW_TAG, msg)
+                        else -> Log.i(WEB_VIEW_TAG, msg)
+                    }
                 }
                 return true
             }
