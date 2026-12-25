@@ -1,11 +1,16 @@
 package com.simplesoftware.browser.activity.main
 
+import android.view.ContextThemeWrapper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.activity.main.SettingsNavigator.Category
 import com.simplesoftware.browser.activity.main.SettingsNavigator.Key
 import com.simplesoftware.browser.activity.main.SettingsNavigator.Row
 import com.simplesoftware.browser.activity.main.SettingsNavigator.Screen
+import com.simplesoftware.browser.activity.main.view.SettingsRowsView
 import com.simplesoftware.browser.browser.adblock.FilterListCatalog
 import com.simplesoftware.browser.net.ProxySettings
 import com.simplesoftware.browser.singleton.shortcuts.KeyBinding
@@ -553,6 +558,67 @@ class SettingsNavigatorTest {
         val attribution = context.getString(R.string.settings_based_on_tv_bro)
         assertTrue(screen.sections.flatMap { it.rows }.any { it is Row.Info && it.title == attribution })
         assertEquals("https://github.com/truefedex/tv-bro", SettingsNavigator.URL_TV_BRO)
+    }
+
+    /** The views of the rows are kept by [Row.id], so two rows with one id share a view and the page breaks */
+    @Test
+    fun aboutRowsHaveUniqueIds() {
+        for (tvUi in listOf(true, false)) for (builtInUpdates in listOf(true, false)) {
+            store.builtInUpdates = builtInUpdates
+            val navigator = navigator(tvUi)
+            navigator.show(Category.ABOUT)
+            val ids = rows().map { it.id }
+            assertTrue("About has the version and the TV Bro rows", ids.containsAll(listOf("INFO", "INFO_TV_BRO")))
+            assertEquals("About rows share an id (tvUi=$tvUi, builtInUpdates=$builtInUpdates): $ids",
+                ids.size, ids.toSet().size)
+        }
+    }
+
+    /** Renders each page in [SettingsRowsView], which adds the view of every row to its section */
+    @Test
+    fun everySettingsPageRendersInTheRowsView() {
+        for (touch in listOf(false, true)) for (category in Category.entries) {
+            val navigator = navigator(!touch)
+            navigator.show(category)
+            val view = SettingsRowsView(ContextThemeWrapper(context, R.style.AppTheme)).apply {
+                this.touch = touch
+                callback = object : SettingsRowsView.Callback {
+                    override fun openChoice(row: Row.Choice, anchor: View) {}
+                    override fun choose(key: Key, index: Int) {}
+                    override fun toggle(row: Row.Toggle) {}
+                    override fun setSlider(key: Key, value: Int) {}
+                    override fun setText(key: Key, text: String) {}
+                    override fun act(row: Row) {}
+                }
+            }
+            view.render(screen.sections)
+            //on TV the rows follow their titles in the view; on the phone each section is a card of rows
+            var added = 0
+            val shown = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<View, Boolean>())
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                if (child is TextView) continue
+                val rowsOfChild = if (touch) (child as ViewGroup).let { card -> (0 until card.childCount).map { card.getChildAt(it) } }
+                    else listOf(child)
+                for (rowView in rowsOfChild) {
+                    assertTrue("$category shows one view twice (touch=$touch)", shown.add(rowView))
+                    added++
+                }
+            }
+            assertEquals("$category rendered rows (touch=$touch)", rows().size, added)
+            //rendering again keeps the same views
+            view.render(screen.sections)
+        }
+    }
+
+    @Test
+    fun everySettingsPageHasUniqueRowIds() {
+        for (tvUi in listOf(true, false)) for (category in Category.entries) {
+            val navigator = navigator(tvUi)
+            navigator.show(category)
+            val ids = rows().map { it.id }
+            assertEquals("$category rows share an id (tvUi=$tvUi): $ids", ids.size, ids.toSet().size)
+        }
     }
 
     @Test
