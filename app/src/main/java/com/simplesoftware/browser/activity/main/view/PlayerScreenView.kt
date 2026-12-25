@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import androidx.annotation.StringRes
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.isVisible
@@ -12,6 +13,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.HttpDataSource
 import com.simplesoftware.browser.activity.main.PageVideoRowText
@@ -34,10 +37,12 @@ import kotlinx.coroutines.launch
  * ([VideoModeController]: Left and Right seek, faster while held, OK plays and pauses, the seek bar shows on
  * seeks, on play and pause and while paused, with the title at the top); Down and the Menu key (where it reaches
  * the app) open the menu of the quality, the audio track, the subtitles, the speed ([PlayerTracks]) and the repeat
- * of the video (not for live streams, off for each video), each with its options, and the seek bar tells it
- * ("↓ Video settings"); Up does nothing. Back closes the menu, then the player; [onClosed] gives the focus back to
+ * of the video (not for live streams, off for each video), each with its options, the aspect ratio of the video
+ * ([AspectRatio]) among them, and the seek bar tells it ("↓ Video settings"); Up shows the seek bar and the title
+ * for a while without pausing the video (TV-PC). Back closes the menu, then the player; [onClosed] gives the focus back to
  * the page. When the playback fails, the error offers the video to another app and the way back.
  */
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class PlayerScreenView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : FrameLayout(context, attrs) {
@@ -122,6 +127,8 @@ class PlayerScreenView @JvmOverloads constructor(
         vb.tvTitle.text = ExternalVideoPlayer.title(video)
         vb.tvCaption.text = PageVideoRowText.caption(video)
         matchFrameRate = AppContext.provideConfig().matchFrameRate
+        //each video starts fitted, as it starts at the normal speed and without repeat
+        aspectRatio = AspectRatio.FIT
         player.open(video, callback.cookies(video.url), startPosition, ownFrameRate = matchFrameRate)
         vb.vPlayer.player = player.exoPlayer
         keys.setFullscreen(true)
@@ -258,6 +265,11 @@ class PlayerScreenView @JvmOverloads constructor(
             if (event.action == KeyEvent.ACTION_UP) showMenu()
             return true
         }
+        //Up shows the seek bar and the title for a while and leaves the playback as it is (TV-PC)
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) keys.peek()
+            return true
+        }
         if (keys.dispatchKeyEvent(event)) return true
         return event.keyCode in SWALLOWED_KEYS
     }
@@ -292,6 +304,16 @@ class PlayerScreenView @JvmOverloads constructor(
                 PopupMenuView.Item(R.drawable.ic_check, PlayerTracks.speedLabel(option), checked = option == speed) { player.setSpeed(option) }
             }, PlayerTracks.SPEEDS.indexOf(speed).coerceAtLeast(0))
         }
+        val aspect = aspectRatio
+        rows += PopupMenuView.Item(R.drawable.ic_aspect_ratio,
+            context.getString(R.string.player_menu_row, context.getString(R.string.player_aspect_ratio),
+                context.getString(aspect.label))) {
+            showOptions(AspectRatio.entries.map { option ->
+                PopupMenuView.Item(R.drawable.ic_check, context.getString(option.label), checked = option == aspect) {
+                    aspectRatio = option
+                }
+            }, AspectRatio.entries.indexOf(aspect))
+        }
         //a live stream has no end to start again from
         if (state.media.duration != null) {
             val looping = player.looping
@@ -310,6 +332,23 @@ class PlayerScreenView @JvmOverloads constructor(
         vb.vMenu.show(vb.vMenuAnchor, items, alignEnd = true, width = R.dimen.player_menu_width,
             focusIndex = focusIndex.coerceAtLeast(0))
     }
+
+    /** How the video fills the screen ([AspectRatioFrameLayout] modes of the PlayerView) */
+    enum class AspectRatio(val resizeMode: Int, @StringRes val label: Int) {
+        /** The whole video, with bars where the screen is wider or taller */
+        FIT(AspectRatioFrameLayout.RESIZE_MODE_FIT, R.string.player_aspect_fit),
+        /** The whole screen, the video stretched */
+        FILL(AspectRatioFrameLayout.RESIZE_MODE_FILL, R.string.player_aspect_fill),
+        /** The whole screen, the video cropped at the sides or at the top and bottom */
+        ZOOM(AspectRatioFrameLayout.RESIZE_MODE_ZOOM, R.string.player_aspect_zoom),
+    }
+
+    /** The aspect ratio of the video on the screen; [AspectRatio.FIT] for each video [show]n */
+    var aspectRatio: AspectRatio = AspectRatio.FIT
+        private set(value) {
+            field = value
+            vb.vPlayer.resizeMode = value.resizeMode
+        }
 
     companion object {
         private val SWALLOWED_KEYS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP,

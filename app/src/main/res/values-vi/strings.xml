@@ -585,4 +585,8 @@
     <string name="settings_third_party_licenses">Giấy phép của bên thứ ba</string>
     <string name="settings_tv_bro_source_code">Mã nguồn TV Bro</string>
     <string name="settings_based_on_tv_bro">Simple Browser sử dụng mã nguồn TV Bro của Fedir Tsapana</string>
+    <string name="player_aspect_ratio">Tỷ lệ khung hình</string>
+    <string name="player_aspect_fit">Vừa khung</string>
+    <string name="player_aspect_fill">Lấp đầy</string>
+    <string name="player_aspect_zoom">Thu phóng</string>
 </resources>

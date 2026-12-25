@@ -300,6 +300,14 @@
     <string name="player_repeat_on">On</string>
     <string name="player_repeat_off">Off</string>
     <string name="player_track">Track %d</string>
+    <!-- the aspect ratio of the video in the menu of the built-in player: "Aspect ratio: Fit" -->
+    <string name="player_aspect_ratio">Aspect ratio</string>
+    <!-- the whole video, with bars where the screen is wider or taller -->
+    <string name="player_aspect_fit">Fit</string>
+    <!-- the whole screen, the video stretched -->
+    <string name="player_aspect_fill">Fill</string>
+    <!-- the whole screen, the video cropped -->
+    <string name="player_aspect_zoom">Zoom</string>
     <string name="err_no_video_player">No video player app is installed, for example VLC or MX Player</string>
     <plurals name="videos_on_page_count">
         <item quantity="one">Videos on the page, %d found</item>

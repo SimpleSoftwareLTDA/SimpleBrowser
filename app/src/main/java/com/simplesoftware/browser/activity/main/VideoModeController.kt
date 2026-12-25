@@ -31,8 +31,11 @@ class VideoModeController(private val host: Host) {
         /** [active] changed: the keys go to the video (true) or to the cursor */
         fun onActiveChanged(active: Boolean) {}
         /**
-         * Up or Down ([down]): true if the host takes it (the built-in player opens its menu on Down and ignores Up,
-         * Down takes the video of the page there); else they give the cursor back
+         * Up or Down ([down]): true if the host takes it, else they give the cursor back. In the video mode of a
+         * fullscreen video of a page, Down takes that video to the built-in player when its stream is known, and Up
+         * is not taken. In the built-in player, Down opens the menu; Up does not come here, because
+         * [com.simplesoftware.browser.activity.main.view.PlayerScreenView.dispatchPlayerKey] takes it first and
+         * shows the seek bar and the title for a while ([peek]), without changing the playback
          */
         fun onUpDown(down: Boolean): Boolean = false
     }
@@ -218,6 +221,15 @@ class VideoModeController(private val host: Host) {
     private fun showOsd(duration: Long = OSD_SHOWN_MS) {
         osdUntil = max(osdUntil, SystemClock.elapsedRealtime() + duration)
         renderOsd()
+    }
+
+    /**
+     * Shows the seek bar for a while, as a seek or a play and pause do, without changing the playback
+     * (Up in the built-in player, TV-PC); does nothing while the keys are not with the video
+     */
+    fun peek() {
+        if (!isActive) return
+        showOsd()
     }
 
     /** Follows a change of the fullscreen view, the media or the cursor */

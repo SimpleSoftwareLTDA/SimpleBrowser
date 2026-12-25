@@ -603,4 +603,8 @@
     <string name="settings_third_party_licenses">Άδειες τρίτων</string>
     <string name="settings_tv_bro_source_code">Πηγαίος κώδικας του TV Bro</string>
     <string name="settings_based_on_tv_bro">Το Simple Browser χρησιμοποιεί τον πηγαίο κώδικα του TV Bro του Fedir Tsapana</string>
+    <string name="player_aspect_ratio">Αναλογία διαστάσεων</string>
+    <string name="player_aspect_fit">Προσαρμογή</string>
+    <string name="player_aspect_fill">Γέμισμα</string>
+    <string name="player_aspect_zoom">Ζουμ</string>
 </resources>
