@@ -130,7 +130,6 @@ class CursorMenuView @JvmOverloads constructor(
             vb.btnGrabMode.requestFocus()
             tab.webEngine.virtualCursor?.getCursorDrawerDelegate()?.hideCursor()
         }, 100)
-        //set position
         val params = layoutParams as ViewGroup.MarginLayoutParams
         params.leftMargin = x - vb.root.width / 2
         params.topMargin = y - vb.root.height / 2

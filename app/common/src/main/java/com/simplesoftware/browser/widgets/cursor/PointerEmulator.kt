@@ -13,8 +13,8 @@ interface PointerTarget {
     /** Pixels the page scrolls by for one wheel "click" (the engine's own factor) */
     val wheelScrollFactor: Float
     /**
-     * A long press of a mouse also right-clicks the page, for engines that learn about the element
-     * under the cursor only from its context menu (GeckoView: `ContentDelegate.onContextMenu`)
+     * A long press of a mouse also right-clicks the page, for an engine that learns the element
+     * under the cursor only from its context menu
      */
     val contextClickOnLongPress: Boolean
         get() = false

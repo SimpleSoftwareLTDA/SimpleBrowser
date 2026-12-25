@@ -19,7 +19,7 @@ object HomePageHelper {
 
     fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         Log.d(TAG, "shouldInterceptRequest: " + request.url)
-        //check is scheme is favicon
+        // favicon:// requests are served from the saved icon.
         if (request.url.scheme == "favicon") {
             val host = request.url.host ?: return null
             return faviconResponse(

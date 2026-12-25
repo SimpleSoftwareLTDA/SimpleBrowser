@@ -6,7 +6,7 @@ import androidx.core.net.toUri
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.common.R
 
-/** The page both engines show instead of a page they could not load (the `pages/error.html` template) */
+/** The page shown instead of a page that could not be loaded (the pages/error.html template) */
 object LoadErrorPage {
     private val TAG: String = LoadErrorPage::class.java.simpleName
     const val TEMPLATE_FILE = "pages/error.html"

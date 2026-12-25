@@ -1,5 +1,4 @@
-// Element hiding of the ad blocker in every frame, for both engines (the GeckoView build copies it into its
-// extension). The engine gives an api:
+// Element hiding of the ad blocker in every frame. The engine gives an api:
 //   styles(callback): callback({ css, generic }) with the CSS of the page (its site's selectors and the generic
 //     ones every page gets) and whether to ask for the generic selectors of its classes and ids;
 //   generic(classes, ids, callback): callback(css) for these classes and ids;

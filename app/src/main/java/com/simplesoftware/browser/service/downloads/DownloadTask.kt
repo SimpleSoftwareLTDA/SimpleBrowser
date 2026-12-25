@@ -194,8 +194,7 @@ class HttpDownloadTask(download: Download, listener: Listener, folder: Uri?, pri
 }
 
 /**
- * Copies the file from a pipe the browser process fills: the response a web engine fetched itself
- * (GeckoView) or the data of a blob
+ * Copies the file from a pipe the browser process fills with blob data.
  */
 class StreamDownloadTask(download: Download, private val pipe: ParcelFileDescriptor, listener: Listener, folder: Uri?) :
     DownloadTask(download, listener, folder) {

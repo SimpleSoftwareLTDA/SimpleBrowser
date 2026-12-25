@@ -127,7 +127,7 @@ object HttpDownloads {
                 code == HttpURLConnection.HTTP_UNAVAILABLE || code == HttpURLConnection.HTTP_GATEWAY_TIMEOUT -> {
                     connection.disconnect()
                     if (++retries >= MAX_CONNECT_RETRIES) throw HttpException(code)
-                    //trust me, sometimes this helps! Don't ask me how...
+                    // Wait before retrying a 503 or 504, so the server can recover.
                     Thread.sleep(retryDelay)
                 }
                 else -> return connection

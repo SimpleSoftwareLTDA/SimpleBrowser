@@ -8,8 +8,7 @@ import java.io.IOException
 
 /**
  * The processes the app runs in, told apart by their names. Android creates the [Application] in each of
- * them, also in the processes of libraries: GeckoView runs its content, GPU, socket, media and other
- * processes as services of the app (`:tab_…`, `:gpu_…` and so on), and they need nothing of the app.
+ * them. A library process whose name is the package plus an unknown suffix. The app initializes nothing there.
  */
 object AppProcesses {
     private const val TAG = "AppProcesses"
@@ -23,7 +22,7 @@ object AppProcesses {
         BROWSER,
         /** The download service: the database and the notification channel */
         DOWNLOADS,
-        /** A process of a library (GeckoView): the app initializes nothing */
+        /** A library process whose name is the package plus an unknown suffix. The app initializes nothing there. */
         OTHER
     }
 

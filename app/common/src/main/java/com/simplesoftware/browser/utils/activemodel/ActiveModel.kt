@@ -6,21 +6,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
 /**
- * This class is like ViewModel from Jetpack but better =)
- * It can be used not only with activities and Fragments, but also for example
- * with Services or other Active models (but with manual marking as Needless -
- * @see com.simplesoftware.browser.utils.statemodel.ActiveModelsRepository#markAsNeedless()).
- * This also will survive not only configuration changes but also Activity switching -
- * If you go from one Activity to another and they both accessing the same ActiveModel
- * class then actually they will access the same object what can be good for performance.
- *
- * This named Active Model because I believe that making entire View data models
- * (a.k.a. ViewModels) is not a really good pattern. This lead to data duplication if
- * different views accessing the same data states and this lead to look at View as main
- * logic part of application. Instead I propose to make an new kind of models what will
- * incorporate smaller models, their states and domain actions on them. I see this
- * more memory/performance effective and also more natural because in this case main
- * logic block of application becomes domain data and actions on it.
+ * Shared model held by ActiveModelsRepository. Unlike an activity ViewModel, it can be used by
+ * services and by other models, and it survives activity switches. A non-activity owner must call
+ * ActiveModelsRepository.markAsNeedless when it no longer needs the model.
  */
 abstract class ActiveModel {
   @Volatile

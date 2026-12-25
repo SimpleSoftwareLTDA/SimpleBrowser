@@ -25,8 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * @param variant the variant of the app (`BuildConfig.FLAVOR_webengine`): the WebView and the GeckoView variants are
- * different apps, so each one updates only from its own APKs
+ * @param variant the update-channel variant key. The app passes "geckoExcluded", the key of the channel APKs.
  */
 class UpdateChecker(val currentVersionCode: Int, val variant: String) {
     var versionCheckResult: UpdateCheckResult? = null

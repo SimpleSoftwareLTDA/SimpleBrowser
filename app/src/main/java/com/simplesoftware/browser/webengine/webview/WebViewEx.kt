@@ -524,7 +524,6 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
 
             override fun onLoadResource(view: WebView, url: String) {
                 super.onLoadResource(view, url)
-                //Log.d(TAG, "onLoadResource url: $url")
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -596,7 +595,7 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
             //the navigation became a download: the page stays
             requestPageUrl = currentOriginalUrl
             if (url.startsWith("blob:")) {
-                //nop. we handle this by injected js on onPageFinished
+                // Blob downloads are handled by the injected script on onPageFinished.
             } else {
                 callback.onDownloadStart(url, userAgent, contentDisposition, mimetype, contentLength)
             }

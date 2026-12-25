@@ -49,7 +49,7 @@ enum class MediaCommand(val js: String) {
     }
 }
 
-/** The reports of media_controls.js, the script both engines run in every frame */
+/** The reports of media_controls.js, run in every frame */
 object MediaReports {
     /** A report, received at [now] (elapsedRealtime); null: the frame has no media */
     fun parse(json: JSONObject, now: Long): MediaState? {

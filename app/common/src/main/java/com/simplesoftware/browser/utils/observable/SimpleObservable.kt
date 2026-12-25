@@ -34,10 +34,6 @@ interface Subscribable<O> {
     }
 
     fun subscribe(lifecycle: Lifecycle, notifyOnSubscribe: Boolean = true, observer: O) {
-        /*if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            subscribe(observer, notifyOnSubscribe)
-        }*/
-
         lifecycle.addObserver(object : LifecycleEventObserver {
             override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
                 when (source.lifecycle.currentState) {
@@ -97,18 +93,6 @@ open class ObservableValue<T>(default: T) : Subscribable<ValueObserver<T>> {
     operator fun getValue(thisRef: Any, prop: KProperty<*>): T = this.value
     operator fun setValue(thisRef: Any, prop: KProperty<*>, value: T) {this.value = value}
 }
-
-/*fun <T>makeObservable(property: KMutableProperty<T>): ObservableValue<T> {
-    return object : ObservableValue<T>(property.getter.call()) {
-        override var value: T = property.getter.call()
-            set(value) {
-                property.setter.call(value)
-                field = value
-                notifyObservers()
-            }
-            get() = property.getter.call()
-    }
-}*/
 
 typealias EventObserver = () -> Unit
 

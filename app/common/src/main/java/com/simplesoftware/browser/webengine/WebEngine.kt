@@ -26,7 +26,8 @@ interface WebEngine {
      * Null if there are none or the engine does not share them (then its downloads should come with a stream).
      */
     fun getCookies(url: String): String? = null
-    fun saveState(): Any?//Bundle or any Object convertible to string
+    /** Saved state: a Bundle or another object that can be turned into a string. */
+    fun saveState(): Any?
     fun restoreState(savedInstanceState: Any)
     fun stateFromBytes(bytes: ByteArray): Any?
     fun loadUrl(url: String)

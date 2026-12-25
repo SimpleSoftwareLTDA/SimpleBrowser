@@ -125,7 +125,7 @@ class CursorPointerEmulationTest {
         // scrolling the page down is a negative VSCROLL, scrolling it left a positive HSCROLL
         assertEquals(-2f, wheel.vScroll, 0.001f)
         assertEquals(0.5f, wheel.hScroll, 0.001f)
-        // GeckoView drops wheel events whose downTime goes back
+        // Hover and wheel events belong to no gesture, so they carry the current time as their downTime.
         assertTrue(wheel.downTimeIsEventTime)
     }
 

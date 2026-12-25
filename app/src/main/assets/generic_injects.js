@@ -1,4 +1,4 @@
-//download blobs support
+// Blob downloads: WebView cannot hand a blob: URL to the download listener, so a click on a blob link reads the blob and passes its data to the app.
 if (!window.tvBroClicksListener) {
     window.tvBroClicksListener = function(e) {
         if (e.target.tagName.toUpperCase() == "A" && e.target.attributes.href.value.toLowerCase().startsWith("blob:")) {
@@ -26,7 +26,7 @@ if (!window.tvBroClicksListener) {
     document.addEventListener("click", window.tvBroClicksListener);
 }
 
-// context menu support
+// Context menu: remember the element under a touch or the virtual cursor, so a long press can open a menu for it.
 window.addEventListener("touchstart", function(e) {
     window.TVBRO_activeElement = e.target;
     window.TVBRO_touchStartX = e.touches[0].clientX;

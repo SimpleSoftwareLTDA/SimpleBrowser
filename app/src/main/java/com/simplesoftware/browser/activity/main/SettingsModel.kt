@@ -25,7 +25,7 @@ class SettingsModel : ActiveModel() {
                 notifyObservers()
             }
             get() = config.keepScreenOn
-    }//makeObservable(config::keepScreenOn)
+    }
 
     fun setSearchEngineURL(url: String) {
         config.searchEngineURL.value = url

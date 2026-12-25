@@ -134,7 +134,7 @@ class BrowserController : ActiveModel() {
     fun loadState() = modelScope.launch(Dispatchers.Main) {
         val shouldLoadHistory = !historyLoaded
         if (loaded) {
-            //check is incognito mode changed
+            // Reload if the incognito mode changed since the last load.
             if (incognitoMode != config.incognitoMode) {
                 incognitoMode = config.incognitoMode
                 loaded = false

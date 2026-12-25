@@ -63,9 +63,9 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     private var dpadCenterPressed = false
     /**
      * The click key is held but the mouse press is not sent yet (only in [PointerMode.MOUSE]). A mouse
-     * cannot cancel a press: its release is a click, and GeckoView keeps the pressed element `:active`
-     * after a cancel. So the press waits for the cursor to move (a drag) or the key to go up (a
-     * click), and a long press, which opens the menu of the cursor, leaves nothing in the page.
+     * cannot cancel a press: its release is a click, and a cancel can leave the pressed element `:active`.
+     * So the press waits for the cursor to move (a drag) or the key to go up (a click), and a long
+     * press, which opens the menu of the cursor, leaves nothing in the page.
      */
     private var mousePressPending = false
     private val tmpPointF = PointF()
@@ -270,7 +270,6 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
                     surface.keyDispatcherState.handleUpEvent(event)
                     surface.removeCallbacks(longPressRunnable)
                     if (grabMode) {
-                        //nop
                     } else if (isCursorDisappear) {
                         lastCursorUpdate = SystemClock.uptimeMillis()
                         surface.postInvalidate()
@@ -434,9 +433,7 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
 
     companion object {
         private const val CURSOR_DISAPPEAR_TIMEOUT = 5000
-        //100ms more to let underlying view handle long press first
-        //idea to let geckoview handle long press first (and receive ContentDelegate.onContextMenu callback)
-        //and if it doesn't handle it, then we handle it as long press
+        // Extra 100 ms so the underlying view can handle the long press first.
         private val LONG_PRESS_TIMEOUT = ViewConfiguration.getLongPressTimeout() + 100L
     }
 }

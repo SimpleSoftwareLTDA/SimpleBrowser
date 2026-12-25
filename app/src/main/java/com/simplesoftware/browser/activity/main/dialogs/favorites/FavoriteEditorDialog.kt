@@ -58,7 +58,7 @@ class FavoriteEditorDialog(context: Context, private val callback: Callback, pri
         btnDone.setOnClickListener {
             this@FavoriteEditorDialog.item.title = etTitle.text.toString()
             var urlStr = etUrl.text.toString()
-            //add https:// if url not starts with any schema
+            // Add https:// when the text has no scheme.
             if (!urlStr.matches( Regex("^[A-Za-z]+://.*$"))) {
                 urlStr = "https://$urlStr"
             }

@@ -111,7 +111,7 @@ class SettingsNavigator(
         var userAgent: String?
         var allowAutoplayMedia: Boolean
         var adBlockEnabled: Boolean
-        /** The engine blocks trackers itself (GeckoView), apart from ad blocking */
+        /** Whether the engine blocks trackers itself, apart from ad blocking */
         val supportsTrackingProtection: Boolean
         var trackingProtection: Boolean
         val filterLists: FilterLists

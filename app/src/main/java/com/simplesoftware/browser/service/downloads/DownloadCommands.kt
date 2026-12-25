@@ -32,8 +32,8 @@ object DownloadCommands {
     /** Open the installer when the download completes */
     const val KEY_INSTALL = "install"
     /**
-     * The read end of a pipe with the contents of the file, for the downloads the web engine
-     * fetches itself (GeckoView responses, blobs): the engine cannot hand its stream to another process
+     * The read end of a pipe with the contents of the file, for blob downloads: the data cannot be
+     * handed to the download process as a stream.
      */
     const val KEY_STREAM = "stream"
 }

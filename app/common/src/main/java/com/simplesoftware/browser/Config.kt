@@ -277,7 +277,7 @@ class Config(val prefs: SharedPreferences, private val credentialsPrefs: SharedP
             prefs.edit().putBoolean(ADBLOCK_ENABLED_PREF_KEY, value).apply()
         }
 
-    /** The engine's own blocking of trackers (GeckoView), on all sites, apart from ad blocking */
+    /** The engine's own tracker blocking, apart from ad blocking. WebView does not provide it. */
     var trackingProtection: Boolean
         get() = prefs.getBoolean(TRACKING_PROTECTION_KEY, true)
         set(value) {

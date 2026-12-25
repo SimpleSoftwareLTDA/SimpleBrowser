@@ -9,8 +9,7 @@ var searchEngineUrlMap = {
     };
 var recommendationsToDisplay = [];
 
-//GeckoView shows this page as a page of Simple Browser's extension, which talks to the app through the extension
-//messaging (WebView adds SimpleBrowser to the page itself)
+// A page of a browser extension talks to the app through native messaging. WebView adds SimpleBrowser to the page itself.
 if (!window.SimpleBrowser && typeof browser !== "undefined" && browser.runtime && browser.runtime.connectNative) {
     var appPort = browser.runtime.connectNative("tvbro");
     var postToApp = function (action, data) {
@@ -54,7 +53,7 @@ function onIcoLoadError(element) {
     element.dataset.pageUrl = "";
     if (pageUrl && window.hasOwnProperty( "SimpleBrowser" )) {
         if (SimpleBrowser.requestFavicon) {
-            //GeckoView: the app sends the icon to onFaviconLoaded
+            // Extension messaging: the app sends the icon to onFaviconLoaded
             element.dataset.faviconRequest = pageUrl;
             SimpleBrowser.requestFavicon(pageUrl);
         } else {
@@ -113,7 +112,7 @@ function renderLinks(mode, linksArray) {
                     //WebView serves the icon the app has for the site
                     c.favicon = "favicon://" + url.host;
                 } else {
-                    //GeckoView asks the app (onIcoLoadError) when the site has no such icon
+                    // Extension messaging asks the app (onIcoLoadError) when the site has no such icon
                     c.favicon = url.origin + "/favicon.ico";
                 }
             } catch (e) {
@@ -134,8 +133,6 @@ function renderLinks(mode, linksArray) {
             } else {
                 link = recommendationsToDisplay[i];
             }
-
-            //console.log("Rendering link: " + link);
 
             var titleElement = suggElement.getElementsByClassName("sugg-title")[0];
             var descriptionElement = suggElement.getElementsByClassName("sugg-desk")[0];
@@ -216,7 +213,7 @@ function performSearch(text) {
     window.open(url, "_self");
 }
 
-//callback called from SimpleBrowser/GeckoView
+// Callback from the app with a favicon the page requested through extension messaging
 function onFaviconLoaded(url, data) {
     var icons = document.getElementsByClassName("sugg-ico");
     for (var i = 0; i < icons.length; i++) {
@@ -233,13 +230,10 @@ function hideVoiceSearchUI() {
     document.getElementsByClassName("lenz")[0].style.display = "block";
 }
 
-//initialization
-
 var searchEngine = localStorage.getItem('search-engine') ? localStorage.getItem('search-engine') : "google";
 var searchEngineUrl = localStorage.getItem('search-engine-url') ? localStorage.getItem('search-engine-url') : searchEngineUrlMap[searchEngine];
 
-//the page has no inline handlers: Simple Browser also shows it as a page of its GeckoView extension,
-//where only scripts from files run
+// The page has no inline handlers, so it also runs where only scripts from files are allowed.
 for (var i = 0; i < 8; i++) {
     (function (index) {
         var suggElement = document.getElementById("sugg" + index);
@@ -274,10 +268,9 @@ document.getElementsByClassName("search_action_container")[0].onclick = function
     }
 };
 
-//there are three modes this page can run in:
+//there are two modes this page can run in:
 //1. Running inside ordinary web page - SimpleBrowser variable is not installed - no bookmarks, no voice search
 //2. Running inside SimpleBrowser WebView - SimpleBrowser variable is installed
-//3. Running inside SimpleBrowser GeckoView - SimpleBrowser variable is installed
 
 if (window.hasOwnProperty( "SimpleBrowser" )) {
     console.log("Running inside SimpleBrowser");

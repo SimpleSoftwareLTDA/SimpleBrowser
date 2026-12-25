@@ -90,9 +90,7 @@ class HomePageLinks(
     }
 
     private fun initialBookmarksSuggestions(): List<FavoriteItem>? {
-        //There was loading of default bookmarks from app's home page (with affiliate links).
-        // Now its just hardcoded. I left them as json array just for convenience to copy the same
-        // data used in corresponding home html page where them useful for debug
+        // Default home page bookmarks, kept as JSON so the same data can be copied from the home page.
         return try {
             val jsonArray = JSONArray("""[
         {"title": "Reddit - Dive into anything", "url":"https://www.reddit.com", "favicon": "https://www.redditstatic.com/desktop2x/img/favicon/apple-icon-120x120.png"},
