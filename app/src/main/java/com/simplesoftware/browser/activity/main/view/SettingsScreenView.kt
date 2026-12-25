@@ -187,6 +187,8 @@ class SettingsScreenView @JvmOverloads constructor(
             callback.open(url)
         }
 
+        override fun showNotice(title: String, assetPath: String) = callback.showNotice(title, assetPath)
+
         override fun startUpdate() {
             hide()
             callback.startUpdate()

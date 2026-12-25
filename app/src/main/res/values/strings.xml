@@ -351,7 +351,6 @@
     <string name="incognito_mode">Incognito mode</string>
     <string name="incognito_mode_hint">Now you can browse privately, and other people who use this device won’t see your activity. Simple Browser won’t save your browsing history, cookies and site data, or information entered in forms.\n\nHowever, downloads and bookmarks will be saved. Your activity might still be visible to websites you visit, your organization or internet service provider.</string>
     <string name="don_t_show_again">Don\'t show again</string>
-    <string name="why_icon_changed">Why did the icon change?</string>
     <string name="block_popups">Popup blocking</string>
     <string name="block_popups_s">Popup blocking (%s)</string>
     <string name="popup_dialog_blocked">Popup dialog blocked</string>
@@ -583,7 +582,6 @@
     <string name="settings_filter_list_updated_s">Updated %s</string>
     <string name="settings_filter_list_never_updated">Never updated</string>
     <string name="settings_filter_list_updating">Updating…</string>
-    <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), used by ad blocking</string>
     <string name="settings_tracking_protection">Tracking protection</string>
     <string name="settings_tracking_protection_summary">The protection of Firefox from trackers, on all sites</string>
     <string name="settings_group_filter_lists">Filter lists</string>
@@ -678,8 +676,11 @@
     <string name="settings_update_channel_summary">Beta gets new versions first</string>
     <string name="settings_group_links">Links</string>
     <string name="settings_source_code">Source code</string>
-    <string name="settings_support_author">Support the author</string>
     <string name="settings_license">License</string>
+    <string name="settings_third_party_licenses">Third-party licenses</string>
+    <string name="settings_tv_bro_source_code">TV Bro source code</string>
+    <!-- About: the attribution the license of TV Bro asks a modified version to show -->
+    <string name="settings_based_on_tv_bro">Simple Browser uses TV Bro\'s sources by Fedir Tsapana</string>
     <string name="settings_privacy_policy">Privacy policy</string>
     <string name="speak_now">Speak now</string>
 </resources>

@@ -75,7 +75,6 @@
     <string name="incognito_mode">無痕模式</string>
     <string name="incognito_mode_hint">您現在可以私密瀏覽，其他使用此裝置的人無法看到您的活動。Simple Browser 不會儲存您的歷史紀錄、Cookies、網站資料，以及輸入表單的資訊。\n\n然而，下載和書籤仍會被儲存。您的活動仍可能會被您造訪的網站、您的組織，或是網路服務供應商看到。</string>
     <string name="don_t_show_again">不再顯示</string>
-    <string name="why_icon_changed">為什麼圖示變了？</string>
     <string name="block_popups">阻擋彈出式視窗</string>
     <string name="block_popups_s">阻擋彈出式視窗（%s）</string>
     <string name="popup_dialog_blocked">已阻擋彈出式對話框</string>
@@ -504,7 +503,6 @@
     <string name="settings_filter_list_updated_s">更新於 %s</string>
     <string name="settings_filter_list_never_updated">從未更新</string>
     <string name="settings_filter_list_updating">正在更新…</string>
-    <string name="settings_public_suffix_list">Public Suffix List（Mozilla Public License 2.0），供廣告封鎖使用</string>
     <string name="settings_tracking_protection">追蹤保護</string>
     <string name="settings_tracking_protection_summary">Firefox 的追蹤器防護，適用於所有網站</string>
     <string name="settings_group_filter_lists">過濾清單</string>
@@ -582,7 +580,9 @@
     <string name="settings_update_channel_summary">Beta 管道會最先取得新版本</string>
     <string name="settings_group_links">連結</string>
     <string name="settings_source_code">原始碼</string>
-    <string name="settings_support_author">支持作者</string>
     <string name="settings_license">授權</string>
     <string name="settings_privacy_policy">隱私權政策</string>
+    <string name="settings_third_party_licenses">第三方授權</string>
+    <string name="settings_tv_bro_source_code">TV Bro 原始碼</string>
+    <string name="settings_based_on_tv_bro">Simple Browser 使用 Fedir Tsapana 開發的 TV Bro 原始碼</string>
 </resources>

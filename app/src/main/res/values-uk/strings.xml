@@ -78,7 +78,6 @@
   <string name="incognito_mode">Режим анонімного перегляду</string>
   <string name="incognito_mode_hint">Тепер ви можете переглядати сторінки приватно, і інші люди, які використовують цей пристрій, не бачитимуть ваших дій. Simple Browser не зберігатиме історію переглядів, файли cookie, дані сайтів та інформацію, введену у форми.\n\nОднак завантаження та закладки буде збережено. Ваші дії все ще можуть бачити вебсайти, які ви відвідуєте, ваша організація чи інтернет-провайдер.</string>
   <string name="don_t_show_again">Не показувати знову</string>
-  <string name="why_icon_changed">Чому змінився значок?</string>
   <string name="no_bookmarks_yet">Закладок ще немає</string>
   <string name="done">Готово</string>
   <string name="block_popups">Блокування спливаючих вікон</string>
@@ -552,7 +551,6 @@
   <string name="settings_filter_list_updated_s">Оновлено %s</string>
   <string name="settings_filter_list_never_updated">Ще не оновлювався</string>
   <string name="settings_filter_list_updating">Оновлення…</string>
-  <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), використовується для блокування реклами</string>
   <string name="settings_tracking_protection">Захист від стеження</string>
   <string name="settings_tracking_protection_summary">Захист Firefox від трекерів на всіх сайтах</string>
   <string name="settings_group_filter_lists">Списки фільтрів</string>
@@ -633,7 +631,9 @@
   <string name="settings_update_channel_summary">Beta отримує нові версії першим</string>
   <string name="settings_group_links">Посилання</string>
   <string name="settings_source_code">Вихідний код</string>
-  <string name="settings_support_author">Підтримати автора</string>
   <string name="settings_license">Ліцензія</string>
   <string name="settings_privacy_policy">Політика конфіденційності</string>
+    <string name="settings_third_party_licenses">Ліцензії сторонніх компонентів</string>
+    <string name="settings_tv_bro_source_code">Вихідний код TV Bro</string>
+    <string name="settings_based_on_tv_bro">Simple Browser використовує вихідний код TV Bro від Fedir Tsapana</string>
 </resources>

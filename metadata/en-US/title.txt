@@ -1,1 +1,1 @@
-TV Bro - Web Browser for TV
+Simple Browser - Web Browser for TV

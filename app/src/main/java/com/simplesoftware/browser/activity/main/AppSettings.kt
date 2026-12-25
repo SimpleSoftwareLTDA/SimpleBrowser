@@ -370,6 +370,26 @@ class SettingsShellCallback(
         host.openInNewTab(url, host.controller.tabsStates.size)
     }
 
+    override fun showNotice(title: String, assetPath: String) {
+        val text = activity.assets.open(assetPath).bufferedReader().use { it.readText() }
+        val padding = (16 * activity.resources.displayMetrics.density).toInt()
+        val view = android.widget.ScrollView(activity).apply {
+            addView(android.widget.TextView(activity).apply {
+                this.text = text
+                typeface = android.graphics.Typeface.MONOSPACE
+                setPadding(padding, padding / 2, padding, padding / 2)
+                setTextIsSelectable(true)
+            })
+        }
+        AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setView(view)
+            .setPositiveButton(R.string.ok, null)
+            .show()
+        //the D-pad scrolls the text first
+        view.requestFocus()
+    }
+
     /** The screen is closed already; the dialog of the update offers to download it */
     override fun startUpdate() {
         val autoUpdate = ActiveModelsRepository.get(AutoUpdateModel::class, activity)

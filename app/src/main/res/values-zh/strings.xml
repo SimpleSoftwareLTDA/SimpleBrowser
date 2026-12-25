@@ -78,7 +78,6 @@
   <string name="incognito_mode">隐身模式</string>
   <string name="incognito_mode_hint">现在您可以以私密方式浏览，其他使用此设备的人将看不到您的活动。Simple Browser 不会保存您的浏览历史记录、Cookie、网站数据以及在表单中输入的信息。\n\n但是，下载内容和书签仍会被保存。您访问的网站、您所在的组织或互联网服务提供商可能仍然可以看到您的活动。</string>
   <string name="don_t_show_again">不再显示</string>
-  <string name="why_icon_changed">为什么图标变了？</string>
   <string name="no_bookmarks_yet">还没有书签</string>
   <string name="done">完成</string>
   <string name="block_popups">阻止弹出窗口</string>
@@ -504,7 +503,6 @@
   <string name="settings_filter_list_updated_s">更新于 %s</string>
   <string name="settings_filter_list_never_updated">从未更新</string>
   <string name="settings_filter_list_updating">正在更新…</string>
-  <string name="settings_public_suffix_list">Public Suffix List（Mozilla Public License 2.0），供广告拦截使用</string>
   <string name="settings_tracking_protection">跟踪保护</string>
   <string name="settings_tracking_protection_summary">Firefox 的跟踪器防护，适用于所有网站</string>
   <string name="settings_group_filter_lists">过滤列表</string>
@@ -582,7 +580,9 @@
   <string name="settings_update_channel_summary">Beta 渠道会最先获得新版本</string>
   <string name="settings_group_links">链接</string>
   <string name="settings_source_code">源代码</string>
-  <string name="settings_support_author">支持作者</string>
   <string name="settings_license">许可证</string>
   <string name="settings_privacy_policy">隐私政策</string>
+    <string name="settings_third_party_licenses">第三方许可证</string>
+    <string name="settings_tv_bro_source_code">TV Bro 源代码</string>
+    <string name="settings_based_on_tv_bro">Simple Browser 使用 Fedir Tsapana 开发的 TV Bro 源代码</string>
 </resources>

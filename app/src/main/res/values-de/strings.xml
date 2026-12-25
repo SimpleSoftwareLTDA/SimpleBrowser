@@ -78,7 +78,6 @@
   <string name="incognito_mode">Inkognito-Modus</string>
   <string name="incognito_mode_hint">Jetzt können Sie privat surfen und andere Personen, die dieses Gerät verwenden, können Ihre Aktivitäten nicht sehen. Simple Browser speichert Ihren Browserverlauf, Cookies und Websitedaten sowie in Formulare eingegebene Informationen nicht.\n\nDownloads und Lesezeichen werden jedoch gespeichert. Ihre Aktivitäten sind möglicherweise weiterhin für von Ihnen besuchte Websites, Ihre Organisation oder Ihren Internetdienstanbieter sichtbar.</string>
   <string name="don_t_show_again">Nicht mehr anzeigen</string>
-  <string name="why_icon_changed">Warum wurde das Symbol geändert?</string>
   <string name="no_bookmarks_yet">Noch keine Lesezeichen</string>
   <string name="done">Fertig</string>
   <string name="block_popups">Pop-up-Blockierung</string>
@@ -519,7 +518,6 @@
   <string name="settings_filter_list_updated_s">Aktualisiert: %s</string>
   <string name="settings_filter_list_never_updated">Nie aktualisiert</string>
   <string name="settings_filter_list_updating">Wird aktualisiert…</string>
-  <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), vom Werbeblocker verwendet</string>
   <string name="settings_tracking_protection">Schutz vor Aktivitätenverfolgung</string>
   <string name="settings_tracking_protection_summary">Der Tracking-Schutz von Firefox, auf allen Websites</string>
   <string name="settings_group_filter_lists">Filterlisten</string>
@@ -598,7 +596,9 @@
   <string name="settings_update_channel_summary">Beta erhält neue Versionen zuerst</string>
   <string name="settings_group_links">Links</string>
   <string name="settings_source_code">Quellcode</string>
-  <string name="settings_support_author">Den Autor unterstützen</string>
   <string name="settings_license">Lizenz</string>
   <string name="settings_privacy_policy">Datenschutzerklärung</string>
+    <string name="settings_third_party_licenses">Lizenzen von Drittanbietern</string>
+    <string name="settings_tv_bro_source_code">TV Bro-Quellcode</string>
+    <string name="settings_based_on_tv_bro">Simple Browser verwendet die Quellen von TV Bro von Fedir Tsapana</string>
 </resources>

@@ -80,7 +80,6 @@
   <string name="incognito_mode">Tryb incognito</string>
   <string name="incognito_mode_hint">Teraz możesz przeglądać internet prywatnie, a inne osoby, które używają tego urządzenia, nie zobaczą Twojej aktywności. Simple Browser nie będzie zapisywać historii przeglądania, plików cookie, danych witryn ani informacji wpisanych w formularzach.\n\nPobrane pliki i zakładki zostaną jednak zapisane. Twoja aktywność może być nadal widoczna dla odwiedzanych witryn, Twojej organizacji lub dostawcy internetu.</string>
   <string name="don_t_show_again">Nie pokazuj ponownie</string>
-  <string name="why_icon_changed">Dlaczego zmieniła się ikona?</string>
   <string name="block_popups">Blokowanie wyskakujących okienek</string>
   <string name="block_popups_s">Blokowanie wyskakujących okienek (%s)</string>
   <string name="popup_dialog_blocked">Zablokowano wyskakujące okno dialogowe</string>
@@ -552,7 +551,6 @@
   <string name="settings_filter_list_updated_s">Zaktualizowano %s</string>
   <string name="settings_filter_list_never_updated">Nigdy nie aktualizowano</string>
   <string name="settings_filter_list_updating">Aktualizowanie…</string>
-  <string name="settings_public_suffix_list">Public Suffix List (Mozilla Public License 2.0), używana przez blokowanie reklam</string>
   <string name="settings_tracking_protection">Ochrona przed śledzeniem</string>
   <string name="settings_tracking_protection_summary">Ochrona Firefoksa przed elementami śledzącymi, na wszystkich witrynach</string>
   <string name="settings_group_filter_lists">Listy filtrów</string>
@@ -633,7 +631,9 @@
   <string name="settings_update_channel_summary">Beta otrzymuje nowe wersje jako pierwsza</string>
   <string name="settings_group_links">Linki</string>
   <string name="settings_source_code">Kod źródłowy</string>
-  <string name="settings_support_author">Wesprzyj autora</string>
   <string name="settings_license">Licencja</string>
   <string name="settings_privacy_policy">Polityka prywatności</string>
+    <string name="settings_third_party_licenses">Licencje innych firm</string>
+    <string name="settings_tv_bro_source_code">Kod źródłowy TV Bro</string>
+    <string name="settings_based_on_tv_bro">Simple Browser korzysta ze źródeł TV Bro autorstwa Fedora Tsapany</string>
 </resources>
