@@ -81,6 +81,8 @@ object HomeChannels {
             mutex.withLock {
                 try {
                     withProcessLock(appContext) { syncLocked(appContext, kinds, mode) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "sync of $kinds failed", e)
                     emptyMap()
@@ -136,6 +138,8 @@ object HomeChannels {
                 Log.i(TAG, "published ${kind.id}: ${programs.size} programs, $changes")
                 ChannelPosters.cleanup(context, kind, programs.map { it.posterUri })
                 result[kind] = channelId
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "sync of ${kind.id} failed", e)
             }

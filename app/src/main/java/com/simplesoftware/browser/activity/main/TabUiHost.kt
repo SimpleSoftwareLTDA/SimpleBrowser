@@ -131,7 +131,7 @@ class TabUiHost(
     override fun onShareUrlRequested(url: String) {
         val share = Intent(Intent.ACTION_SEND)
         share.type = "text/plain"
-        share.putExtra(Intent.EXTRA_SUBJECT, R.string.share_url)
+        share.putExtra(Intent.EXTRA_SUBJECT, activity.getString(R.string.share_url))
         share.putExtra(Intent.EXTRA_TEXT, url)
         try {
             activity.startActivity(share)
@@ -240,12 +240,15 @@ class TabUiHost(
             it.setOnMenuItemClickListener { menuItem ->
                 when (menuItem.itemId) {
                     R.id.miRefreshPage -> tab.webEngine.reload()
-                    R.id.miOpenInNewTab -> screen.openInNewTabAfterCurrent(url!!)
-                    R.id.miOpenInExternalApp -> onOpenInExternalAppRequested(url!!)
-                    R.id.miDownload -> onDownloadRequested(
-                        DownloadRequest.forLink(url!!, tab.url, tab.webEngine.userAgentString, tab.webEngine.getCookies(url)))
-                    R.id.miCopyToClipboard -> onCopyTextToClipboardRequested(url!!)
-                    R.id.miShare -> onShareUrlRequested(url!!)
+                    R.id.miOpenInNewTab -> url?.let(screen::openInNewTabAfterCurrent)
+                    R.id.miOpenInExternalApp -> url?.let(::onOpenInExternalAppRequested)
+                    R.id.miDownload -> url?.let {
+                        onDownloadRequested(
+                            DownloadRequest.forLink(it, tab.url, tab.webEngine.userAgentString, tab.webEngine.getCookies(it))
+                        )
+                    }
+                    R.id.miCopyToClipboard -> url?.let(::onCopyTextToClipboardRequested)
+                    R.id.miShare -> url?.let(::onShareUrlRequested)
                 }
                 true
             }

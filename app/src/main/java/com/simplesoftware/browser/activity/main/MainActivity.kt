@@ -29,7 +29,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
@@ -211,14 +213,18 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
 
         lifecycleScope.launch {
-            controller.currentTabState.collect { shell.render(it) }
-        }
-        lifecycleScope.launch {
-            ActiveModelsRepository.get(DownloadsModel::class, this@MainActivity).inProgress
-                .collect { downloadLauncher.onDownloadsInProgress(it) }
-        }
-        lifecycleScope.launch {
-            controller.uiEvents.collect { onBrowserUiEvent(it) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    controller.currentTabState.collect { shell.render(it) }
+                }
+                launch {
+                    ActiveModelsRepository.get(DownloadsModel::class, this@MainActivity).inProgress
+                        .collect { downloadLauncher.onDownloadsInProgress(it) }
+                }
+                launch {
+                    controller.uiEvents.collect { onBrowserUiEvent(it) }
+                }
+            }
         }
 
         onBackPressedDispatcher.addCallback(onBackPressedCallback)
@@ -392,7 +398,6 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         super.onDestroy()
     }
 
-    @SuppressLint("MissingSuperCall")
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(KEY_SHOW_DOWNLOADS, false)) {

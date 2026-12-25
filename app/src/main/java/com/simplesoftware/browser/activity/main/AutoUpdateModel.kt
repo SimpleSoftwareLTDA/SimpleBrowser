@@ -36,14 +36,16 @@ class AutoUpdateModel: ActiveModel() {
 
     fun checkUpdate(force: Boolean, onDoneCallback: () -> Unit) = modelScope.launch(Dispatchers.Main) {
         if (updateChecker.versionCheckResult == null || force) {
-            launch(Dispatchers.IO) {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
                 try {
                     updateChecker.check("https://raw.githubusercontent.com/SimpleSoftwareLTDA/SimpleBrowser/master/latest_version.json",
                         arrayOf(config.updateChannel))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
-            }.join()
+            }
         }
         onDoneCallback()
     }

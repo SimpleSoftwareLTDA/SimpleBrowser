@@ -23,18 +23,20 @@ import kotlinx.coroutines.cancel
  * logic block of application becomes domain data and actions on it.
  */
 abstract class ActiveModel {
+  @Volatile
   private var _modelScope: CoroutineScope? = null
   val modelScope: CoroutineScope
-    get() {
-      return _modelScope ?: kotlin.run {
-        val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        _modelScope = newScope
-        return newScope
+    get() = _modelScope ?: synchronized(this) {
+      _modelScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also {
+        _modelScope = it
       }
     }
 
   final fun clear() {
-    _modelScope?.cancel()
+    val scope = synchronized(this) {
+      _modelScope.also { _modelScope = null }
+    }
+    scope?.cancel()
     onClear()
   }
 

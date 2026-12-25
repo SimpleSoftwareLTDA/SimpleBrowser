@@ -153,6 +153,8 @@ class PhoneSyncNavigator(
         scope.launch {
             try {
                 block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: IOException) {
                 Log.w(TAG, "sync failed", e)
                 host.showMessage(messageOf(e, tv))
@@ -247,6 +249,8 @@ class PhoneSyncNavigator(
             work(context.getString(R.string.sync_pairing, link.tvName), null) {
                 val tv = try {
                     client.pair(link)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "pairing failed", e)
                     host.showMessage(context.getString(R.string.sync_pairing_failed))

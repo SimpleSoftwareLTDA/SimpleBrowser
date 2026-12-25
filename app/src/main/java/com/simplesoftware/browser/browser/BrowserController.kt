@@ -167,6 +167,8 @@ class BrowserController : ActiveModel() {
         try {
             //its title changes when the page shown again gets one
             historyLogger.lastHistoryItem = data.history.last(1).firstOrNull()?.also { it.saved = true }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
         }

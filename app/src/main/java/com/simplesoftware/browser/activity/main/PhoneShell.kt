@@ -25,6 +25,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -101,6 +102,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         //the window is drawn edge to edge: the content keeps out of the system bars and the keyboard,
         //the menu sheet out of the navigation bar (its scrim covers the bars), the tab switcher out of both;
         //a fullscreen view covers the whole window
+        activity.enableEdgeToEdge()
         ViewCompat.setOnApplyWindowInsetsListener(vb.root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())

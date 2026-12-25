@@ -119,13 +119,57 @@ object Utils {
 
     fun isLocalNetworkUrl(urlString: String): Boolean {
         val uri = try { urlString.toUri() } catch (_: Exception) { null } ?: return false
-        val host = uri.host ?: return false
+        val rawHost = uri.host ?: return false
+        val host = rawHost.trim().trim('[', ']').trimEnd('.').lowercase()
+        if (host.isEmpty()) return false
+        if (host == "localhost" || host.endsWith(".localhost") || host == "local" || host.endsWith(".local")) {
+            return true
+        }
+        // Non-literal local names on http/https: single-label hosts (http://router/) and the suffixes
+        // reserved for local networks. Names are never resolved here (no DNS lookup on the main thread).
+        val scheme = uri.scheme?.lowercase()
+        if ((scheme == "http" || scheme == "https") && isLocalNetworkHostname(host)) {
+            return true
+        }
+        val cleanIpv6 = host.substringBefore('%')
+        val isIpv6 = host.contains(':') && cleanIpv6.isNotEmpty() &&
+            cleanIpv6.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }
+        val isIpv4 = !host.contains(':') && host.all { it.isDigit() || it == '.' }
+        if (!isIpv6 && !isIpv4) return false
 
-        return host.endsWith(".local", ignoreCase = true) || host.equals("localhost", ignoreCase = true) || try {
-            val address = InetAddress.getByName(host)
-            address.isSiteLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress
+        return try {
+            val address = if (isIpv4) {
+                val parts = host.split('.')
+                if (parts.size != 4) return false
+                val bytes = ByteArray(4) { i ->
+                    val part = parts[i]
+                    if (part.isEmpty() || part.length > 3) return false
+                    val value = part.toIntOrNull() ?: return false
+                    if (value !in 0..255) return false
+                    value.toByte()
+                }
+                InetAddress.getByAddress(bytes)
+            } else {
+                InetAddress.getByName("[$cleanIpv6]")
+            }
+            val addrBytes = address.address
+            val isUniqueLocalIpv6 = addrBytes.size == 16 && (addrBytes[0].toInt() and 0xFE) == 0xFC
+            address.isSiteLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || isUniqueLocalIpv6
         } catch (_: Exception) {
             false
         }
     }
+
+    /**
+     * Whether [host] (already lowercased, without brackets or trailing dot) is a name that only exists on the
+     * local network: a single-label name, or a name under [LOCAL_NETWORK_SUFFIXES]. Literal addresses return false.
+     */
+    private fun isLocalNetworkHostname(host: String): Boolean {
+        if (host.contains(':')) return false
+        if (!host.contains('.')) return true
+        if (host.all { it.isDigit() || it == '.' }) return false
+        return LOCAL_NETWORK_SUFFIXES.any { host == it || host.endsWith(".$it") }
+    }
+
+    private val LOCAL_NETWORK_SUFFIXES = listOf("lan", "home.arpa", "internal")
 }

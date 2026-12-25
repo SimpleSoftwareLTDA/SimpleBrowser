@@ -90,6 +90,8 @@ class SyncDiscovery(context: Context) {
             return withTimeoutOrNull(FIND_TIMEOUT) {
                 val service = try {
                     found.await()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     return@withTimeoutOrNull null
                 }
