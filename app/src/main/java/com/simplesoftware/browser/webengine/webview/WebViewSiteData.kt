@@ -3,7 +3,6 @@ package com.simplesoftware.browser.webengine.webview
 import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebStorage
-import android.webkit.WebView
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import kotlin.coroutines.resume
@@ -33,7 +32,7 @@ internal object WebViewSiteData {
             storage.deleteOrigin(origin)
         }
         cookies.flush()
-        WebView(context).clearCache(true)
+        clearWebViewCache(context)
     }
 }
 

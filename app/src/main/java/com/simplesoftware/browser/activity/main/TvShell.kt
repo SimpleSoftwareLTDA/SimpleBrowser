@@ -778,7 +778,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.vSyncScreen.attach(lifecycleScope, syncScreenCallback)
         vb.vSettingsScreen.attach(lifecycleScope, vb.vPopupMenu, settingsCallback, ::onSettingsClosed)
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = syncServer.start()
+            override fun onStart(owner: LifecycleOwner) {
+                syncServer.start()
+                vb.vPlayerScreen.onStart()
+            }
             override fun onPause(owner: LifecycleOwner) {
                 vb.vPlayerScreen.onPause()
                 pageVideoHint.setBlocked(true)
@@ -787,7 +790,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 vb.vPlayerScreen.onResume()
                 updatePageCovered()
             }
-            override fun onStop(owner: LifecycleOwner) = syncServer.stop()
+            override fun onStop(owner: LifecycleOwner) {
+                syncServer.stop()
+                vb.vPlayerScreen.onStop()
+            }
             override fun onDestroy(owner: LifecycleOwner) {
                 syncServer.destroy()
                 vb.vPlayerScreen.close()

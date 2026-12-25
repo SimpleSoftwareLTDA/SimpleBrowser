@@ -1,5 +1,7 @@
 package com.simplesoftware.browser.singleton
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -71,9 +73,22 @@ object FaviconsPool {
     /** [provisional]: reported by a web engine, the page was not looked at yet */
     private class Entry(val bitmap: Bitmap, val provisional: Boolean)
 
-    private val cache: LruCache<String, Entry> = object : LruCache<String, Entry>(10 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Entry): Int {
-            return value.bitmap.byteCount
+    const val DEFAULT_CACHE_SIZE_BYTES = 10 * 1024 * 1024
+    const val LOW_RAM_CACHE_SIZE_BYTES = 3 * 1024 * 1024
+
+    fun maxCacheSizeBytes(isLowRam: Boolean): Int =
+        if (isLowRam) LOW_RAM_CACHE_SIZE_BYTES else DEFAULT_CACHE_SIZE_BYTES
+
+    private fun resolveMaxCacheSize(): Int {
+        val am = AppContext.get().getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        return maxCacheSizeBytes(am?.isLowRamDevice == true)
+    }
+
+    private val cache: LruCache<String, Entry> by lazy {
+        object : LruCache<String, Entry>(resolveMaxCacheSize()) {
+            override fun sizeOf(key: String, value: Entry): Int {
+                return value.bitmap.byteCount
+            }
         }
     }
 
@@ -132,6 +147,11 @@ object FaviconsPool {
             Log.d(TAG, "onEngineIcon: the icon of the web engine is kept for $host")
             store(host, engineIcon)
         }
+    }
+
+    /** Drops cached bitmaps while retaining negative lookup backoff entries (for TRIM_MEMORY_UI_HIDDEN). */
+    fun evictBitmaps() {
+        cache.evictAll()
     }
 
     fun clear() {

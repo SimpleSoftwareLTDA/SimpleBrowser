@@ -73,4 +73,42 @@ class PlayerScreenViewSessionTest {
             controller.close()
         }
     }
+
+    private fun playerOf(view: PlayerScreenView): NativePlayer {
+        val field = PlayerScreenView::class.java.getDeclaredField("player").apply { isAccessible = true }
+        return field.get(view) as NativePlayer
+    }
+
+    @Test
+    fun exoPlayerIsReleasedOnStopAndRestoredPausedOnStart() {
+        val controller = Robolectric.buildActivity(AppCompatActivity::class.java).setup()
+        val view = show(controller)
+        try {
+            val player = playerOf(view)
+            assertNotNull(player.exoPlayer)
+            assertNotNull(player.mediaSession)
+
+            view.onPause()
+            assertNotNull(player.exoPlayer)
+            assertNull(player.mediaSession)
+
+            view.onStop()
+            assert(view.isOpen)
+            assertNull(player.exoPlayer)
+            assertNull(player.mediaSession)
+
+            view.onStart()
+            assertNotNull(player.exoPlayer)
+            assert(!player.exoPlayer!!.playWhenReady)
+            assertNull(player.mediaSession)
+
+            view.onResume()
+            assertNotNull(player.exoPlayer)
+            assert(!player.exoPlayer!!.playWhenReady)
+            assertNotNull(player.mediaSession)
+        } finally {
+            view.close()
+            controller.close()
+        }
+    }
 }
