@@ -378,7 +378,6 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         }
 
         override fun onThumbnailError() {
-            //nop for now
         }
 
         override fun onShowCustomView(view: View) {
@@ -565,7 +564,6 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                 }
 
                 override fun onThemeSettingUpdated(value: Config.Theme) {
-                    //nop
                 }
 
                 override fun getWebEngineVersionString(): String {

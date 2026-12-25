@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Assina e builda a release do Simple Browser usando a keystore local.
-# Uso:
-#   ./sign-release.sh            # roda assembleGenericRelease
-#   ./sign-release.sh --dry-run  # só valida o ambiente (sem build)
-#   ./sign-release.sh <task>     # roda outra task (ex.: assembleGenericDebug)
+# Signs and builds the Simple Browser release with the local keystore.
+# Usage:
+#   ./sign-release.sh            # runs assembleGenericRelease
+#   ./sign-release.sh --dry-run  # only validates the environment (no build)
+#   ./sign-release.sh <task>     # runs another task (e.g. assembleGenericDebug)
 set -euo pipefail
 
 KEYSTORE_DIR="${KEYSTORE_DIR:-$HOME/simple-browser-keystores}"
@@ -14,7 +14,7 @@ if [ ! -f "$SECRETS" ]; then
   exit 1
 fi
 
-# Carrega senhas/alias sem vazar para o log
+# Loads passwords/alias without leaking them to the log
 source "$SECRETS"
 
 export KEYSTORE_PATH="${KEYSTORE_PATH:-$KEYSTORE_DIR/ge.jks}"

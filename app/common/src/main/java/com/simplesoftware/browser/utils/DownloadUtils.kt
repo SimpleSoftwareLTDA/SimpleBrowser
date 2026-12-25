@@ -57,7 +57,6 @@ object DownloadUtils {
         var filename: String? = null
         var extension: String? = null
 
-        // Extract file name from content disposition header field
         if (contentDisposition != null) {
             filename = parseContentDisposition(contentDisposition)
             if (filename != null) {
@@ -68,7 +67,6 @@ object DownloadUtils {
             }
         }
 
-        // If all the other http-related approaches failed, use the plain uri
         if (filename == null) {
             var decodedUrl: String? = Uri.decode(url)
             if (decodedUrl != null) {
@@ -86,13 +84,10 @@ object DownloadUtils {
             }
         }
 
-        // Finally, if couldn't get filename from URI, get a generic filename
         if (filename == null) {
             filename = "downloadfile"
         }
 
-        // Split filename between base and extension
-        // Add an extension if filename does not have one
         val dotIndex = filename.indexOf('.')
         if (dotIndex < 0) {
             if (mimeType != null) {
@@ -140,7 +135,6 @@ object DownloadUtils {
             val m = CONTENT_DISPOSITION_PATTERN.matcher(contentDisposition)
 
             if (m.find()) {
-                // If escaped string is found, decode it using the given encoding.
                 val encodedFileName = m.group(4)
                 val encoding = m.group(3)
 
@@ -148,15 +142,12 @@ object DownloadUtils {
                     return decodeHeaderField(encodedFileName, encoding)
                 }
 
-                // Return quoted string if available and replace escaped characters.
                 val quotedFileName = m.group(2)
 
                 return quotedFileName?.replace("\\\\(.)".toRegex(), "$1") ?: m.group(1)
-
-                // Otherwise try to extract the unquoted file name
             }
         } catch (ex: IllegalStateException) {
-            // This function is defined as returning null when it can't parse the header
+            // Unparseable header: fall through and return null.
         } catch (ex: UnsupportedEncodingException) {
         }
 

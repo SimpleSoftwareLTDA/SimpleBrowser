@@ -44,9 +44,7 @@ object ActiveModelsRepository {
   }
 
   /**
-   * Get active model from repository. If your user is not Activity then make sure that you manually marked as needless
-   * (@see com.simplesoftware.browser.utils.statemodel.ActiveModelsRepository#markAsNeedless())
-   * all your "active models" when they are not needed (on your component onDestroy(), clear(), finalize() or similar)
+   * Returns the shared model. If the owner is not an Activity, call markAsNeedless when the model is no longer needed.
    */
   @Suppress("UNCHECKED_CAST")
   @MainThread

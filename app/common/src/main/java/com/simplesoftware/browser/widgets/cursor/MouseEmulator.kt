@@ -14,9 +14,8 @@ import android.view.MotionEvent
  * and the button change events go through the generic motion path: the same split a physical mouse
  * produces on Android. The button change events are needed by WebView, see [dispatchButtonChange].
  *
- * GeckoView on a device in the television UI mode treats mouse events of the touch path as touches
- * (`PanZoomController.treatMouseAsTouch`, as for a physical mouse there), so there a click arrives
- * in the page as a tap, while hover and wheel stay mouse events.
+ * On a television the same split still applies: the pointer stream uses the touch path, while hover
+ * and wheel stay mouse events on the generic motion path.
  */
 class MouseEmulator(private val target: PointerTarget) : PointerEmulator {
     private var downTime: Long = 0L
@@ -139,9 +138,8 @@ class MouseEmulator(private val target: PointerTarget) : PointerEmulator {
             if (hScroll != 0f) it.setAxisValue(MotionEvent.AXIS_HSCROLL, hScroll)
         })
         val event = MotionEvent.obtain(
-            // Hover and wheel events belong to no gesture, so they carry the current time as their
-            // downTime (GeckoView drops wheel events whose downTime goes back); the others reuse
-            // the downTime of the press that opened them
+            // Hover and wheel events belong to no gesture, so they carry the current time as their downTime.
+            // The others reuse the downTime of the press that opened them
             if (touch) downTime else eventTime, eventTime, action, 1, properties, coords,
             0, buttonState, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
         )

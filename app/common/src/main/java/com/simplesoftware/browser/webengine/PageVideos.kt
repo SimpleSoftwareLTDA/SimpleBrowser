@@ -188,7 +188,7 @@ class PageVideoList<F : Any>(private val limit: Int = 50) {
         width = a.width ?: b.width, height = a.height ?: b.height, duration = a.duration ?: b.duration)
 }
 
-/** The reports of page_videos.js, the script both engines run in every frame */
+/** The reports of page_videos.js, run in every frame */
 object PageVideoReports {
     /** The videos of the frame of the [report]; addresses that are no videos ([PageVideoUrls]) are left out */
     fun parse(report: JSONObject): List<PageVideo> {

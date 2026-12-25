@@ -67,7 +67,7 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
         instance = this
         val process = AppProcesses.currentKind(this)
         if (process == AppProcesses.Kind.OTHER) {
-            //a process of GeckoView: nothing of the app runs there (an isolated one may not even read prefs),
+            // Not a process of the app: initialize nothing (an isolated process may not even read prefs),
             //and each of them would load its own ad blocker and update its lists
             Log.i(TAG, "onCreate: not a process of the app, nothing to initialize")
             return

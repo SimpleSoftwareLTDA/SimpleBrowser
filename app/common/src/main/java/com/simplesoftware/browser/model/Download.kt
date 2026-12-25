@@ -41,7 +41,6 @@ class Download() {
     @ColumnInfo(defaultValue = "0")
     var resumable: Boolean = false
 
-    //non-db fields
     @Ignore
     var operationAfterDownload = OperationAfterDownload.NOP
     @Ignore

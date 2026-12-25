@@ -6,7 +6,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The WebView and the GeckoView variants are different apps: each one gets only its own APKs from the version file.
+ * Each update-channel variant key gets only its own APKs from the version file.
  */
 @RunWith(RobolectricTestRunner::class)
 class UpdateCheckerTest {

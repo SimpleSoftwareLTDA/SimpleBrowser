@@ -1,6 +1,5 @@
-// The videos of a frame that other apps can play (see PageVideos.kt), for both engines: WebView runs it
-// with media_controls.js in every frame, GeckoView in the content script of its extension (the build
-// copies it there). tvBroWatchPageVideos(send) reports the videos of the frame as a JSON string to send:
+// The videos of a frame that other apps can play (see PageVideos.kt). WebView runs it with media_controls.js in every frame.
+// tvBroWatchPageVideos(send) reports the videos of the frame as a JSON string to send:
 // {videos: [{url, element, width, height, duration}], title, page, ua}; an empty list when the frame goes.
 // The app decides which addresses are videos: here only the candidates are picked, the media elements
 // (their addresses, and the files they load) and the manifests of streams the page loads (.m3u8, .mpd).

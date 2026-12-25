@@ -9,7 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config as RobolectricConfig
 
-/** The error page of both engines is filled from the template in the assets of :app:common */
+/** The error page is filled from the template in the assets of :app:common */
 @RunWith(RobolectricTestRunner::class)
 @RobolectricConfig(qualifiers = "en")
 class LoadErrorPageTest {
