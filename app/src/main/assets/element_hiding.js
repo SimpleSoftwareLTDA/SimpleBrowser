@@ -51,27 +51,29 @@ function tvBroHideElements(api, doc) {
         add(result.css);
         const generic = result.generic;
 
-        const seen = new Set();
+        const seenClasses = new Set();
+        const seenIds = new Set();
         let classes = [];
         let ids = [];
         let names = 0;
         let timer = 0;
+        let observingAttrs = true;
 
         function note(element) {
             if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') watchFrame(element);
             // past the limit only frames are still watched (WebView), names are not collected
-            if (!generic || names > MAX_NAMES) return;
+            if (!generic || !observingAttrs || names > MAX_NAMES) return;
             const id = element.id;
-            if (id && typeof id === 'string' && !seen.has('#' + id)) {
-                seen.add('#' + id);
+            if (id && typeof id === 'string' && !seenIds.has(id)) {
+                seenIds.add(id);
                 ids.push(id);
             }
             const list = element.classList;
             if (!list) return;
             for (let i = 0; i < list.length; i++) {
                 const name = list[i];
-                if (!seen.has('.' + name)) {
-                    seen.add('.' + name);
+                if (!seenClasses.has(name)) {
+                    seenClasses.add(name);
                     classes.push(name);
                 }
             }
@@ -80,7 +82,10 @@ function tvBroHideElements(api, doc) {
         function noteTree(root) {
             note(root);
             if (!root.querySelectorAll) return;
-            const elements = root.querySelectorAll(api.frames ? '[id],[class],iframe,frame' : '[id],[class]');
+            const selector = !observingAttrs
+                ? 'iframe,frame'
+                : (api.frames ? '[id],[class],iframe,frame' : '[id],[class]');
+            const elements = root.querySelectorAll(selector);
             for (let i = 0; i < elements.length; i++) note(elements[i]);
         }
 
@@ -93,11 +98,16 @@ function tvBroHideElements(api, doc) {
             ids = [];
             names += batchClasses.length + batchIds.length;
             api.generic(batchClasses, batchIds, add);
-            if (names > MAX_NAMES && !api.frames) observer.disconnect();
+            if (names > MAX_NAMES && observingAttrs) {
+                observingAttrs = false;
+                observer.disconnect();
+                // Keep watching only added frames on WebView so about:blank/about:srcdoc ads stay hidden
+                if (api.frames) observer.observe(doc, { childList: true, subtree: true });
+            }
         }
 
         function later() {
-            if (!timer && generic) timer = setTimeout(flush, BATCH_DELAY_MS);
+            if (!timer && generic && observingAttrs) timer = setTimeout(flush, BATCH_DELAY_MS);
         }
 
         if (!generic && !api.frames) return;
@@ -111,7 +121,7 @@ function tvBroHideElements(api, doc) {
                     for (let k = 0; k < added.length; k++) if (added[k].nodeType === 1) noteTree(added[k]);
                 }
             }
-            attach();
+            if (observingAttrs || !style.parentNode) attach();
             later();
         });
         observer.observe(doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });

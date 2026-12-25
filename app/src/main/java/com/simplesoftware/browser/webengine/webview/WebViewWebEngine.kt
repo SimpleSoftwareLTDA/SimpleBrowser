@@ -17,6 +17,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.simplesoftware.browser.AppContext
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.model.BrowserTab
@@ -472,7 +473,7 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         }
 
         override fun onBlockedAd(url: Uri) {
-            callback?.onBlockedAd(url.toString())
+            callback?.onBlockedAd(if (BuildConfig.DEBUG) url.toString() else "")
         }
 
         override fun onBlockedDialog(newTab: Boolean) {
