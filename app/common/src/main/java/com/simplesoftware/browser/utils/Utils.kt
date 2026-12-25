@@ -125,6 +125,12 @@ object Utils {
         if (host == "localhost" || host.endsWith(".localhost") || host == "local" || host.endsWith(".local")) {
             return true
         }
+        // Non-literal local names on http/https: single-label hosts (http://router/) and the suffixes
+        // reserved for local networks. Names are never resolved here (no DNS lookup on the main thread).
+        val scheme = uri.scheme?.lowercase()
+        if ((scheme == "http" || scheme == "https") && isLocalNetworkHostname(host)) {
+            return true
+        }
         val cleanIpv6 = host.substringBefore('%')
         val isIpv6 = host.contains(':') && cleanIpv6.isNotEmpty() &&
             cleanIpv6.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }
@@ -153,4 +159,17 @@ object Utils {
             false
         }
     }
+
+    /**
+     * Whether [host] (already lowercased, without brackets or trailing dot) is a name that only exists on the
+     * local network: a single-label name, or a name under [LOCAL_NETWORK_SUFFIXES]. Literal addresses return false.
+     */
+    private fun isLocalNetworkHostname(host: String): Boolean {
+        if (host.contains(':')) return false
+        if (!host.contains('.')) return true
+        if (host.all { it.isDigit() || it == '.' }) return false
+        return LOCAL_NETWORK_SUFFIXES.any { host == it || host.endsWith(".$it") }
+    }
+
+    private val LOCAL_NETWORK_SUFFIXES = listOf("lan", "home.arpa", "internal")
 }
