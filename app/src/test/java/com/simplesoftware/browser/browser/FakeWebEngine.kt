@@ -84,6 +84,10 @@ class FakeWebEngine(val tab: BrowserTab) : WebEngine, SiteViewSupport {
 
     override fun trimMemory() { log += "trimMemory" }
     override fun isSameSession(internalRepresentation: Any): Boolean = internalRepresentation === this
+    /** The values of [setAllowAutoplayMedia], in order */
+    val autoplayUpdates = ArrayList<Boolean>()
+    override fun setAllowAutoplayMedia(allow: Boolean) { autoplayUpdates += allow }
+
     override fun stopPlayback() {}
     override fun rewind() {}
     override fun fastForward() {}

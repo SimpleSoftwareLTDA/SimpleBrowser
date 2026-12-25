@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.view.WindowManager
 import android.view.KeyEvent
 import android.os.SystemClock
 import android.view.ViewGroup
@@ -44,6 +45,7 @@ import com.simplesoftware.browser.browser.DownloadsModel
 import com.simplesoftware.browser.browser.CurrentTabState
 import com.simplesoftware.browser.databinding.ActivityMainBinding
 import com.simplesoftware.browser.model.BrowserTab
+import com.simplesoftware.browser.player.PlaybackScreenOn
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.model.PairedDevice
 import com.simplesoftware.browser.sync.BookmarksBackup
@@ -467,6 +469,22 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         this.fullscreen = fullscreen
         videoMode.setFullscreen(fullscreen)
         updatePageCovered()
+        if (fullscreen) updateFullscreenScreenOn()
+    }
+
+    /**
+     * In the fullscreen view of a page, the window keeps the screen on only while the video of the page plays
+     * ([PlaybackScreenOn.forPageFullscreen]); the engine turns it on when the view opens and off when it closes
+     * ([TabUiHost]).
+     */
+    private fun updateFullscreenScreenOn() {
+        if (!fullscreen) return
+        val keep = PlaybackScreenOn.forPageFullscreen(fullscreen, media, AppContext.provideConfig().keepScreenOn)
+        if (keep) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     /** The remote controls the video of the fullscreen view */
@@ -520,6 +538,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         videoMode.setMedia(media)
         pageVideoHint.setMedia(media)
         updatePlayingVideo()
+        updateFullscreenScreenOn()
     }
 
     /** The row of the Videos panel of the video that plays in the page says so */

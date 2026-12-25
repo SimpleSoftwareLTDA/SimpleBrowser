@@ -1,6 +1,8 @@
 package com.simplesoftware.browser.player
 
+import androidx.media3.common.C
 import com.simplesoftware.browser.webengine.PageVideo
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -10,13 +12,27 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 
-/** The Media3 session of the built-in player lives while a video is open and the activity is resumed */
+/** The built-in player takes the audio focus, and its Media3 session lives while a video is open and the activity is resumed */
 @RunWith(RobolectricTestRunner::class)
 class NativePlayerTest {
     /** A local file, so the tests do not depend on loading media from the network */
     private fun video(name: String = "video.mp4"): PageVideo {
         val file = File(RuntimeEnvironment.getApplication().cacheDir, name).apply { writeBytes(ByteArray(16)) }
         return PageVideo(file.toURI().toString(), PageVideo.Kind.FILE)
+    }
+
+    @Test
+    fun playerUsesMediaAudioAttributes() {
+        val player = NativePlayer(RuntimeEnvironment.getApplication())
+        try {
+            player.open(video(), cookies = null)
+            val exo = player.exoPlayer
+            assertNotNull(exo)
+            assertEquals(C.USAGE_MEDIA, exo!!.audioAttributes.usage)
+            assertEquals(C.AUDIO_CONTENT_TYPE_MOVIE, exo.audioAttributes.contentType)
+        } finally {
+            player.release()
+        }
     }
 
     @Test

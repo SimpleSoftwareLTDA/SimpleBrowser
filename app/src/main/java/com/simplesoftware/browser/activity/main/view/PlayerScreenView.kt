@@ -21,6 +21,7 @@ import com.simplesoftware.browser.R
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.player.FrameRateSwitcher
 import com.simplesoftware.browser.player.NativePlayer
+import com.simplesoftware.browser.player.PlaybackScreenOn
 import com.simplesoftware.browser.player.PlayerTracks
 import com.simplesoftware.browser.utils.ExternalVideoPlayer
 import com.simplesoftware.browser.webengine.MediaCommand
@@ -86,8 +87,8 @@ class PlayerScreenView @JvmOverloads constructor(
     init {
         visibility = GONE
         setBackgroundColor(android.graphics.Color.BLACK)
-        //the screen stays on while the player is shown
-        vb.vPlayer.keepScreenOn = true
+        //the screen stays on only while the video plays (render)
+        vb.vPlayer.keepScreenOn = false
         vb.btnBack.setOnClickListener { close() }
         vb.btnOtherApp.setOnClickListener {
             val video = player.state.value?.video ?: return@setOnClickListener
@@ -126,6 +127,7 @@ class PlayerScreenView @JvmOverloads constructor(
         keys.setMedia(null)
         vb.vPlayer.player = null
         player.release()
+        vb.vPlayer.keepScreenOn = false
         frameRates.restore()
         visibility = GONE
         backCallback.isEnabled = false
@@ -146,6 +148,7 @@ class PlayerScreenView @JvmOverloads constructor(
 
     private fun render(state: NativePlayer.State?) {
         if (state == null) return
+        vb.vPlayer.keepScreenOn = PlaybackScreenOn.forNativePlayer(state.media.playing, state.error != null)
         if (matchFrameRate) frameRates.request(state.frameRate)
         keys.setMedia(if (state.error == null) state.media else null)
         vb.pbBuffering.isVisible = state.buffering && state.error == null

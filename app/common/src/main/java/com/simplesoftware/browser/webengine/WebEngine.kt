@@ -60,6 +60,11 @@ interface WebEngine {
     fun trimMemory()
     fun isSameSession(internalRepresentation: Any): Boolean
     fun stopPlayback()
+    /**
+     * The setting "allow autoplay" changed: media of the page may start without a user gesture when [allow].
+     * Engines apply it to the view they have now; a view created later reads the setting itself.
+     */
+    fun setAllowAutoplayMedia(allow: Boolean) {}
     fun rewind()
     fun fastForward()
 }
