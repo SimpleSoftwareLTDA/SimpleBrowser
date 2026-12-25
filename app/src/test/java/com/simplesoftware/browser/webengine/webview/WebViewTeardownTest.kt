@@ -87,4 +87,10 @@ class WebViewTeardownTest {
             controller.close()
         }
     }
+
+    @Test
+    fun currentOriginalUrlIsVolatile() {
+        val field = WebViewEx::class.java.getDeclaredField("currentOriginalUrl")
+        org.junit.Assert.assertTrue(java.lang.reflect.Modifier.isVolatile(field.modifiers))
+    }
 }

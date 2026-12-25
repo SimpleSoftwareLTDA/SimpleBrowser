@@ -114,6 +114,7 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
     private var geoPermissionsCallback: GeolocationPermissions.Callback? = null
     var lastSSLError: SslError? = null
     var trustSsl: Boolean = false
+    @Volatile
     var currentOriginalUrl: Uri? = null
     /**
      * The page the requests come from, for ad blocking: the page that started, or the main frame request of the

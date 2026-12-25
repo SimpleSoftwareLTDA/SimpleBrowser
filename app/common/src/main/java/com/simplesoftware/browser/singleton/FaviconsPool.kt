@@ -201,7 +201,7 @@ object FaviconsPool {
             val file = File(favIconsDir(), fileName)
             //older versions saved icons of up to about 1000 px
             val stored = if (file.isFile) {
-                try { decodeIcon(file.readBytes()) } catch (e: Exception) { null }
+                try { decodeIconFile(file) } catch (e: Exception) { null }
             } else null
             if (stored != null) {
                 cache.put(host, Entry(stored, provisional = false))
@@ -358,16 +358,33 @@ object FaviconsPool {
 
     /** Decodes the picture once, at the smallest power of two scale still bigger than [MAX_STORED_SIZE] */
     private fun decodeIcon(bytes: ByteArray): Bitmap? {
-        val options = BitmapFactory.Options()
-        options.inJustDecodeBounds = true
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        val side = max(options.outWidth, options.outHeight)
-        if (side <= 0) return null
-        var sampleSize = 1
-        while (side / (sampleSize * 2) >= MAX_STORED_SIZE) sampleSize *= 2
+        val sampleSize = calculateSampleSize(options)
+        if (sampleSize <= 0) return null
         options.inJustDecodeBounds = false
         options.inSampleSize = sampleSize
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { scaleDown(it) }
+    }
+
+    /** Decodes a saved icon file directly from disk without allocating an intermediate ByteArray */
+    private fun decodeIconFile(file: File): Bitmap? {
+        val path = file.absolutePath
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, options)
+        val sampleSize = calculateSampleSize(options)
+        if (sampleSize <= 0) return null
+        options.inJustDecodeBounds = false
+        options.inSampleSize = sampleSize
+        return BitmapFactory.decodeFile(path, options)?.let { scaleDown(it) }
+    }
+
+    private fun calculateSampleSize(options: BitmapFactory.Options): Int {
+        val side = max(options.outWidth, options.outHeight)
+        if (side <= 0) return 0
+        var sampleSize = 1
+        while (side / (sampleSize * 2) >= MAX_STORED_SIZE) sampleSize *= 2
+        return sampleSize
     }
 
     private fun scaleDown(bitmap: Bitmap): Bitmap {
