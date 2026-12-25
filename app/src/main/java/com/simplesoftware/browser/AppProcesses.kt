@@ -44,6 +44,8 @@ object AppProcesses {
 
     fun currentKind(app: Application): Kind = kindOf(currentName(app), app.packageName)
 
+    fun isIncognitoProcess(app: Application): Boolean = currentName(app) == "${app.packageName}$INCOGNITO_SUFFIX"
+
     /** The name of this process; "" if it can not be read */
     private fun currentName(app: Application): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return Application.getProcessName() ?: ""

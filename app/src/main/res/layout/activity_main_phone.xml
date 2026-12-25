@@ -82,31 +82,35 @@ bookmarks and the downloads over the whole window.
         android:layout_height="match_parent"
         android:elevation="8dp" />
 
-    <com.simplesoftware.browser.activity.main.view.PhoneDownloadsView
-        android:id="@+id/vDownloads"
+    <ViewStub
+        android:id="@+id/stubDownloads"
+        android:inflatedId="@+id/vDownloads"
+        android:layout="@layout/stub_phone_downloads"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp" />
+        android:layout_height="match_parent" />
 
-    <com.simplesoftware.browser.activity.main.view.PhoneHistoryView
-        android:id="@+id/vHistory"
+    <ViewStub
+        android:id="@+id/stubHistory"
+        android:inflatedId="@+id/vHistory"
+        android:layout="@layout/stub_phone_history"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp" />
+        android:layout_height="match_parent" />
 
     <!-- sending tabs and bookmarks to TVs -->
-    <com.simplesoftware.browser.activity.main.view.PhoneSyncView
-        android:id="@+id/vSync"
+    <ViewStub
+        android:id="@+id/stubSync"
+        android:inflatedId="@+id/vSync"
+        android:layout="@layout/stub_phone_sync"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp" />
+        android:layout_height="match_parent" />
 
     <!-- the settings -->
-    <com.simplesoftware.browser.activity.main.view.PhoneSettingsView
-        android:id="@+id/vSettings"
+    <ViewStub
+        android:id="@+id/stubSettings"
+        android:inflatedId="@+id/vSettings"
+        android:layout="@layout/stub_phone_settings"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp" />
+        android:layout_height="match_parent" />
 
     <!-- the actions of a bookmark, a download or a history item, and the options of a setting, above them -->
     <com.simplesoftware.browser.activity.main.view.PhoneActionsSheet
