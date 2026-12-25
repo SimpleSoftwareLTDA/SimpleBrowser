@@ -801,4 +801,18 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
     fun setVirtualCursorMode(enabled: Boolean) {
         this.virtualCursorMode = enabled
     }
+
+    /**
+     * Stops active loads, clears pending main-thread callbacks, removes JS interfaces, and optionally clears
+     * navigation history before [destroy] is called.
+     */
+    fun teardown(clearHistory: Boolean) {
+        uiHandler.removeCallbacksAndMessages(null)
+        stopLoading()
+        removeJavascriptInterface("SimpleBrowser")
+        elementHiding.detach()
+        if (clearHistory) {
+            clearHistory()
+        }
+    }
 }

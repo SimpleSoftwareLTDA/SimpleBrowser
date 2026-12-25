@@ -114,4 +114,34 @@ class NativePlayerTest {
             player.release()
         }
     }
+
+    @Test
+    fun lowRamLoadControlUsesBoundedBuffers() {
+        val lowRam = NativePlayer.createLoadControl(lowRam = true)
+        val regular = NativePlayer.createLoadControl(lowRam = false)
+        val cls = lowRam.javaClass
+        fun longField(obj: Any, name: String) = cls.getDeclaredField(name).apply { isAccessible = true }.getLong(obj)
+        fun intField(obj: Any, name: String) = cls.getDeclaredField(name).apply { isAccessible = true }.getInt(obj)
+        fun boolField(obj: Any, name: String) = cls.getDeclaredField(name).apply { isAccessible = true }.getBoolean(obj)
+
+        assertEquals(NativePlayer.LOW_RAM_MIN_BUFFER_MS * 1000L, longField(lowRam, "minBufferUs"))
+        assertEquals(NativePlayer.LOW_RAM_MAX_BUFFER_MS * 1000L, longField(lowRam, "maxBufferUs"))
+        assertEquals(NativePlayer.LOW_RAM_TARGET_BUFFER_BYTES, intField(lowRam, "targetBufferBytesOverwrite"))
+        assertEquals(false, boolField(lowRam, "prioritizeTimeOverSizeThresholds"))
+        assertEquals(0L, longField(lowRam, "backBufferDurationUs"))
+        // Regular profile keeps a larger max buffer than low-RAM
+        assert(longField(regular, "maxBufferUs") > longField(lowRam, "maxBufferUs"))
+    }
+
+    @Test
+    fun openWithPlayWhenReadyFalseStaysPaused() {
+        val player = NativePlayer(RuntimeEnvironment.getApplication(), lowRam = true)
+        try {
+            player.open(video(), cookies = null, playWhenReady = false)
+            assertEquals(false, player.exoPlayer!!.playWhenReady)
+            assertEquals(false, player.state.value!!.media.playing)
+        } finally {
+            player.release()
+        }
+    }
 }

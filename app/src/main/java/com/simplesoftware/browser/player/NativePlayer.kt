@@ -1,5 +1,6 @@
 package com.simplesoftware.browser.player
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -15,6 +16,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -29,10 +31,13 @@ import kotlinx.coroutines.flow.asStateFlow
  * The built-in player of the videos of pages ([PageVideo]), on ExoPlayer (Media3), without views: it requests
  * the video with the headers of the page (the Referer of its frame, the User-Agent and the cookies of the engine,
  * as [ExternalVideoPlayer] gives them to other apps) and tells its [state]. It lives on the main thread; [release]
- * it when its screen closes.
+ * it when its screen closes or stops.
  */
 @OptIn(markerClass = [UnstableApi::class])
-class NativePlayer(private val context: Context) {
+class NativePlayer(
+    private val context: Context,
+    private val lowRam: Boolean = isLowRamDevice(context),
+) {
     /** What the screen of the player shows */
     data class State(
         val video: PageVideo,
@@ -65,12 +70,21 @@ class NativePlayer(private val context: Context) {
     /** The ExoPlayer of the open video, for the view that shows it; null while no video is open */
     val exoPlayer: Player? get() = player
 
+    /** Current playback position in seconds, or 0.0 when no player is active. */
+    val currentPositionSeconds: Double get() = (player?.currentPosition ?: 0L) / 1000.0
+
     /**
      * Plays [video] from [startPosition] seconds; [cookies]: of the engine, for the address of the video.
      * [ownFrameRate]: the app switches the mode of the display itself ([FrameRateSwitcher]), so the player does
      * not ask the surface for the frame rate (Media3 does it where the switch is seamless)
      */
-    fun open(video: PageVideo, cookies: String?, startPosition: Double = 0.0, ownFrameRate: Boolean = false) {
+    fun open(
+        video: PageVideo,
+        cookies: String?,
+        startPosition: Double = 0.0,
+        ownFrameRate: Boolean = false,
+        playWhenReady: Boolean = true,
+    ) {
         release()
         this.video = video
         val headers = ExternalVideoPlayer.headers(video, cookies)
@@ -80,6 +94,7 @@ class NativePlayer(private val context: Context) {
         headers[USER_AGENT]?.let { http.setUserAgent(it) }
         val player = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+            .setLoadControl(createLoadControl(lowRam))
             //the player takes the audio focus (other apps pause) and pauses when the audio output goes away
             //(a Bluetooth headset disconnects, for example)
             .setAudioAttributes(AUDIO_ATTRIBUTES, true)
@@ -90,7 +105,7 @@ class NativePlayer(private val context: Context) {
         player.addListener(listener)
         val item = MediaItem.Builder().setUri(video.url).setMimeType(mimeType(video.kind)).build()
         player.setMediaItem(item, (startPosition * 1000).toLong().coerceAtLeast(0))
-        player.playWhenReady = true
+        player.playWhenReady = playWhenReady
         player.prepare()
         startSession()
         update()
@@ -149,6 +164,10 @@ class NativePlayer(private val context: Context) {
 
     /** The selection of the tracks the user made (none: the choices of the player) */
     val trackSelection: TrackSelectionParameters? get() = player?.trackSelectionParameters
+
+    fun setTrackSelection(parameters: TrackSelectionParameters) {
+        player?.trackSelectionParameters = parameters
+    }
 
     val speed: Float get() = player?.playbackParameters?.speed ?: 1f
 
@@ -219,10 +238,38 @@ class NativePlayer(private val context: Context) {
         private const val USER_AGENT = "User-Agent"
         private const val SESSION_ID = "SimpleBrowserPlayer"
 
+        // Low-RAM Android TV buffer targets (~24 MB cap, well inside the 40-60 MB 1 GB / 1080p guidance)
+        internal const val LOW_RAM_MIN_BUFFER_MS = 10_000
+        internal const val LOW_RAM_MAX_BUFFER_MS = 20_000
+        internal const val LOW_RAM_BUFFER_FOR_PLAYBACK_MS = 2_000
+        internal const val LOW_RAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 4_000
+        internal const val LOW_RAM_TARGET_BUFFER_BYTES = 24 * 1024 * 1024
+        internal const val LOW_RAM_BACK_BUFFER_MS = 0
+
         private val AUDIO_ATTRIBUTES = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
+
+        internal fun isLowRamDevice(context: Context): Boolean =
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+
+        internal fun createLoadControl(lowRam: Boolean): DefaultLoadControl {
+            val builder = DefaultLoadControl.Builder()
+            if (lowRam) {
+                builder
+                    .setBufferDurationsMs(
+                        LOW_RAM_MIN_BUFFER_MS,
+                        LOW_RAM_MAX_BUFFER_MS,
+                        LOW_RAM_BUFFER_FOR_PLAYBACK_MS,
+                        LOW_RAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                    )
+                    .setTargetBufferBytes(LOW_RAM_TARGET_BUFFER_BYTES)
+                    .setPrioritizeTimeOverSizeThresholds(false)
+                    .setBackBuffer(LOW_RAM_BACK_BUFFER_MS, false)
+            }
+            return builder.build()
+        }
 
         /** Streams by their manifests; files by what the server says */
         fun mimeType(kind: PageVideo.Kind): String? = when (kind) {

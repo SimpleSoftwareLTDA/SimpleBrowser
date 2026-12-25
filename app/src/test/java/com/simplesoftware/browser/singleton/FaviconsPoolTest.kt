@@ -247,4 +247,33 @@ class FaviconsPoolTest {
         assertEquals(emptyList<URL>(), fetches)
         assertNotEquals(null, hosts["a.com"])
     }
+
+    @Test
+    fun lowRamUsesSmallerCacheSize() {
+        assertEquals(FaviconsPool.LOW_RAM_CACHE_SIZE_BYTES, FaviconsPool.maxCacheSizeBytes(isLowRam = true))
+        assertEquals(FaviconsPool.DEFAULT_CACHE_SIZE_BYTES, FaviconsPool.maxCacheSizeBytes(isLowRam = false))
+        assertTrue(FaviconsPool.maxCacheSizeBytes(isLowRam = true) < FaviconsPool.maxCacheSizeBytes(isLowRam = false))
+    }
+
+    @Test
+    fun evictBitmapsDropsCachedIconsWithoutClearingFailures() = runTest {
+        val page = icon(128)
+        pageIcon = page
+        assertSame(page, FaviconsPool.get("https://a.com/"))
+        assertEquals(1, fetches.size)
+
+        pageIcon = null
+        assertNull(FaviconsPool.get("missing.com"))
+        assertEquals(3, fetches.size) // a.com + https://missing.com + http://missing.com
+
+        FaviconsPool.evictBitmaps()
+        // Failure backoff survives UI_HIDDEN eviction
+        assertNull(FaviconsPool.get("missing.com"))
+        assertEquals(3, fetches.size)
+        // Cached bitmap for a.com was evicted and reloaded from disk (no new fetch)
+        val reloaded = FaviconsPool.get("https://a.com/")!!
+        assertEquals(128, reloaded.width)
+        assertTrue(reloaded !== page)
+        assertEquals(3, fetches.size)
+    }
 }

@@ -1,6 +1,7 @@
 package com.simplesoftware.browser.browser
 
 import android.Manifest
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -286,10 +287,17 @@ class BrowserController : ActiveModel() {
         return tab.thumbnail
     }
 
-    fun trimMemory() {
+    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        if (level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+        val releaseWebViews = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        if (releaseWebViews) {
+            FaviconsPool.clear()
+        } else {
+            FaviconsPool.evictBitmaps()
+        }
         for (tab in tabsStates) {
             if (!tab.selected) {
-                tab.trimMemory()
+                tab.trimMemory(releaseWebView = releaseWebViews, releaseThumbnail = true)
             }
         }
     }
