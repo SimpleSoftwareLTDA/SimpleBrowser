@@ -172,4 +172,30 @@ class SerialWriteQueueTest {
             workerScope.cancel()
         }
     }
+
+    @Test
+    fun deferredEnqueueInsideFlushedWriteKeepsItsDelay() = runTest {
+        val queue = SerialWriteQueue(backgroundScope)
+        var firstRan = false
+        var secondRan = false
+        queue.enqueue(delayMs = 5_000L) {
+            firstRan = true
+            queue.enqueue(delayMs = 1_500L) { secondRan = true }
+        }
+        runCurrent()
+        assertFalse(firstRan)
+
+        queue.flush()
+        runCurrent()
+        assertTrue(firstRan)
+        assertFalse(secondRan)
+
+        advanceTimeBy(1_499L)
+        runCurrent()
+        assertFalse(secondRan)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertTrue(secondRan)
+    }
 }

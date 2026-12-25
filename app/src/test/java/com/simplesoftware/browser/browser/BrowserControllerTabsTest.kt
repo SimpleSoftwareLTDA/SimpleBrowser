@@ -519,21 +519,33 @@ class BrowserControllerTabsTest {
 
     @Test
     fun changeTabAfterActivityStopSavesWithoutDeferDelay() {
-        val (a) = open("https://a.com/")
+        val (a, b) = open("https://a.com/", "https://b.com/")
         awaitWrites()
-        a.fakeEngine.saveStateCount = 0
 
+        var sentinelRan = false
+        val sentinel = SimpleBrowser.container.tabWrites.enqueue(delayMs = 60_000L) {
+            sentinelRan = true
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(sentinelRan)
+
+        // While active, changeTab defers its writes and must not flush the pending sentinel
+        controller.changeTab(a)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(sentinelRan)
+
+        // After onActivityStop, changeTab enqueues immediately and flushes the 60s sentinel right away
         controller.onActivityStop()
-        val b = controller.openInNewTab("https://b.com/", 1, navigateImmediately = true)!!
-        assertEquals(1, a.fakeEngine.saveStateCount)
+        controller.changeTab(b)
 
-        // Wait briefly without calling awaitPending(): immediate enqueue must complete without the 1.5s delay
-        val deadline = System.currentTimeMillis() + 500L
-        while (storedSelection()["https://b.com/"] != true && System.currentTimeMillis() < deadline) {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (!sentinel.isCompleted && System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
-        assertEquals(b.url, "https://b.com/")
+        assertTrue("Expected stopped changeTab to flush deferred writes immediately", sentinelRan)
+
+        awaitWrites()
         assertEquals(mapOf("https://a.com/" to false, "https://b.com/" to true), storedSelection())
     }
 }

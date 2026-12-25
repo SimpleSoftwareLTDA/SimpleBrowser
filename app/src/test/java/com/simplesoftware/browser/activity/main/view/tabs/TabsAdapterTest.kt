@@ -21,7 +21,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -178,7 +177,7 @@ class TabsAdapterTest {
     }
 
     @Test
-    fun recycleCancelsActiveFaviconJobAndDetachedBindRetriesAfterAttach() {
+    fun detachedCachedHolderReceivesFaviconAndRecyclePreventsStaleApply() {
         val activityController = createActivity()
         val browserController = BrowserController()
         val releaseFetch = CountDownLatch(1)
@@ -200,7 +199,7 @@ class TabsAdapterTest {
             browserController.tabsStates.add(tab)
             adapter.onTabListChanged()
 
-            // Detached holder must not apply async favicon and must clear boundFaviconUrl to allow retry
+            // Detached holder (e.g., in RecyclerView view cache) still receives favicon when URL matches
             val detachedHolder = adapter.onCreateViewHolder(parent, 0)
             adapter.onBindViewHolder(detachedHolder, 0)
             awaitLatch(fetchStarted)
@@ -212,14 +211,9 @@ class TabsAdapterTest {
                 Thread.sleep(10)
             }
             shadowOf(Looper.getMainLooper()).idle()
-            assertNull((detachedHolder.vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap)
-
-            // Re-binding after attach retries and applies the favicon
-            parent.addView(detachedHolder.vb.root)
-            adapter.onBindViewHolder(detachedHolder, 0, mutableListOf(TabsAdapter.PAYLOAD_UPDATE))
             assertSame(fetchedIcon, (detachedHolder.vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap)
 
-            // Verify onViewRecycled cancels pending async updates for another uncached host
+            // Verify onViewRecycled prevents pending async updates for another uncached host
             val recycleGate = CountDownLatch(1)
             val recycleFetchStarted = CountDownLatch(1)
             val recycledIcon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
