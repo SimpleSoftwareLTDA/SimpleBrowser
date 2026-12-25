@@ -1,0 +1,464 @@
+# UI, settings and app infrastructure
+
+See [AGENTS.md](../../AGENTS.md) for the rules.
+
+## Web engine
+
+- The app has one engine, the system WebView, chosen at build time: `app/build.gradle.kts` sets
+  `BuildConfig.WEB_ENGINE_CLASS` to `com.simplesoftware.browser.webengine.webview.WebViewWebEngine`.
+- The engine registers itself rather than being referenced directly. The engine class has a
+  `companion object { init { WebEngineFactory.registerProvider(...) } }`, and
+  `SimpleBrowser.initWebEngineStuff()` triggers that registration with
+  `Class.forName(BuildConfig.WEB_ENGINE_CLASS)`.
+- `WebEngineFactory` holds that one provider (registering another one fails), and `initialize()`, called
+  from `MainActivity`, initializes it. There is no engine setting and no switching at runtime.
+- **Keep base-app code free of compile-time references to engine classes.** All interaction goes through the
+  `WebEngine` interface and `WebEngineFactory`.
+- Common code must not check which engine is active either. Engine-specific behavior goes through
+  `WebEngineProviderCallback` hooks:
+  - incognito data isolation and cleanup;
+  - clearing the data of one site with `clearSiteData`/`supportsSiteDataClearing`;
+  - failure to create a view;
+  - `supportsSetting` for settings only some engines have (see `EngineSpecificSetting`);
+  - `warmUp`, for the asynchronous startup;
+  - or `WebEngine` properties (for example `stateFilePrefix` of saved tab state files).
+- `BrowserTab.webEngine` is created lazily; check `isWebEngineCreated` before touching the engines of all
+  tabs.
+
+### Asynchronous startup
+
+- `SimpleBrowser.onCreate` calls `WebEngineFactory.warmUp(this)` in the normal browser process (not in the
+  incognito process and not while incognito mode is on).
+- `MainActivity` calls `WebEngineFactory.warmUp(this)` after `prepareIncognitoProcess()` in incognito
+  mode. In normal mode the warm-up already started in `SimpleBrowser.onCreate` (no-op there).
+- The WebView engine's `warmUp` calls `WebViewStartup`, which starts WebView asynchronously once per
+  process with `WebViewCompat.startUpWebView` on a background executor
+  (`setShouldRunUiThreadStartUpTasks(false)`). Failures are logged and ignored.
+- `WebViewStartupTest` covers it.
+
+### WebView teardown and cache
+
+- `WebViewEx.teardown(clearHistory)` runs before `destroy()`: handler cleanup, `stopLoading()`, removal of
+  the JS interfaces, and `clearHistory()` only when the tab is closed permanently.
+- `WebViewWebEngine.dropView` tears the view down before destroying it.
+- Clearing the cache uses a temporary WebView created with the application context, destroyed in a
+  `finally` block (`clearWebViewCache`), in `WebViewWebEngine`, `WebViewIncognitoData` and
+  `WebViewSiteData`.
+- `WebViewEx.currentOriginalUrl` is `@Volatile`, because it is read from WebView's background threads.
+- `onConsoleMessage` logging is gated behind debug flags, and blocked-ad urls are reported only in debug
+  builds.
+
+### Memory trimming
+
+- `MainActivity.onTrimMemory(level)` calls `BrowserController.trimMemory(level)`.
+- Below `TRIM_MEMORY_UI_HIDDEN` nothing is released.
+- From `TRIM_MEMORY_UI_HIDDEN`, `FaviconsPool.evictBitmaps()` runs and background tabs release their
+  thumbnails (an unsaved thumbnail stays until the pending write takes it).
+- From `TRIM_MEMORY_BACKGROUND`, `FaviconsPool.clear()` runs and background tabs also release their
+  WebView and saved state.
+- `FaviconsPool` is sized for low-RAM devices.
+
+## Browser core and engine callbacks
+
+- `browser/BrowserController` (an `ActiveModel`) owns the tabs: their list, the current tab, persistence,
+  opening/closing/switching, navigation, the engine events and the browsing history.
+- It knows nothing about views: an activity attaches itself as `BrowserController.TabViewHost`, which
+  creates engine views (`createTabView`) and provides the UI part of the engine callbacks (`uiHost`).
+- The engine of the current tab gets a `WebEngineCallbacks` in `onAttachToWindow`. It is composed of three
+  parts, all in `webengine/WebEngineCallbacks.kt`:
+  - `TabEngineEvents` (implemented by the controller);
+  - `EnginePolicies` (`TabPolicies`: dialogs and new windows blocking, the site view; ads are asked of
+    `WebEngineFactory.adBlocker`, see [Ad blocking](adblock.md));
+  - `EngineUiHost` (implemented by the activity: menus, dialogs, fullscreen, page scrolling, permissions and
+    file picking with result callbacks, downloads as `DownloadRequest`).
+- The callbacks are set only while the tab is current, so background tabs report nothing.
+- The UI renders `BrowserController.currentTabState` (`StateFlow<CurrentTabState>`) and handles one-time
+  `BrowserUiEvent`s from `uiEvents` (a channel with a single collector).
+- Other core pieces: `HomePageLinks` (links of the built-in home page), `VisitedHistoryLogger`,
+  `HomePageUrl` (resolves `about:home`, engines never get the alias),
+  `UrlRouter`/`UrlInputResolver`/`PopupBlockPolicy`, `Downloads.kt`.
+- History trimming, the last-item lookup and `homePageLinks` loading are deferred until after the site
+  settings, the ad blocker and the tabs finish loading, and run in the background
+  (`startBackgroundHistoryLoad`).
+- Activities start other activities and ask for permissions through `utils/launchForResult`
+  (`utils/ActivityResults.kt`, the ActivityResult registry), never with request codes.
+
+## State models
+
+- Screens keep state in `ActiveModel` subclasses (for example `BrowserController`, `SettingsModel`,
+  `AutoUpdateModel` and `DownloadsModel`).
+- They get them through `ActiveModelsRepository.get(Model::class, activity)`, not through AndroidX
+  ViewModel. A model is released when every activity using it finishes.
+- Older observable state uses the custom `utils/observable` types (`ObservableValue` and
+  `ObservableList`); new code uses `StateFlow`/`Flow` (with immutable values: a `StateFlow` does not
+  emit a value equal to the previous one).
+
+## Global singletons
+
+- `AppContext.get()` and `AppContext.provideConfig()` (initialized in `SimpleBrowser.onCreate`) give
+  `:app:common` code access to the Application and the `Config` SharedPreferences wrapper.
+- The prefs are opened with `MODE_PRIVATE`.
+- The Room database (`AppDatabase`, its schema version and hand-written migrations are in
+  `singleton/AppDatabase.kt`) is opened by `AppContainer.database`.
+- The app and the UI reach the data only through the repositories of `AppContainer.data` (`data` package:
+  tabs, history, favorites, downloads, host configs), never through DAOs.
+- `SimpleBrowser.container` (`AppContainer`; code that only needs a `Context` uses `AppContext.get()`,
+  not the `SimpleBrowser` instance) also holds the application-wide `appScope` and `tabWrites`, a
+  `SerialWriteQueue` through which all tab database and file writes go: they run one by one and are not
+  cancelled with the activity or the model.
+- Code that exits the process (`exitProcess`) waits for `tabWrites.awaitPending()` first, asynchronously.
+  To exit (and optionally restart) when `MainActivity` finishes, call
+  `SimpleBrowser.exitProcessAfterMainActivityFinish`.
+
+## Shells: the TV and the phone UI
+
+- `MainActivity` does what both looks share (the browser core, intents, navigation, incognito, downloads,
+  keys and Back) and leaves the look to a `BrowserShell`, which it creates in `onCreate`:
+  - `TvShell` (`activity_main.xml`): the bar of the redesign over the page, the virtual cursor;
+  - `PhoneShell` (`activity_main_phone.xml`): touch only, the virtual cursor is turned off for every tab
+    view, the bottom `PhoneBar`, which `ScrollAwayBar` slides away while the user scrolls the page down
+    (touches are tracked by the tabs container, `TouchTrackingFrameLayout`), the `PhoneMenuSheet`, the
+    `PhoneSiteSheet`, the `PhoneTabSwitcher`, the `PhoneBookmarksView`, the `PhoneDownloadsView` and the
+    `PhoneSettingsView` over the window, the `PhoneSnackbar` over the page.
+- The shell gets the activity as `BrowserShell.Host` and is told about the engine views, the current tab
+  state, UI events, fullscreen and Back.
+- `UiModeSelector` picks the shell from the Interface setting (`Config.interfaceMode`). On Auto, the phone
+  UI is for devices that are not a TV, have no leanback feature, have a finger touch screen and are narrower
+  than 600dp (no tablets for now). Changing the setting restarts the app.
+- The activity is not recreated on rotation or size changes (`configChanges`), so the engine views stay.
+- The phone window is drawn edge to edge and `PhoneShell` applies the insets.
+- The phone settings have no Remote and cursor category (see [Settings](#settings)).
+- The built-in home page has a layout for phones (a CSS media query in `assets/pages/home/index.html`).
+- Heavy screens of both shells are inflated lazily from `ViewStub`s
+  (see [Lazy screens](cursor-and-back.md#lazy-screens)).
+
+## Site view and site settings
+
+- Showing a site as on a desktop computer or as on a phone is an engine capability too. An engine implements
+  `SiteViewSupport` (`desktopView`: a desktop User-Agent and a wide viewport; WebView builds them in
+  `DesktopView` from the system User-Agent, with Google Chrome in place of Android WebView in the client
+  hints), reached through `webEngine.siteView`.
+- The view is kept per host (`HostConfig.desktopView`, null follows the default). Like ad blocking,
+  `HostConfigRepository` keeps these settings of all hosts in memory, loaded before the tabs, so engines ask
+  synchronously.
+- The default is `Config.defaultDesktopView` (Settings: Default site view), null following the interface:
+  `BrowserController.interfaceDesktopView`, set by `MainActivity`, desktop on TV and mobile on phones.
+- The core sets the view before it loads a url or restores a tab. For navigations of the page to another host
+  engines ask `EnginePolicies.isDesktopView` (WebView starts the navigation again). A page that still starts
+  in the view of another host loads again once (`onPageStarted`).
+- The WebView engine always shows Google's sign-in pages in the mobile view (`MobileViewPages`, applied under
+  the view the core set, which it keeps). Google refuses sign-in to WebView with a desktop User-Agent, because
+  WebView sends the app's package in `X-Requested-With`, which current versions do not let an app turn off.
+- The User-Agent setting (Settings, Sites; `Config.userAgent`: Auto, a few browsers of
+  `SettingsNavigator.USER_AGENT_PRESETS`, or a custom string) is null by default: the User-Agent then follows
+  the view.
+- One that is set goes to all pages (`SiteViewSupport.userAgentOverride`, set by the core with the view,
+  `BrowserController.onSiteViewSettingsChanged` after a change) in place of the one of the view, which still
+  sets the viewport. WebView keeps the client hints of the view (they cannot be dropped once set) and the
+  system User-Agent on `MobileViewPages`.
+- `WebEngine.userAgentString` only tells the current one (for downloads).
+- `CurrentTabState.connection` (`SiteConnection`: no site, secure, http, certificate error; a certificate
+  error stays with its host until the user navigates or the tab shows another host) gives the site button its
+  sliders or the warning sign in `tbColorDsDanger` (`showSiteConnection`), and the header of the site
+  settings its connection line. The built-in home page has no site.
+- The site settings are one view, `SiteSettingsView`, in three variants (`siteSettingsVariant`):
+  - the TV `SitePanelView` under the site button;
+  - the phone `PhoneSiteSheet` (from the site button of the pill or the site header of the menu sheet);
+  - the site section of the `PhoneMenuSheet` (rows without icons, no Clear site data).
+- Its rows call `BrowserShell.Host` (`toggleSiteAdBlock`, `choosePopupBlockLevel`, `chooseSiteView`,
+  `clearSiteData`; the dialogs are in `MainActivity`). The page reloads and the panel or sheet stays open.
+- Clear site data asks first and removes the cookies, stored data and cache of the site
+  (`BrowserController.clearSiteData`), not its settings and history.
+
+## Tabs
+
+- `BrowserTab` (in `:app:common`, engines get it) is a tab in memory: its engine, thumbnail and page state.
+  It is read and changed on the main thread only.
+- The database keeps `TabEntity` snapshots (`toEntity()`/`fromEntity()`), and `browser/TabFilesStore`
+  keeps the files of tabs (engine states, WebP thumbnails), getting and returning file names without touching
+  tabs.
+- `BrowserController.saveTab` takes the snapshot when called and enqueues the write in `tabWrites`. The
+  queue runs on the main thread, so the id and the file names given by earlier writes are applied there.
+- A tab is saved when it stops or starts being the current one and when the activity pauses.
+- `BrowserController.navigate` sets `tab.url` before the page starts. A navigation that becomes a download
+  (any `EngineUiHost.onDownloadRequested`, seen by the controller through its wrapper of the UI host) gives
+  the tab back `BrowserTab.pageUrl`, the page it shows (`about:blank` if none yet), so a restored tab does
+  not download the link again.
+
+## Bookmarks
+
+- `FavoriteItem`s are kept in folders: a folder is an item without a url, its contents point to it with
+  `parent` (0 is the top level, `FavoritesRepository.ROOT`).
+- The bookmarks of the built-in home page are the Home page folder (`FavoritesRepository.HOME_PAGE`, no row
+  in the table: they are marked with `homePageBookmark`, hold no folders and are not in the top level).
+- In a folder, folders come first, then bookmarks, each by `order` (the newest first among equal orders):
+  new items go to the top, new home page bookmarks to the end.
+- The home page shows the bookmarks of its folder in that order (a link's `order` is its place on the page)
+  and leaves out those it has no room for. `HomePageLinks.load()` is called after bookmarks change.
+- **Use the repository (`add`, `moveTo`, `move`, `delete` with the contents of a folder), not the DAO.**
+- What the bookmarks screens show and do is in `BookmarksNavigator` (no views: a stack of screens, a folder,
+  the form of a bookmark or folder, the choice of a folder, the search of all folders, the bookmarks files in
+  Downloads and the ways to import one, rendered through its `Host`). The shells only draw it.
+- Export and import use the HTML bookmarks file of Chrome, Firefox and Edge (`data/BookmarksHtml`, a pure
+  reader and writer; the Home page folder is marked with `TVBRO_HOME_PAGE` on its H3).
+  `FavoritesRepository.importBookmarks` holds the rules of the new folder and merge imports.
+- `DeviceBookmarkFiles` (the navigator's `Files`) saves to and lists Downloads as downloads do (MediaStore
+  from Android 11, which lists only the app's own files there) and opens the system picker.
+- The TV bar keeps Bookmarks, Downloads and Incognito as buttons; History, Phone sync and Settings are in the
+  `PopupMenuView` of its ⋮ button (`TvShell.showMoreMenu`).
+- The TV shell shows the bookmarks in `BookmarksPanelView`, under the star of the bar, with the row menus in
+  a `PopupMenuView` (both are `AnchoredOverlayView`s, which keep the focus inside them while open).
+- The phone shell shows it in `PhoneBookmarksView` over the whole window, with the actions of a row in a
+  `PhoneActionsSheet` and reordering by dragging. The Bookmark button of the menu sheet adds the page, or
+  opens its bookmark.
+
+## History
+
+- `VisitedHistoryLogger` saves a visit (`onVisited` of the engine) after a few seconds, dropping the quick
+  ones (redirects).
+- A visit gets only a title received for its own url: engines report the visit when the page commits, before
+  its title, and pages that change their url themselves (`history.pushState`) start no load, so
+  `BrowserController` matches titles with the url of the engine (`webEngine.url`), not `tab.url`.
+- What the history screens show and do is in `HistoryNavigator` (no views):
+  - the whole history is loaded when a screen opens (`HistoryRepository.all()`; `trim` keeps it small) and
+    searched in memory (each word of the query in the title or the url, ignoring case also outside ASCII,
+    which SQLite's LIKE does not fold);
+  - the options of a row, the selection mode (a long press) with Select all and Delete, Clear all.
+- The TV shell shows `HistoryScreenView` over the window (History in the ⋮ menu of the bar), the phone shell
+  `PhoneHistoryView` (its search field takes the place of the title). Both are inflated lazily.
+- Rows are bound by `HistoryRowBinder`, which marks the words found.
+
+## Favicons
+
+- `FaviconsPool` (in `:app:common`) gives the icon of a host: from memory, from its file in the cache dir
+  (`favicons/`, named in `HostConfig.favicon`), else from the network.
+- `FaviconExtractor` reads the `<link>`s of the page's head and its web manifest (`/favicon.ico` is always
+  the last candidate), and `FaviconExtractor.rank` orders them for `TARGET_SIZE`: the smallest at least
+  that big, then the biggest from `MIN_SHARP_SIZE`, then those of unknown size, then the small ones. SVG is
+  skipped (BitmapFactory cannot decode it).
+- Up to a few are downloaded until one is sharp enough; icons are kept at most `MAX_STORED_SIZE`.
+- Saved icon files are decoded directly from disk (`decodeIconFile`), without an intermediate byte array.
+- One load per host runs at a time in the pool's own scope (callers only wait, so a recycled row cancels
+  nothing), at most a few fetch at once, and a host whose page gave none is not asked again for 10 minutes.
+- The icon a web engine reports (WebView's `onReceivedIcon`, mostly 16–32 px) is only provisional:
+  `onEngineIcon` shows it at once (`get` gives it, the tab is updated), looks at the page and keeps the
+  bigger one.
+- A saved icon below `MIN_SHARP_SIZE` whose file is older than a week is looked up again in the background (a
+  failed look touches the file); the UI shows the new one when it asks again.
+- Nothing is written while incognito mode is on.
+- The app's requests here have timeouts, a browser User-Agent and follow redirects from http to https
+  (`FaviconExtractor.open`).
+- The built-in home page streams saved favicon PNG files directly (`HomePageHelper`) instead of decoding and
+  re-compressing bitmaps on every load.
+
+## Home page
+
+- `about:home` (`Config.HOME_URL_ALIAS`) is resolved by `HomePageUrl` in the core according to the home
+  page mode; the built-in home page is `Config.HOME_PAGE_URL`.
+- The page itself is in `app/src/main/assets/pages/home` (`index.html` and `index.js`, no inline scripts
+  or handlers), and WebView serves it in `shouldInterceptRequest` under `Config.HOME_PAGE_URL`.
+- When `Config.HOME_REMOTE_SERVE` is on, requests pass through to the network URL instead (the
+  Cloudflare-hosted copy).
+- The page talks to the app through the `SimpleBrowser` object added by WebView's `AndroidJSInterface`.
+
+## Error pages
+
+- The certificate warning of WebView (`app/src/main/assets/pages/warning-certificate.html`) and the load
+  error page (`app/common/src/main/assets/pages/error.html`) are HTML templates drawn with the tokens of the
+  design system (light and dark through `prefers-color-scheme`, a phone layout under 600px).
+- The engine fills their `{{name}}` holes with `ErrorPageTemplate.fill` (escaped values: localized strings
+  of `:app:common`, the host, the error) before loading them, so they need no bridge to show the error. Only
+  "Continue" of the certificate warning calls `SimpleBrowser.reloadWithSslTrust()`.
+- `LoadErrorPage.create` fills the load error page for a `LoadErrorKind` (insecure, dangerous, crashed,
+  network, generic: the state of the page, which picks its glyph and buttons). WebView maps its errors to it
+  (`WebViewLoadErrors`).
+- WebView has no way to restyle its own error page: `WebViewEx.onReceivedError` (main frame only, not for the
+  certificate warning) keeps the page, and when WebView's error page finishes loading the page is written over
+  it with `document.write` (`WebViewLoadErrors.replaceDocumentScript`), which adds no history entry.
+- The script of the page is in a function (the globals of WebView's page stay) and sets `TVBRO_errorPage`.
+  When that is not set, the page is loaded with `loadDataWithBaseURL` instead.
+- Safe Browsing of WebView is always on (not tied to ad blocking). A hit of the main frame
+  (`onSafeBrowsingHit`) is answered with `backToSafety`, so the load fails with `ERROR_UNSAFE_RESOURCE`
+  and the page of a dangerous site shows the threat type.
+- When the renderer of WebView dies (`onRenderProcessGone`, which returns true: false ends the app), the
+  engine drops its view. The current tab tells the core (`TabEngineEvents.onEngineViewLost`), which attaches
+  a new view, and the engine shows the crashed page for the lost url in it (Reload loads it again). A
+  background tab gets a new view, restored from its saved state, when it is shown.
+
+## Settings
+
+- What the settings screens show and do is in `SettingsNavigator` (no views): six categories (Search and home
+  page, Sites, Appearance, Remote and cursor, which only the TV interface has, Advanced, About).
+- Each category is a list of `Section`s of `Row`s: a `Choice` (`segmented` for 2 or 3 short options,
+  else opened as a menu of options), a `Toggle`, a `Slider`, a `Field` of text with an optional button, an
+  `Action`, the key of a `ShortcutKey`, a `Link`, `Info`.
+- A row that depends on another setting is there only while it applies: the folder of downloads only where
+  there is a picker of folders or one is chosen, the address of a custom search engine, the User-Agent string
+  while Custom is chosen, the links or the address of the home page, the filter lists while ads are blocked,
+  the update channel and a new version while updates are checked.
+- The darkening of pages and the tracking protection show only where the engine supports them, the updates
+  only in the generic build, the frame rate and the hint about found videos only in the TV interface.
+- Settings that are read when the app starts (interface, theme, darkening, engine debugging) are marked After
+  restart, and the screens offer Restart now while one differs from the value the process started with
+  (`AppSettingsStore.rememberStartupValues`, called in `MainActivity.onCreate`), so nothing exits the app by
+  itself.
+- The navigator reaches the settings through its `Store` (`AppSettingsStore`: `Config`, `SettingsModel`,
+  the ad block and update models). It makes the checks of the engine and the build, and writes through the
+  paths that apply a setting: `SettingsModel.keepScreenOn`, `config.theme`, `setSearchEngineURL`, and
+  `BrowserController.onSiteViewSettingsChanged` for the default site view and the User-Agent.
+- `SettingsShellCallback` gives both shells the dialogs (turning engine debugging on asks first), the key
+  capture (`ShortcutKeyDialog`, an AlertDialog with its own window, so keys do not reach the shortcuts of the
+  activity; the navigation keys still move its focus), links in a new tab, the update dialog and the restart.
+- Texts typed in fields are saved when the field loses the focus, on Done and when the screen closes.
+- The TV shell shows `SettingsScreenView` over the window (Settings in the ⋮ menu of the bar): the categories
+  on the left (the focused one is shown), its card on the right, its menus in the `PopupMenuView` of the
+  shell (`Item.checked` marks the chosen option).
+- The phone shell shows `PhoneSettingsView` (the list of categories, then the page of one; menus in the
+  `PhoneActionsSheet`).
+- Both draw the rows with `SettingsRowsView`, which keeps the view of each row by its id, so the focus stays
+  when rows appear or go. The phone page lays `ThemeOverlay.SimpleBrowser.Settings.Phone` over it, which
+  gives the `tbSettings…` size attributes their phone values (the TV ones are in `Theme.SimpleBrowser`).
+- Switches, sliders and segments are drawn with `ds_switch_*`, `ds_slider_*` and `ds_settings_segment_bg`;
+  there is no segmented button library.
+
+## Home screen channels
+
+- On Android TV 8+ (`HomeChannels.isSupported`: a TvProvider; the settings show them only there and in the TV
+  interface) the app can publish three preview channels of `TvContract` (`channels` package), each off by
+  default (Settings, Search and home page, Android TV home screen):
+  - the bookmarks (`Config.channelBookmarksSource`: those of the home page, those right in one folder
+    (`channelBookmarksFolder`, the top level too) or all of them, as `FavoritesRepository.channelBookmarks`
+    gives them);
+  - the open tabs (16:9 posters cut from their thumbnail files; none while incognito mode is on);
+  - the finished downloads.
+- `HomeChannels.sync` makes the channels of the given kinds what the settings say: an enabled one is created
+  (`requestChannelBrowsable`; turning one on in the settings asks the system dialog when it is not shown yet)
+  and a disabled one deleted, found by `COLUMN_INTERNAL_PROVIDER_ID` (no ids in prefs, so cleared data or a
+  race leaves nothing behind; duplicate channels and programs are deleted).
+- `ChannelPublisher` writes only the programs that differ, and a weight (the launcher puts heavier programs
+  first) follows the place in the list, so a program added at the end changes no other. Downloads, whose new
+  ones come first, weigh their id.
+- Syncs run one at a time in all processes (a mutex and a lock on `channels.lock`).
+- They run when `MainActivity` stops (after `tabWrites`, so the thumbnails are written), when a setting
+  changes, and in `:downloads` when a download is done (`Mode.UPDATE_EXISTING`: its prefs may be stale, so
+  it only refreshes a channel that is there).
+- Posters are drawn by the app (`ChannelPosters`, in `noBackupFilesDir` like the secret of the links: the
+  posters of tabs show the open pages; favicons only from the app's cache, no network; a file named by a hash
+  of what it shows, since the launcher keeps images by uri).
+- Opaque posters use `RGB_565`, source bitmaps are recycled after use, and posters are written as
+  `WEBP_LOSSY` on Android 11+ (`WEBP` before).
+- Posters are served by the exported `ChannelPostersProvider` to the app and system apps only.
+- A bookmark tile shows a tab with its url if there is one (`MainActivity.channelBookmarkIntent`), a tab tile
+  switches to its tab (`channelTabIntent`), and a download tile goes to `ChannelLaunchActivity`, which
+  checks the HMAC token of the link (a secret file of the app) and opens the file as OK on its row does, else
+  the downloads screen.
+- The provider and that activity run in `:downloads`, so the launcher does not start the browser.
+
+## Proxy
+
+- The browser can go through an HTTP proxy (https sites through it with CONNECT) or a SOCKS5 one (Settings,
+  Advanced; `Config.proxyEnabled`/`proxyType`/`proxyHost`/`proxyPort`).
+- The login is in `Config.proxyUsername`/`proxyPassword`, kept in the prefs file `credentials.xml`, left
+  out of backups by `backup_rules.xml` and `data_extraction_rules.xml`.
+- `Config.proxy` (`net/ProxySettings.of`) is the proxy in use: null while it is off or its address is not
+  complete. Only an HTTP proxy has a login (WebView cannot log in to a SOCKS one).
+- Local addresses never go through it (`ProxySettings.BYPASS_DOMAINS` and `BYPASS_NETWORKS`, the same rules
+  for the engine and the app), and nothing falls back to a direct connection when it fails: pages show the
+  network error.
+- `net/AppProxy` (in `:app:common`) holds the proxy of the process (`AppProxy.settings`).
+  `browser/ProxySetup.start` sets it from the settings first in `SimpleBrowser.onCreate`, and
+  `ProxySetup.apply` (called by `AppSettingsStore` after each change) gives a changed proxy to the engine
+  (`WebEngineFactory.applyProxy`, `EngineSpecificSetting.PROXY`) and reloads the current page, so it applies
+  at once.
+- The engine applies `AppProxy.settings` in `initialize`, before any tab loads: WebView with
+  `ProxyController` (`WebViewProxy`, no `DIRECT` rule; it checks the rules itself).
+- **Never touch `ProxyController` or `WebViewFeature` before `initialize`**: they load WebView, and the
+  incognito process must give it its data directory first.
+- The engine answers the login request of the proxy with the saved login unless it was refused
+  (`WebViewEx.onReceivedHttpAuthRequest` for the proxy host).
+- The app's own requests (filter lists, updates, favicons, downloads) open connections with `AppProxy.open`,
+  never `URL.openConnection()`: a proxy given to the connection is the only one the HTTP client of Android
+  (OkHttp 2.7) uses, while after the proxies of a `ProxySelector` fail it tries a direct connection.
+- `AppProxy.install` sets the default `ProxySelector` (web schemes only; sockets such as the sync connect
+  directly) for Media3, which opens its connections itself, so the built-in player may go directly when the
+  proxy is down.
+- It also sets the default `Authenticator`, which answers only the proxies connections were opened with, once
+  per request: OkHttp asks again without end while the proxy refuses the login of a tunnel.
+- **The login is never put on a request (`Proxy-Authorization`)**: the client does not move it to the
+  CONNECT, so it would go through the tunnel to the server, also after a redirect to https.
+- That client answers a 407 of a tunnel on the same connection, so the app's https requests through a proxy
+  with a login need a proxy that keeps the connection after the 407 (Squid does).
+- The downloads process does not see later changes of the settings: the proxy goes with each start and resume
+  command (`DownloadCommands.KEY_PROXY`) and stays with that download (`HttpDownloadTask`).
+- `Utils.isLocalNetworkUrl` still resolves the hosts of pages locally, and external players get no proxy.
+
+## Flavors and updates
+
+- `BUILT_IN_AUTO_UPDATE` (a BuildConfig field) is true only for `generic`. `google` and `foss` have it
+  false (`google`: auto-update violates Google Play policies). `foss` adds the `.foss` applicationId
+  suffix.
+- The auto-updater reads `latest_version.json` from `master` on GitHub. The published file has a single
+  `release` channel; the update channel setting (`Config.updateChannel`) picks from the channels the file
+  lists.
+- `UpdateChecker` compares `latestVersionCode` with `BuildConfig.VERSION_CODE` and downloads the
+  channel's `url` (the generic APK).
+
+## Look
+
+- Colors come from theme tokens: `?attr/tbColor…` attributes (`values/attrs.xml`) that
+  `Theme.SimpleBrowser` maps to the semantic palette in `values/colors.xml` (night values in
+  `values-night`).
+- Layouts and drawables use the attributes, never hex colors or palette colors directly; code uses
+  `Context.themeColor(R.attr…)`.
+- Attributes need a themed (activity) context: do not inflate such views or drawables with the application
+  context.
+- A theme attribute does not resolve in `android:drawable` of a selector item (the drawable fails to load):
+  put the color in a `<color>` or `<shape>` element inside the item.
+- `ThemeResourcesTest` loads every drawable and color of the app with the app theme.
+- The redesigned screens (the TV bar, the phone UI) use the tokens of the "Simple Browser" design system
+  instead: `?attr/tbColorDs…` attributes named as in its `tokens.json` (mapped to `ds_…` palette colors,
+  night values in `values-night`; `tbColorDsDanger` is only for the glyphs of an insecure connection, never
+  a fill), `ds_…` dimens, the `Widget.SimpleBrowser.Text.Address`/`Toast`/`MenuItem`/`TabTitle`/
+  `CountBadge` styles and the `ds_…` state drawables (focused also when hovered by the cursor, selected
+  when activated or selected).
+- The other screens keep the older `tbColor…` palette until they are redesigned.
+- Widgets get their look from styles in `values/styles.xml`, set with `style="..."` on each view:
+  - `Widget.SimpleBrowser.Button`/`Widget.SimpleBrowser.ImageButton` (the app button background;
+    `.Ds.Segment`, `.Ds.Standalone` and `.Ds.Field` are the buttons of the redesigned bar,
+    `.Ds.CursorMenu` the round buttons on the plate of the cursor menu);
+  - `Widget.SimpleBrowser.Text.*` for text sizes (`Headline`, `Title`, `Subtitle`, `Body`, `Caption`,
+    `Badge`; sizes in `values/dimens.xml`).
+- These text styles set only `textSize`: a `textAppearance` would replace the default text color of the
+  view.
+- The theme sets no widget defaults (`buttonStyle` and others), so a view without a style keeps the platform
+  look.
+- Alert dialogs are the exception: `Theme.SimpleBrowser` sets `alertDialogTheme` to
+  `ThemeOverlay.SimpleBrowser.Dialog.Alert` (the `ds_dialog_bg` window, ink text,
+  `Widget.SimpleBrowser.DialogButton` buttons, `ds_menu_row_bg` list rows). So dialogs use
+  `androidx.appcompat.app.AlertDialog`, never `android.app.AlertDialog` or `ProgressDialog`, which ignore
+  it. `DialogThemeTest` checks the day and night looks.
+- Repeated spacing values are dimens (`settings_content_padding`, `list_item_padding_*`).
+- Icons are one vector per glyph with a role name (`ic_back`, `ic_close`, `ic_favorites`…): white paths
+  and `android:tint="@color/icon_tint"`, which gives the icon color and the disabled one for a disabled view,
+  so there are no per-color copies or selectors swapping images.
+- A view that needs another color sets `app:tint` with a token (`tbColorIconSubtle` for the bookmark edit
+  and delete buttons).
+- An icon needed at another size in a `wrap_content` button gets a `layer-list` wrapper with the size, not
+  a fixed view size: the button is then rounded to pixels like other icons of that size.
+
+## Lists
+
+- Lists are `RecyclerView`s with focusable rows (`Widget.SimpleBrowser.ListItem`: focusable,
+  `list_item_bg_selector` background); there is no `ListView` left.
+- The rows of the settings are the exception: they are a form (`SettingsRowsView`, see
+  [Settings](#settings)), not a list.
+- History and downloads are lists grouped by days (`widgets/datedlist`):
+  - `DatedListAdapter`: a `ListAdapter` that builds the header rows from the items, diffed in the
+    background; act on the new rows in the `submitItems` callback;
+  - `StickyHeaderDecoration`: the pinned header of the top day with its shadow; items that are `isPinned`
+    make a group of their own before the days, like the downloads in progress;
+  - `ListDividerDecoration`: its color and height can be given;
+  - `StickyHeaderLayoutManager`: scrolls a focused row out from under the pinned header.
+- They are in a `NearestFocusRecyclerView`: focus coming into the list from another view (`nextFocus...`
+  set to the list) goes to the row nearest to that view, as in a ListView, and a focus request made while the
+  layout is pending keeps the row that got it.

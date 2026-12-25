@@ -1,0 +1,108 @@
+# Built-in player
+
+See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the video mode are described in
+[Cursor and Back](cursor-and-back.md).
+
+## Why and where
+
+- The TV shell plays the videos of pages (`PageVideo`) in a player of its own, on Media3 (ExoPlayer: HLS,
+  DASH and files), because the engines draw video into the window (1080p on a 4K TV, at a high CPU cost in
+  WebView) and the player gives it a `SurfaceView` layer of its own.
+- It is a view over the whole window of the browser activity, `PlayerScreenView`, in the process of the page
+  (normal or `:incognito`), not an activity.
+- The screen is inflated lazily from `stubPlayerScreen` (see [Lazy screens](cursor-and-back.md#lazy-screens)).
+
+## `player/NativePlayer`
+
+- No views. It wraps ExoPlayer, requests the video with the headers of the page
+  (`ExternalVideoPlayer.headers`: the Referer of its frame, the User-Agent and the cookies of the engine) and
+  tells its state as a flow.
+- **Audio focus:** the player takes the audio focus (other apps pause) and pauses when the audio output goes
+  away, for example when a Bluetooth headset disconnects (`setAudioAttributes(..., true)`,
+  `setHandleAudioBecomingNoisy(true)`).
+- **Low-RAM devices:** on `ActivityManager.isLowRamDevice` it uses a bounded `DefaultLoadControl`
+  (10 s min, 20 s max, 2 s for playback, 4 s after rebuffer, about 24 MB target buffer, no back buffer).
+- Each `NativePlayer` has its own MediaSession id (`SESSION_ID-<n>`), so two players open at the same time
+  do not collide.
+
+## MediaSession
+
+- `NativePlayer` creates a Media3 `MediaSession` for the player, so remote and media keys and system media
+  controllers can control it.
+- The session exists only while the activity is resumed: `setResumed(false)` releases it and
+  `setResumed(true)` creates it again. Media keys and controllers that the system sends to the session
+  cannot start the video in the background. The media keys of the remote reach the app itself while it is in
+  the foreground.
+
+## Keys and menu
+
+- The keys are those of the video mode (a `VideoModeController` of its own, whose host takes Down):
+  - Left and Right seek;
+  - OK plays and pauses;
+  - Down (and the Menu key, which a Shield and many TVs keep to themselves) opens the menu;
+  - Up shows the seek bar and the title for a while without changing the playback
+    (`PlayerScreenView.dispatchPlayerKey()` takes Up before the `VideoModeController` and calls
+    `VideoModeController.peek()`).
+- The menu (`PlayerTracks`, in a `PopupMenuView` of the player) has:
+  - the quality, the audio track, the subtitles and the speed;
+  - the aspect ratio of the video (`PlayerScreenView.AspectRatio`: Fit, Fill or Zoom, applied to the
+    `resizeMode` of the `PlayerView`, Fit for each video);
+  - the repeat of the video (`NativePlayer.looping`, off for each video, not for live streams).
+- The seek bar tells the menu with the hint "↓ Video settings".
+- The media keys of the remote go to the player while it is open (`BrowserShell.onMediaCommand`).
+- Back closes the menu, then the player (its callback is the highest).
+
+## Opening and closing
+
+- OK on a row of the Videos panel opens it (the video the page plays goes on from where it is; its options
+  keep the other app).
+- In the video mode, Down takes the fullscreen video of the page there, from where it is, when the engine
+  knows its stream (`PageVideosSupport.mediaVideo`: `PageVideoMatch` of what `media_controls.js` reports
+  the media plays and the videos of its frame; the seek bar shows the hint).
+- The page pauses its media (`MediaPlaybackSupport.pausePlayback`) and leaves fullscreen when the player
+  opens.
+- An error offers the video to another app.
+
+## Screen on
+
+- `PlaybackScreenOn` decides `keepScreenOn`: the screen stays on only while the video plays and there is no
+  error, and only if the keep screen on setting is on (`Config.keepScreenOn`), as for the fullscreen view of
+  a page.
+- When the fullscreen view of a page opens, the screen stays on until the page reports the media of that view,
+  unless the cached state already says its media is in fullscreen.
+
+## Lifecycle
+
+- `TvShell` forwards the activity lifecycle to the player screen.
+- `PlayerScreenView.onStop()` releases ExoPlayer and the hardware decoders while keeping the screen open. It
+  saves the video, position, track selection, speed and looping (`SuspendedPlayback`).
+- `PlayerScreenView.onStart()` restores a player released in `onStop`, paused at its saved position
+  (`playWhenReady = false`), with the saved tracks, speed and repeat.
+- `onDestroy` closes the player screen.
+
+## Autoplay
+
+- `Config.allowAutoplayMedia` (off by default) lets the media of pages start without a user gesture:
+  `BrowserController` applies it with `WebEngine.setAllowAutoplayMedia`, and WebView sets
+  `mediaPlaybackRequiresUserGesture = !config.allowAutoplayMedia`.
+
+## Frame rate
+
+- With `Config.matchFrameRate` (Appearance, Screen; TV only, off by default) the player switches the display
+  to the mode that fits the frame rate of the video track (`DisplayModeMatcher`, `FrameRateSwitcher`
+  through the window's `preferredDisplayModeId`; Media3 then asks the surface for nothing).
+- It gives the mode back when the player closes or the activity pauses.
+
+## Proxy
+
+- Media3 opens its connections itself, so the built-in player may go directly when the proxy is down
+  (see [Proxy](ui-and-settings.md#proxy)). External players get no proxy.
+
+## Tests
+
+- `NativePlayerPlaybackTest`: the MIME type of streams, the Referer, User-Agent and cookies sent with the
+  video (local HTTP server), the frame rate strategy, start position, play, pause, seek, speed, repeat and
+  release.
+- `PlayerScreenViewTest`: opening and closing, Back, the title and caption, the menu and Back, the media
+  keys, the error panel and opening the video in another app.
+- `PlayerScreenViewSessionTest`, `FrameRateSwitcherTest`, `PlaybackScreenOnTest`, `NativePlayerTest`.

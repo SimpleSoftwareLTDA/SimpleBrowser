@@ -1,0 +1,127 @@
+# Ad blocking
+
+The ad blocker lives in the `:adblock` module. The app-side glue lives in
+`browser/adblock` in `:app`. See [AGENTS.md](../../AGENTS.md) for the rules.
+
+## Module `:adblock`
+
+- A dependency of `:app` only. It is plain Kotlin without `android.*`, so its tests run on the JVM:
+  `./gradlew :adblock:testDebugUnitTest`.
+- `-PadblockLists=<dir>` also parses the real `*.txt` lists of a directory, which are not in the repository.
+- `AdblockBenchActivity` (`app/src/debug`, package `com.simplesoftware.browser.debug`), started with adb,
+  measures the blocker on the lists and requests put into its external files dir. Build it with
+  `-PdebugNotDebuggable`, because ART runs debuggable apps slower.
+
+### Parsing
+
+- `parser/FilterParser` reads lists in the Adblock Plus syntax line by line into `NetworkFilter`s and
+  `CosmeticFilter`s.
+- A filter with anything the parser does not support (an unknown option, scriptlets, procedural selectors,
+  `:has()`, entities as the only domains) is skipped whole and counted in `ParseStats` by reason.
+- `ResourceType` holds the request types as bits of a mask.
+
+### Public suffix list
+
+- `psl/PublicSuffixList` gives the site (registrable domain) of a host, used for `third-party`.
+- It loads the asset `adblock/psl.txt`, which `PublicSuffixListCompiler` makes from
+  `adblock/psl/public_suffix_list.dat` (MPL-2.0).
+- A new list is compiled with `-PupdatePsl`. The tests fail while the asset is older than the source.
+- `.gitattributes` keeps the LF line ends of that file.
+- Lookups use hash tables of offsets over the bytes, with no allocation per lookup.
+
+### Compiled engine
+
+- `FilterCompiler` turns the request filters into a `FilterEngine`: flat arrays (flags with the type bits,
+  pattern offsets into one byte pool, domain lists as sorted 64-bit hashes) and four `engine/IndexTable`s
+  (page exceptions, `important`, blocking with the important ones too, exceptions).
+- A filter is found by the hash of its host (`||host^`) or of its rarest whole token (hashed from its first
+  16 characters; urls are tokenized in their first 2048), or sits in the small bucket every request checks.
+- A filter found by a token keeps where the token is in its pattern (bits of its flags), so the pattern is
+  checked only where the url has the token.
+- The page exceptions, the exceptions and the important filters are asked only after a blocking filter matched.
+- `PatternMatcher` matches patterns without regular expressions. A regex filter first needs its required
+  literal (`RegexLiterals`) in the url, because `java.util.regex` goes through ICU and JNI on Android.
+- The engine is immutable and thread-safe (a `ThreadLocal` scratch per thread, regexes compiled lazily into an
+  `AtomicReferenceArray`). Its checks catch their own exceptions and block nothing.
+
+### Element hiding
+
+- Element hiding filters (`##`, `#@#`) go into `engine/CosmeticIndex`, built by `CosmeticCompiler`:
+  - the selectors of sites, by the hash of each domain;
+  - the generic selectors that start with a class or an id, by the hash of that name;
+  - the rest (high generic), as one list.
+- Excluded domains (`~site.com##`) and the exceptions of a site (`site.com#@#`) apply to all of them.
+  An exception without domains drops its selector everywhere.
+- `FilterEngine.hidingStyles` gives the CSS of a page (its site's selectors and the high generic ones, the
+  latter cached) in rules of 50 selectors, so one bad selector loses only its rule. It also says whether to
+  ask for the generic ones.
+- `$document`/`$elemhide` exceptions of the page give nothing; `$generichide` gives only the site's selectors.
+- `genericHidingStyles` gives the CSS of the generic selectors of the classes and ids a page has.
+
+### Engine file
+
+- `engine/EngineFile` writes the engine atomically (temporary file, fsync, rename) with a header: magic,
+  `FORMAT_VERSION`, the fingerprint of the lists, and the CRC32 of the body. It reads with bulk copies.
+- A file of another version, damaged or truncated raises `AdblockFormatException`.
+- **Raise `FORMAT_VERSION` whenever what is written changes.**
+- **Raise `FilterCompiler.VERSION` whenever the parser or the compiler give other arrays for the same lists.**
+  The app mixes it into the fingerprint of its lists, so older engine files are built again.
+
+### Benchmarks and oracle
+
+- `-PadblockLists=<dir>` with a `requests.tsv` (see `tools/adblock-corpus`) also runs `EngineBenchmarkTest`.
+- With `-PadblockOracle=<file>` it runs `OracleComparisonTest`. The oracle file holds the decisions of
+  @ghostery/adblocker for the same lists and requests, written by `tools/adblock-corpus/oracle.mjs`, which runs
+  it under node outside the repository.
+
+## App side: `browser/adblock/AdBlockService`
+
+- One per browser process (`AppContainer.adBlock`), started by `SimpleBrowser.initAdBlocking`, never in
+  `:downloads`.
+- `filesDir/adblock` holds:
+  - `lists.json` (`FilterListsStore`): the lists turned on, the address of the user's own list, and the
+    updates of each list;
+  - `lists/<id>.txt`: the downloaded lists, kept to build the engine again without the network;
+  - `engine.bin`.
+- At start it loads `engine.bin` when its fingerprint (the compiler version and the files of the enabled
+  lists) fits, else it builds the engine from the lists in the background.
+- `BrowserController` waits for the load (not a build) up to a second before restoring tabs.
+- The engine is replaced by a write of a volatile reference.
+- The service also deletes the file and the prefs of the old native library.
+
+### Lists and updates
+
+- `FilterListCatalog`: EasyList, EasyPrivacy, one regional list (the system language's by default), and the
+  user's own list.
+- `ListFetcher` downloads them with conditional requests when their `! Expires:` comes (1 to 7 days): right
+  away on the first start, otherwise 30 s after start and then every 6 h while the process lives.
+- A failed download keeps the list, its date and the engine, and is tried again after 1 h, 6 h, then a day.
+  A page of HTML counts as a failure.
+
+### Requests
+
+- Engines never ask the callbacks of a tab. The app sets `WebEngineFactory.adBlocker` (`EngineAdBlocker`,
+  implemented by `AppEngineAdBlocker` with the `HostConfigRepository` given once).
+- The decision uses the setting of the host of the tab's page, else `Config.adBlockEnabled`, and is never on
+  for the home page.
+- It is asked for every request of every tab, on the engine's threads.
+- WebView gives it the Accept header (`ResourceType.guessFromAccept`: a mask of the types a request may be,
+  never a ping) and the page of its tab. `WebViewEx` keeps the url of the main frame request before
+  `onPageStarted` comes, and the page again when a navigation becomes a download.
+- A blocked request gets an empty 403. WebView counts the blocks of the current tab only.
+- Blocked-ad counter updates are coalesced: a leading update without IPC, then bursts are published at most
+  every `BLOCKED_ADS_PUBLISH_DELAY_MS` (150 ms), without calling `canGoBack`/`canGoForward`.
+
+### Element hiding in pages
+
+- Element hiding has no setting of its own; it follows the ad blocking of the tab's page.
+- A frame of `about:blank` or `about:srcdoc` gets the selectors of that page.
+- `assets/element_hiding.js` runs in every frame: it puts the CSS of the page into one `<style>` at once, then
+  collects the classes and ids of the elements (a `MutationObserver`, batches every 50 ms, each name once, at
+  most 20000) and adds the CSS of their generic selectors. It keeps separate sets for classes and ids, stops
+  observing class/id attributes after the name limit, and parses bridge names in a single pass.
+- WebView runs it as a document start script (`WebViewElementHiding`; in `onPageStarted` and
+  `onPageFinished` where `DOCUMENT_START_SCRIPT` is missing) that asks the synchronous
+  `@JavascriptInterface` `TVBroHiding`, so the CSS is there before the elements.
+- WebView runs no such script in frames of `about:blank` and `about:srcdoc`, so the script of their parent
+  hides their elements (`api.frames`).
