@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -171,5 +172,33 @@ class SerialWriteQueueTest {
         } finally {
             workerScope.cancel()
         }
+    }
+
+    @Test
+    // Unconfined dispatcher: the flushed write and its nested deferred enqueue run synchronously
+    // inside flushSignal.complete(Unit), so this fails if the old signal is completed before the swap.
+    fun deferredEnqueueInsideFlushedWriteKeepsItsDelay() = runTest(UnconfinedTestDispatcher()) {
+        val queue = SerialWriteQueue(backgroundScope)
+        var firstRan = false
+        var secondRan = false
+        queue.enqueue(delayMs = 5_000L) {
+            firstRan = true
+            queue.enqueue(delayMs = 1_500L) { secondRan = true }
+        }
+        runCurrent()
+        assertFalse(firstRan)
+
+        queue.flush()
+        runCurrent()
+        assertTrue(firstRan)
+        assertFalse(secondRan)
+
+        advanceTimeBy(1_499L)
+        runCurrent()
+        assertFalse(secondRan)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertTrue(secondRan)
     }
 }
