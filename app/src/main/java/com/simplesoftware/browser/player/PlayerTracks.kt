@@ -34,6 +34,13 @@ object PlayerTracks {
 
     val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
+    /** The normal speed, and the speed of a video when no valid choice is stored */
+    const val NORMAL_SPEED = 1f
+
+    /** [stored], the playback speed kept from an earlier video, if it is one of [SPEEDS]; [NORMAL_SPEED] otherwise */
+    fun supportedSpeed(stored: Float?): Float =
+        if (stored != null && stored in SPEEDS) stored else NORMAL_SPEED
+
     /** Auto and the qualities the device can play; empty when there is no choice (one quality) */
     fun qualities(tracks: Tracks, parameters: TrackSelectionParameters, texts: Texts): List<Option> {
         val qualities = groups(tracks, C.TRACK_TYPE_VIDEO).flatMap { group ->
