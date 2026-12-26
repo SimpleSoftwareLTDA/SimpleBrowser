@@ -345,7 +345,9 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 
     override fun onLongPress(x: Int, y: Int) {
         webView?.let {
-            it.evaluateJavascript(Scripts.LONG_PRESS_SCRIPT) { href ->
+            // the cursor position is in pixels of the cursor surface; the WebView fills that surface
+            val script = Scripts.longPressScript(x, y, it.width, it.height)
+            it.evaluateJavascript(script) { href ->
                 val linkUrl = if (href == "null") null else href
                 //the page URL is not known yet before the first load: pass null, as the touch long press does
                 //(`Uri?.toString()` would turn it into the text "null")
