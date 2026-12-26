@@ -94,7 +94,7 @@ class WebViewExStabilityTest {
     }
 
     @Test
-    fun aDetachedViewKeepsItsThumbnail() {
+    fun aDetachedViewReturnsNullThumbnail() {
         val activity = activity()
         val webView = webView(activity)
         giveSize(webView, 800, 600)
@@ -122,8 +122,16 @@ class WebViewExStabilityTest {
     }
 
     @Test
-    fun aViewWithoutSizeHasNoThumbnail() {
-        val webView = webView(activity())
+    fun anAttachedViewWithoutSizeHasNoThumbnail() {
+        val activity = activity()
+        val container = FrameLayout(activity)
+        activity.setContentView(container)
+        val webView = webView(activity)
+        container.addView(webView, FrameLayout.LayoutParams(0, 0))
+        assertEquals(true, webView.isAttachedToWindow)
+        assertEquals(0, webView.width)
+        assertEquals(0, webView.height)
+
         assertNull(webView.renderThumbnail(null))
     }
 }

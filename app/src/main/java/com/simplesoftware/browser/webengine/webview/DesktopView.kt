@@ -18,6 +18,8 @@ internal class DesktopView(private val webView: WebView) {
     private var viewportScript: ScriptHandler? = null
     /** The client hints of the system, kept before the first change */
     private var systemUserAgentMetadata: UserAgentMetadata? = null
+    /** Whether the client hints of the system were already read (or failed to be read) */
+    private var systemMetadataAttempted = false
 
     /**
      * @param userAgent the User-Agent the user chose in place of the one of the view, null for the one of the
@@ -27,7 +29,8 @@ internal class DesktopView(private val webView: WebView) {
         val settings = webView.settings
         //the metadata of the system is kept before the User-Agent changes, which may change what WebView gives
         val metadataSupported = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
-        val system = if (!metadataSupported) null else systemUserAgentMetadata ?: readSystemUserAgentMetadata(settings)
+        val system = if (!metadataSupported) null else systemUserAgentMetadata
+            ?: if (systemMetadataAttempted) null else readSystemUserAgentMetadata(settings)
         //null gives the system User-Agent back
         settings.userAgentString = userAgent ?: if (desktop) DesktopUserAgent.from(systemUserAgent(webView)) else null
         if (system != null) {
@@ -45,12 +48,15 @@ internal class DesktopView(private val webView: WebView) {
      * example the one of Fire OS) report the feature as supported and then throw. The hints of the system
      * are then left as they are, and the desktop view still changes the User-Agent and the viewport.
      */
-    private fun readSystemUserAgentMetadata(settings: WebSettings): UserAgentMetadata? =
-        try {
+    private fun readSystemUserAgentMetadata(settings: WebSettings): UserAgentMetadata? {
+        //read at most once, before the User-Agent changes: a later read could give the metadata of the desktop view
+        systemMetadataAttempted = true
+        return try {
             WebSettingsCompat.getUserAgentMetadata(settings).also { systemUserAgentMetadata = it }
         } catch (_: RuntimeException) {
             null
         }
+    }
 
     private fun desktopMetadata(system: UserAgentMetadata): UserAgentMetadata {
         val builder = UserAgentMetadata.Builder(system)

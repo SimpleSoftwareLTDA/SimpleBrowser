@@ -44,6 +44,25 @@ class TabUiHostExternalAppTest {
     }
 
     @Test
+    fun anIntentUrlWithoutTheEndMarkerThrowsUriSyntaxExceptionAndStartsNothing() {
+        val activity = activity()
+        //an intent: url whose #Intent; section has no ";end" is rejected with URISyntaxException
+        val url = "intent://example.com/#Intent;scheme=https;action=android.intent.action.VIEW"
+        val thrown = try {
+            Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            null
+        } catch (e: Exception) {
+            e
+        }
+        assertTrue("thrown: " + thrown, thrown is java.net.URISyntaxException)
+
+        TabUiHost.openInExternalApp(activity, url)
+
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(activity.getString(R.string.external_app_open_error), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
     fun aWellFormedIntentUrlStartsTheResolvedAppWithTheBrowsableCategory() {
         val activity = activity()
         registerHandler(activity, ComponentName("com.other.app", "com.other.app.Viewer"))

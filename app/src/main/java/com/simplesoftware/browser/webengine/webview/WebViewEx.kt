@@ -215,8 +215,8 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(true)
             setNeedInitialFocus(false)
-            //as in Chrome: passive HTTP content (images, media) still loads on HTTPS pages, while active
-            //HTTP content (scripts, frames) stays blocked
+            //a browser does not control the content it renders: the compatibility mode lets WebView apply
+            //its own compatibility policy for mixed content, which depends on the WebView version
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
             if (config.webEngineDebug) {
