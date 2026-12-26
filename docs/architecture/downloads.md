@@ -42,7 +42,11 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - `HttpDownloads` requests files (redirects followed by hand, cookies only to the host of the site, no content
   encoding).
 - A download is resumable when the server gives byte ranges and its size. Pause keeps the file (pending in
-  MediaStore on Android 11+), and resume asks for the rest with Range and If-Range (`decideRange`).
+  MediaStore on Android 11+), and resume asks for the rest with Range and If-Range (`decideRange`), and only when
+  the partial file has a validator of its version: its strong ETag, else its Last-Modified (`ifRangeValidator`).
+  Without a validator no Range is sent, and the whole file is downloaded again. A 206 or 416 whose ETag,
+  Last-Modified or size differs from the stored one (a server that ignored If-Range) also starts the file again
+  (`responseIsOtherVersion`), so the rest of another version is never appended to the partial file.
 - Cookies are never stored: resume and "Download again" take them from the engine of the current tab
   (`BrowserShell.Host.downloadCommands`).
 - Incognito downloads keep no `referer` (the page they came from).
