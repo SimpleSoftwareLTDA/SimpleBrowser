@@ -1,6 +1,9 @@
 package com.simplesoftware.browser.utils
 
+import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import android.provider.Browser
 import com.simplesoftware.browser.webengine.PageVideo
 import com.simplesoftware.browser.webengine.PageVideo.Kind
@@ -9,15 +12,76 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowPackageManager
 
 @RunWith(RobolectricTestRunner::class)
 class ExternalVideoPlayerTest {
     private val video = PageVideo("https://cdn.example.com/hls/master.m3u8?t=1", Kind.HLS, title = "A film",
         pageUrl = "https://player.example.com/embed/42", userAgent = "UA/1.0")
+
+    private fun activity(): Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+
+    /** Makes [name] a player app that takes ACTION_VIEW intents of the https scheme and the [mimeType] */
+    private fun registerPlayer(activity: Activity, name: String, mimeType: String): ComponentName {
+        val component = ComponentName("com.player.$name", "com.player.$name.PlayerActivity")
+        val packageManager: ShadowPackageManager = shadowOf(activity.packageManager)
+        packageManager.addActivityIfNotPresent(component)
+        val filter = IntentFilter(Intent.ACTION_VIEW).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addDataScheme("https")
+            addDataType(mimeType)
+        }
+        packageManager.addIntentFilterForActivity(component, filter)
+        return component
+    }
+
+    @Test
+    fun aSpecificMimeTypeAPlayerTakesOpensWithThatType() {
+        val activity = activity()
+        registerPlayer(activity, "hls", "application/x-mpegURL")
+        registerPlayer(activity, "any", "video/*")
+
+        assertTrue(ExternalVideoPlayer.open(activity, video, "a=1"))
+
+        val started = shadowOf(activity).nextStartedActivity
+        assertNotNull(started)
+        assertEquals("application/x-mpegURL", started.type)
+        assertEquals(video.url, started.dataString)
+    }
+
+    @Test
+    fun aSpecificMimeTypeNoPlayerTakesFallsBackToAnyVideo() {
+        val activity = activity()
+        registerPlayer(activity, "any", "video/*")
+
+        assertTrue(ExternalVideoPlayer.open(activity, video, "a=1"))
+
+        val started = shadowOf(activity).nextStartedActivity
+        assertNotNull(started)
+        assertEquals("video/*", started.type)
+        assertEquals(video.url, started.dataString)
+        assertEquals("A film", started.getStringExtra("title"))
+        assertEquals("a=1", started.getBundleExtra(Browser.EXTRA_HEADERS)!!.getString("Cookie"))
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
+    fun noPlayerForEitherTypeFailsWithoutStartingAnything() {
+        val activity = activity()
+
+        assertFalse(ExternalVideoPlayer.open(activity, video, null))
+        assertFalse(ExternalVideoPlayer.open(activity, PageVideo("https://a.com/v/movie", Kind.FILE), null))
+
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
 
     @Test
     fun theIntentHasTheTypeTheTitleAndTheHeaders() {

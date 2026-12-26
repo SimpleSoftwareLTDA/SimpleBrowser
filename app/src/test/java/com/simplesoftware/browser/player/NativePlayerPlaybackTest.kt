@@ -151,7 +151,7 @@ class NativePlayerPlaybackTest {
     }
 
     @Test
-    fun speedAndRepeatAreKeptUntilTheNextVideo() {
+    fun speedIsKeptForTheNextVideoAndRepeatUntilTheNextVideo() {
         player.open(localVideo(), cookies = null)
         assertEquals(1f, player.speed)
         assertFalse(player.looping)
@@ -162,11 +162,11 @@ class NativePlayerPlaybackTest {
         player.looping = false
         assertFalse(player.looping)
         player.looping = true
-        //each video starts at the normal speed and without repeat
+        //the next video starts at the speed chosen last, and without repeat
         val first = player.exoPlayer
         player.open(localVideo("other.mp4"), cookies = null)
         assertNotSame(first, player.exoPlayer)
-        assertEquals(1f, player.speed)
+        assertEquals(1.5f, player.speed)
         assertFalse(player.looping)
     }
 
