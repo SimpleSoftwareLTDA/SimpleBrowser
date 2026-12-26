@@ -27,6 +27,7 @@ class Config(val prefs: SharedPreferences, private val credentialsPrefs: SharedP
         const val HOME_URL_ALIAS = "about:home"
         const val KEEP_SCREEN_ON_KEY = "keep_screen_on"
         const val MATCH_FRAME_RATE_KEY = "match_frame_rate"
+        const val PLAYER_PLAYBACK_SPEED_KEY = "player_playback_speed"
         const val PAGE_VIDEO_HINT_KEY = "page_video_hint"
         /** When true, analog stick / hat axes from generic motion events are not translated to DPAD keys. */
         const val DISABLE_MOTION_AXES_DPAD_NAVIGATION_KEY = "disable_motion_axes_dpad_navigation"
@@ -133,6 +134,22 @@ class Config(val prefs: SharedPreferences, private val credentialsPrefs: SharedP
         get() = prefs.getBoolean(MATCH_FRAME_RATE_KEY, false)
         set(value) {
             prefs.edit().putBoolean(MATCH_FRAME_RATE_KEY, value).apply()
+        }
+
+    /**
+     * The playback speed the user chose last in the built-in player, as stored; null while none was chosen.
+     * A value of another type (a damaged or foreign prefs file) counts as none.
+     */
+    var playerPlaybackSpeed: Float?
+        get() = try {
+            if (prefs.contains(PLAYER_PLAYBACK_SPEED_KEY)) prefs.getFloat(PLAYER_PLAYBACK_SPEED_KEY, 1f) else null
+        } catch (e: ClassCastException) {
+            null
+        }
+        set(value) {
+            prefs.edit().apply {
+                if (value == null) remove(PLAYER_PLAYBACK_SPEED_KEY) else putFloat(PLAYER_PLAYBACK_SPEED_KEY, value)
+            }.apply()
         }
 
     /** The TV tells about a found video of the page that starts to play in the page (the hint plate) */

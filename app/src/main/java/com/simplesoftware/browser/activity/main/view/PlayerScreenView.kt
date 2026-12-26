@@ -127,7 +127,7 @@ class PlayerScreenView @JvmOverloads constructor(
         vb.tvTitle.text = ExternalVideoPlayer.title(video)
         vb.tvCaption.text = PageVideoRowText.caption(video)
         matchFrameRate = AppContext.provideConfig().matchFrameRate
-        //each video starts fitted, as it starts at the normal speed and without repeat
+        //each video starts fitted, as it starts without repeat (at the speed chosen last)
         aspectRatio = AspectRatio.FIT
         player.open(video, callback.cookies(video.url), startPosition, ownFrameRate = matchFrameRate)
         vb.vPlayer.player = player.exoPlayer
@@ -208,7 +208,8 @@ class PlayerScreenView @JvmOverloads constructor(
             playWhenReady = false,
         )
         saved.trackSelection?.let(player::setTrackSelection)
-        if (saved.speed != 1f) player.setSpeed(saved.speed)
+        //the speed of the suspended video, which may be the normal one while another speed is kept for new videos
+        if (saved.speed != player.speed) player.setSpeed(saved.speed)
         if (saved.looping) player.looping = true
         vb.vPlayer.player = player.exoPlayer
         stateJob?.cancel()
