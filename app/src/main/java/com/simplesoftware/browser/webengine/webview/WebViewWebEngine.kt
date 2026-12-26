@@ -332,7 +332,9 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 
     override fun onLongPress(x: Int, y: Int) {
         webView?.let {
-            it.evaluateJavascript(Scripts.LONG_PRESS_SCRIPT) { href ->
+            // the cursor position is in pixels of the cursor surface; the WebView fills that surface
+            val script = Scripts.longPressScript(x, y, it.width, it.height)
+            it.evaluateJavascript(script) { href ->
                 val linkUrl = if (href == "null") null else href
                 webViewCallback.onContextMenu(
                     it.currentOriginalUrl.toString(),
