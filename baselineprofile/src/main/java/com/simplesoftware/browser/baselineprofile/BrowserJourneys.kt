@@ -39,7 +39,11 @@ internal object BrowserJourneys {
 
     private fun MacrobenchmarkScope.exists(name: String): Boolean = device.hasObject(id(name))
 
-    private fun MacrobenchmarkScope.isTvInterface(): Boolean = exists("rlActionBar")
+    /**
+     * On TV, `rlActionBar` starts hidden (`View.GONE`) so UiAutomator does not report it until Back opens
+     * the bar. On phone, `vPhoneBar` is visible whenever not in fullscreen.
+     */
+    private fun MacrobenchmarkScope.isTvInterface(): Boolean = exists("flWebViewContainer") && !exists("vPhoneBar")
 
     /** Cold start of MainActivity from the launcher, until the first frame and the browser UI are there. */
     fun MacrobenchmarkScope.coldStart() {

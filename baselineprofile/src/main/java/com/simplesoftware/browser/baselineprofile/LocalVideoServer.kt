@@ -69,25 +69,56 @@ internal class LocalVideoServer : Closeable {
         val total = video.size
         val match = range?.let { RANGE.matchEntire(it) }
         if (match == null) {
-            out.write((headers("200 OK", "video/mp4", total.toLong()) + "Accept-Ranges: bytes\r\n").toByteArray())
+            out.write(headers("200 OK", "video/mp4", total.toLong(), "Accept-Ranges: bytes").toByteArray())
             if (!headOnly) out.write(video)
             return
         }
-        val start = match.groupValues[1].toIntOrNull() ?: 0
-        val end = match.groupValues[2].toIntOrNull()?.coerceAtMost(total - 1) ?: (total - 1)
-        if (start > end || start >= total) {
+        val byteRange = parseByteRange(match.groupValues[1], match.groupValues[2], total)
+        if (byteRange == null) {
             out.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$total\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
             return
         }
+        val start = byteRange.first
+        val end = byteRange.last
         out.write(
-            (headers("206 Partial Content", "video/mp4", (end - start + 1).toLong()) +
-                "Accept-Ranges: bytes\r\nContent-Range: bytes $start-$end/$total\r\n").toByteArray()
+            headers(
+                "206 Partial Content",
+                "video/mp4",
+                (end - start + 1).toLong(),
+                "Accept-Ranges: bytes",
+                "Content-Range: bytes $start-$end/$total",
+            ).toByteArray()
         )
         if (!headOnly) out.write(video, start, end - start + 1)
     }
 
-    private fun headers(status: String, type: String, length: Long) =
-        "HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: $length\r\nConnection: close\r\n\r\n"
+    private fun parseByteRange(startGroup: String, endGroup: String, total: Int): IntRange? {
+        if (total <= 0) return null
+        if (startGroup.isEmpty() && endGroup.isEmpty()) return null
+        if (startGroup.isEmpty()) {
+            val suffix = endGroup.toLongOrNull() ?: return null
+            if (suffix <= 0L) return null
+            val start = (total.toLong() - suffix).coerceAtLeast(0L).toInt()
+            return start until total
+        }
+        val start = startGroup.toLongOrNull() ?: return null
+        if (start >= total.toLong()) return null
+        val maxEnd = (total - 1).toLong()
+        val end = if (endGroup.isEmpty()) maxEnd else (endGroup.toLongOrNull()?.coerceAtMost(maxEnd) ?: return null)
+        if (start > end) return null
+        return start.toInt()..end.toInt()
+    }
+
+    private fun headers(status: String, type: String, length: Long, vararg extra: String): String =
+        buildString {
+            append("HTTP/1.1 ").append(status).append("\r\n")
+            append("Content-Type: ").append(type).append("\r\n")
+            append("Content-Length: ").append(length).append("\r\n")
+            for (header in extra) {
+                append(header).append("\r\n")
+            }
+            append("Connection: close\r\n\r\n")
+        }
 
     override fun close() {
         closed = true
