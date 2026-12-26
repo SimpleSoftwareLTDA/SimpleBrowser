@@ -16,7 +16,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   `WebEngine` interface and `WebEngineFactory`.
 - Common code must not check which engine is active either. Engine-specific behavior goes through
   `WebEngineProviderCallback` hooks:
-  - incognito data isolation and cleanup;
+  - whether incognito is supported, and cleanup of its page data;
   - clearing the data of one site with `clearSiteData`/`supportsSiteDataClearing`;
   - failure to create a view;
   - `supportsSetting` for settings only some engines have (see `EngineSpecificSetting`);
@@ -25,12 +25,26 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - `BrowserTab.webEngine` is created lazily; check `isWebEngineCreated` before touching the engines of all
   tabs.
 
+### Incognito profiles
+
+- Incognito mode keeps cookies, storage, cache and geolocation permissions in the WebView profile
+  `incognito` (`WebViewProfiles`, `MULTI_PROFILE`). Normal browsing uses the default profile. Both run
+  in the one process of the app.
+- A `WebViewEx` is given its profile before anything else is done with it. Cookies of a tab come from
+  the `CookieManager` of that profile.
+- Leaving incognito closes its tabs, then deletes the profile. WebView refuses to delete a profile that
+  is still loaded, so the data are wiped in place and the leftover profile is deleted at the next start
+  (`WebViewProfiles.prepare`, from engine `initialize`).
+- Directories left by the versions that ran incognito in `:incognito` are deleted at process start
+  (files only).
+- Without `MULTI_PROFILE` incognito is not offered: the toggle shows a message, and a session left on
+  from an older WebView returns to normal mode.
+
 ### Asynchronous startup
 
-- `SimpleBrowser.onCreate` calls `WebEngineFactory.warmUp(this)` in the normal browser process (not in the
-  incognito process and not while incognito mode is on).
-- `MainActivity` calls `WebEngineFactory.warmUp(this)` after `prepareIncognitoProcess()` in incognito
-  mode. In normal mode the warm-up already started in `SimpleBrowser.onCreate` (no-op there).
+- `SimpleBrowser.onCreate` calls `WebEngineFactory.warmUp(this)` in the process of the app (also while
+  incognito mode is on, when the WebView supports profiles).
+- `MainActivity` calls `WebEngineFactory.warmUp(this)` as well (no-op if it already started).
 - The WebView engine's `warmUp` calls `WebViewStartup`, which starts WebView asynchronously once per
   process with `WebViewCompat.startUpWebView` on a background executor
   (`setShouldRunUiThreadStartUpTasks(false)`). Failures are logged and ignored.
@@ -42,8 +56,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   the JS interfaces, and `clearHistory()` only when the tab is closed permanently.
 - `WebViewWebEngine.dropView` tears the view down before destroying it.
 - Clearing the cache uses a temporary WebView created with the application context, destroyed in a
-  `finally` block (`clearWebViewCache`), in `WebViewWebEngine`, `WebViewIncognitoData` and
-  `WebViewSiteData`.
+  `finally` block (`clearWebViewCache`), in `WebViewWebEngine`, `WebViewProfiles` and
+  `WebViewSiteData`. The temporary view is given the profile of the mode shown.
 - `WebViewEx.currentOriginalUrl` is `@Volatile`, because it is read from WebView's background threads.
 - `onConsoleMessage` logging is gated behind debug flags, and blocked-ad urls are reported only in debug
   builds.
@@ -106,9 +120,10 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   not the `SimpleBrowser` instance) also holds the application-wide `appScope` and `tabWrites`, a
   `SerialWriteQueue` through which all tab database and file writes go: they run one by one and are not
   cancelled with the activity or the model.
-- Code that exits the process (`exitProcess`) waits for `tabWrites.awaitPending()` first, asynchronously.
-  To exit (and optionally restart) when `MainActivity` finishes, call
-  `SimpleBrowser.exitProcessAfterMainActivityFinish`.
+- Switching between normal and incognito mode finishes the current activity and starts the other one in
+  the same process, after `tabWrites.awaitPending()` and `ActiveModelsRepository.releaseAll()`.
+- To restart when `MainActivity` finishes (a setting such as the interface mode), call
+  `SimpleBrowser.restartMainActivityAfterFinish`.
 
 ## Shells: the TV and the phone UI
 
@@ -347,8 +362,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   ones come first, weigh their id.
 - Syncs run one at a time in all processes (a mutex and a lock on `channels.lock`).
 - They run when `MainActivity` stops (after `tabWrites`, so the thumbnails are written), when a setting
-  changes, and in `:downloads` when a download is done (`Mode.UPDATE_EXISTING`: its prefs may be stale, so
-  it only refreshes a channel that is there).
+  changes, and when a download is done (`Mode.UPDATE_EXISTING`: it only refreshes a channel that is there).
 - Posters are drawn by the app (`ChannelPosters`, in `noBackupFilesDir` like the secret of the links: the
   posters of tabs show the open pages; favicons only from the app's cache, no network; a file named by a hash
   of what it shows, since the launcher keeps images by uri).
@@ -359,7 +373,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   switches to its tab (`channelTabIntent`), and a download tile goes to `ChannelLaunchActivity`, which
   checks the HMAC token of the link (a secret file of the app) and opens the file as OK on its row does, else
   the downloads screen.
-- The provider and that activity run in `:downloads`, so the launcher does not start the browser.
+- The provider and that activity run in the process of the app.
 
 ## Proxy
 
@@ -379,8 +393,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   at once.
 - The engine applies `AppProxy.settings` in `initialize`, before any tab loads: WebView with
   `ProxyController` (`WebViewProxy`, no `DIRECT` rule; it checks the rules itself).
-- **Never touch `ProxyController` or `WebViewFeature` before `initialize`**: they load WebView, and the
-  incognito process must give it its data directory first.
+- **Never touch `ProxyController` before `initialize`**: it loads WebView. Feature checks of the engine
+  may run earlier (`supportsIncognito`).
 - The engine answers the login request of the proxy with the saved login unless it was refused
   (`WebViewEx.onReceivedHttpAuthRequest` for the proxy host).
 - The app's own requests (filter lists, updates, favicons, downloads) open connections with `AppProxy.open`,

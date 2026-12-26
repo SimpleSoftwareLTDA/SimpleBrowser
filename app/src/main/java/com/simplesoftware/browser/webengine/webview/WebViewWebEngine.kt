@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import androidx.appcompat.app.AlertDialog
@@ -81,7 +80,10 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 
     override fun getWebEngineName(): String = "WebView"
 
-    override fun getCookies(url: String): String? = CookieManager.getInstance().getCookie(url)
+    /** Where the pages of the tab keep their data: the default profile, or the incognito one */
+    private val profile = WebViewProfiles.profileName(tab.incognito)
+
+    override fun getCookies(url: String): String? = WebViewProfiles.cookieManager(profile).getCookie(url)
 
     override fun isSameSession(internalRepresentation: Any): Boolean {
         return internalRepresentation == webView
@@ -205,7 +207,7 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
     @Throws(Exception::class)
     override fun getOrCreateView(activityContext: Context): View {
         if (webView == null) {
-            val webView = WebViewEx(activityContext, webViewCallback, jsInterface)
+            val webView = WebViewEx(activityContext, webViewCallback, jsInterface, profile)
             if (appliedView != SiteView.MOBILE || appliedUserAgent != null) webView.setSiteView(appliedView, appliedUserAgent)
             cursorLayout = CursorLayout(activityContext).apply {
                 addView(webView)
@@ -565,6 +567,8 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         init {
             WebEngineFactory.registerProvider(WebEngineProvider("WebView", object : WebEngineProviderCallback {
                 override suspend fun initialize(context: Context, webViewContainer: ViewGroup) {
+                    //before any WebView of the tabs is created
+                    WebViewProfiles.prepare()
                     //before any WebView of the tabs loads a page
                     AppProxy.settings?.let { WebViewProxy.apply(it) }
                 }
@@ -589,20 +593,18 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                     return (webViewPackage?.packageName ?: "unknown") + ":" + (webViewPackage?.versionName ?: "unknown")
                 }
 
-                override fun prepareIncognitoProcess() {
-                    WebViewIncognitoData.prepareIncognitoProcess()
-                }
+                override fun supportsIncognito(): Boolean = WebViewProfiles.isSupported
 
                 override fun warmUp(context: Context) {
                     WebViewStartup.default.start(context)
                 }
 
-                override suspend fun clearIncognitoBrowsingData(context: Context) {
-                    WebViewIncognitoData.clearBrowsingData(context)
+                override suspend fun clearIncognitoData(context: Context) {
+                    WebViewProfiles.clearIncognito(context)
                 }
 
-                override suspend fun deleteIncognitoData() {
-                    WebViewIncognitoData.deleteData()
+                override fun onBrowsingModeChanged() {
+                    WebViewPagePermissions.clearGrants()
                 }
 
                 override fun supportsSiteDataClearing(): Boolean = true
@@ -657,7 +659,10 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 /**
  * Clears the app WebView cache without leaking the temporary [WebView] or an Activity context.
  */
-internal fun clearWebViewCache(context: Context, createWebView: (Context) -> WebView = ::WebView) {
+internal fun clearWebViewCache(
+    context: Context,
+    createWebView: (Context) -> WebView = { WebViewProfiles.cacheView(it) },
+) {
     val tempWebView = createWebView(context.applicationContext)
     try {
         tempWebView.clearCache(true)

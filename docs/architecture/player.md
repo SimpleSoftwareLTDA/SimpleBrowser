@@ -8,8 +8,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
 - The TV shell plays the videos of pages (`PageVideo`) in a player of its own, on Media3 (ExoPlayer: HLS,
   DASH and files), because the engines draw video into the window (1080p on a 4K TV, at a high CPU cost in
   WebView) and the player gives it a `SurfaceView` layer of its own.
-- It is a view over the whole window of the browser activity, `PlayerScreenView`, in the process of the page
-  (normal or `:incognito`), not an activity.
+- It is a view over the whole window of the browser activity, `PlayerScreenView`, not an activity.
 - The screen is inflated lazily from `stubPlayerScreen` (see [Lazy screens](cursor-and-back.md#lazy-screens)).
 
 ## `player/NativePlayer`
@@ -28,7 +27,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
   beginning goes on from its saved position (checked against the duration once it is known). A video is known
   by the host of its page, the address of its frame without the fragment, the title of its frame and the path
   of its address without the query, else by the address of the page or of the video; only the 100 videos used
-  last are kept. The incognito process keeps none. A player restored after the activity stopped
+  last are kept. Incognito mode keeps none. A player restored after the activity stopped
   goes back to the position it stopped at.
 - Each `NativePlayer` has its own MediaSession id (`SESSION_ID-<n>`), so two players open at the same time
   do not collide.

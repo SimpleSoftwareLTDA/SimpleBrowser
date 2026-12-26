@@ -25,13 +25,13 @@ class AppContainer(context: Context) {
     /** Tabs database and files writes */
     val tabWrites = SerialWriteQueue(appScope)
 
-    /** Commands to the download service, which runs in its own process */
+    /** Commands to the download service of this process */
     val downloadService by lazy { DownloadServiceClient(appContext) }
 
     /** Engine states and thumbnails of tabs */
     val tabFiles = TabFilesStore(context.filesDir, context.cacheDir)
 
-    /** The ad blocker of the browser processes (started by SimpleBrowser; never in the process of downloads) */
+    /** The ad blocker of the app (started by SimpleBrowser) */
     val adBlock by lazy {
         AdBlockService(File(appContext.filesDir, "adblock"), appScope, AppContext.provideConfig(), {
             PublicSuffixList.load(appContext.assets.open("adblock/psl.txt").use { it.readBytes() })

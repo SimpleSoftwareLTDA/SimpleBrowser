@@ -76,8 +76,7 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
 
 ## App side: `browser/adblock/AdBlockService`
 
-- One per browser process (`AppContainer.adBlock`), started by `SimpleBrowser.initAdBlocking`, never in
-  `:downloads`.
+- One per process of the app (`AppContainer.adBlock`), started by `SimpleBrowser.initAdBlocking`.
 - `filesDir/adblock` holds:
   - `lists.json` (`FilterListsStore`): the lists turned on, the address of the user's own list, and the
     updates of each list;

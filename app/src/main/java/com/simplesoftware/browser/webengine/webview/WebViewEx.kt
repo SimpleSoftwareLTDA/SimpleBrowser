@@ -73,7 +73,13 @@ import java.util.UUID
  * Copyright (c) 2016 Fedir Tsapana.
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-open class WebViewEx(context: Context, val callback: Callback, val jsInterface: AndroidJSInterface) : WebView(context) {
+/** [profile]: the WebView profile of the pages of this view ([WebViewProfiles]), null for the default one */
+open class WebViewEx(
+    context: Context,
+    val callback: Callback,
+    val jsInterface: AndroidJSInterface,
+    val profile: String? = WebViewProfiles.profileNameOfShown(),
+) : WebView(context) {
     companion object {
         val TAG = WebViewEx::class.java.simpleName
         const val WEB_VIEW_TAG = "Simple Browser WebView"
@@ -106,6 +112,8 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
         }
     }
 
+    //first of all: WebView takes a profile only before anything else is done with the view
+    private val profileAssigned = true.also { WebViewProfiles.assign(this, profile) }
     private var virtualCursorMode: Boolean = true
     private var webChromeClient_: WebChromeClient
     private var fullscreenViewCallback: WebChromeClient.CustomViewCallback? = null

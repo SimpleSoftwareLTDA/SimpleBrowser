@@ -30,7 +30,7 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * Starts and controls downloads in [DownloadService] (its own process) on behalf of the
+ * Starts and controls downloads in [DownloadService] on behalf of the
  * [activity]: asks for the needed permissions, inserts the database row of a new download and
  * sends the commands. The service is bound while the activity is started and needs it ([DownloadServiceNeed]);
  * commands sent meanwhile bind it until they are delivered. New files go to the folder the user chose
@@ -227,8 +227,8 @@ class DownloadLauncher(
     }
 
     /**
-     * The read end of a pipe the [input] is copied to, for the service process. If this process
-     * dies or the input fails, the service gets an error at the end of the pipe.
+     * The read end of a pipe the [input] is copied to. If the input fails, the service gets an error
+     * at the end of the pipe.
      */
     private fun pipe(input: InputStream): ParcelFileDescriptor {
         val (readEnd, writeEnd) = ParcelFileDescriptor.createReliablePipe()

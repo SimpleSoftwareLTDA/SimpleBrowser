@@ -150,7 +150,6 @@
             </intent-filter>
         </activity>
         <activity android:name=".activity.IncognitoModeMainActivity"
-            android:process=":incognito"
             android:exported="false"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name_short"
@@ -161,10 +160,8 @@
             android:name="android.webkit.WebView.MetricsOptOut"
             android:value="true" />
 
-        <!-- its own process: the downloads go on while the browser switches to or from incognito -->
         <service
             android:name=".service.downloads.DownloadService"
-            android:process=":downloads"
             android:foregroundServiceType="dataSync"
             android:exported="false"/>
 
@@ -178,18 +175,15 @@
                 android:resource="@xml/provider_paths"/>
         </provider>
 
-        <!-- the posters of the home screen channels, read by the launcher (see ChannelPostersProvider);
-             in the small process of the downloads, so a launcher loading posters does not start the browser -->
+        <!-- the posters of the home screen channels, read by the launcher (see ChannelPostersProvider) -->
         <provider
             android:name=".channels.ChannelPostersProvider"
             android:authorities="${applicationId}.channelposters"
-            android:process=":downloads"
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
         <!-- a tile of the downloads channel of the home screen opens its file (see ChannelLaunchActivity) -->
         <activity
             android:name=".channels.ChannelLaunchActivity"
-            android:process=":downloads"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"

@@ -4,18 +4,18 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ## Process and service
 
-- `DownloadService` runs in its own process (`:downloads`, see the manifest), so downloads go on while the
-  browser switches between its normal and `:incognito` processes (which kill each other), and both can start
-  them.
-- `SimpleBrowser.onCreate` initializes only the database and the notification channel there, and nothing in
-  processes the app does not know (`AppProcesses`: an unreadable process name is taken for the browser).
-- The browser processes reach it through `AppContainer.downloadService` (`DownloadServiceClient`):
+- `DownloadService` runs in the process of the app, so downloads go on while the browser switches between
+  normal and incognito mode.
+- `SimpleBrowser.onCreate` initializes nothing in processes the app does not know (`AppProcesses`: an
+  unreadable process name is taken for the app).
+- The browser reaches it through `AppContainer.downloadService` (`DownloadServiceClient`):
   `DownloadCommands` (start, cancel, pause, resume) in `Message`s of a `Messenger`, which wait until the
-  service is bound.
+  service is bound. The service is in the same process, so a read end of a pipe in a command is the
+  service's after it is sent.
 - The activity keeps it bound only while it is started and a download is in progress or a downloads screen or
   panel is shown (`DownloadServiceNeed`). A row a dead process left in progress counts, so the service starts
-  and marks it. Otherwise the process does not run.
-- While a browser is bound, the service is started too (`onBind`/`onRebind`). It stops itself only when
+  and marks it. Otherwise the service does not stay bound.
+- While the browser is bound, the service is started too (`onBind`/`onRebind`). It stops itself only when
   nothing is bound, running or waiting for the database (`stopIfIdle`, a second after the last `onUnbind`).
   The launcher unbinds right after it sends a command, and a service that was only bound was destroyed before
   it handled it (its successor took the new row for one a dead process left).
@@ -27,15 +27,13 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   in progress, paused, done, failed, cancelled; `error` keeps a reason (see `Download.Error`).
 - The service writes the progress every second and the end. On its start it makes the downloads a dead process
   left in progress paused (resumable) or failed.
-- `AppDatabase` is opened with multi-instance invalidation, so the Room flows of the browser processes see
-  these writes. `DownloadsModel` turns them into `DownloadItem` snapshots with speeds and `DownloadEvent`s
-  (a download ended).
+- `DownloadsModel` turns the Room flows into `DownloadItem` snapshots with speeds and `DownloadEvent`s
+  (a download ended). The database is opened without multi-instance invalidation: only this process writes it.
 
-## Data that cannot cross processes
+## Engine and blob data
 
-- Responses a web engine fetched itself and blob data cannot cross processes. The launcher copies them into a
-  reliable pipe whose read end goes with the start command (its own copy is closed without a status, see
-  `DownloadServiceClient`). A cut pipe fails the download.
+- Responses a web engine fetched itself and blob data are copied into a reliable pipe whose read end goes
+  with the start command. A cut pipe fails the download.
 
 ## HTTP and resuming
 
@@ -67,8 +65,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 - Files go to the public Downloads directory, or to a folder the user chose (Settings, Advanced) with the
   picker of the Storage Access Framework (`utils/DownloadFolder`).
-- The chosen folder is a tree uri in `Config.downloadFolderUri` with a persisted grant, which the downloads
-  process shares. The option is there only where some app takes `ACTION_OPEN_DOCUMENT_TREE`; many TVs have none.
+- The chosen folder is a tree uri in `Config.downloadFolderUri` with a persisted grant. The option is there
+  only where some app takes `ACTION_OPEN_DOCUMENT_TREE`; many TVs have none.
 - The folder goes with each start and resume command (`DownloadCommands.KEY_FOLDER`, as the proxy does).
 - `DownloadLauncher` sends it only while the grant is kept and the folder is there (a removed USB drive);
   else it tells the user and the file goes to Downloads.
@@ -93,8 +91,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ## Proxy
 
-- The downloads process does not see later changes of the settings: the proxy goes with each start and resume
-  command (`DownloadCommands.KEY_PROXY`) and stays with that download (`HttpDownloadTask`).
+- A download keeps the proxy it was started with: the proxy goes with each start and resume command
+  (`DownloadCommands.KEY_PROXY`) and stays with that download (`HttpDownloadTask`).
 - See [Proxy](ui-and-settings.md#proxy).
 
 ## Screens

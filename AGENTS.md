@@ -110,7 +110,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 - **Main thread:** `BrowserTab` is read and changed on the main thread only. Keep blocking I/O and heavy work
   off the main thread, especially in WebView callbacks (`shouldInterceptRequest` runs on a background
   thread), `:adblock` engine access, Room queries and bitmap decoding.
-- **Exit:** code that exits the process waits for `tabWrites.awaitPending()` first.
+- **Mode switch:** switching between normal and incognito mode waits for `tabWrites.awaitPending()` first.
 - **Data access:** go through the repositories of `AppContainer.data`, never through DAOs.
 - **Downloads:** go through `utils/DownloadFiles` for the file of a download; `Download.filepath` has three
   kinds. See [Downloads](docs/architecture/downloads.md).
@@ -124,7 +124,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 - **Ad-block engine file:** raise `EngineFile.FORMAT_VERSION` whenever what is written changes, and
   `FilterCompiler.VERSION` whenever the parser or compiler output changes for the same lists.
 - **WebView startup:** never touch `ProxyController` or `WebViewFeature` before `WebEngineFactory`
-  `initialize`: they load WebView, and the incognito process must set its data directory first. WebView is
+  `initialize` unless the call is the engine asking whether a feature is supported. WebView is
   warmed up asynchronously (`WebEngineFactory.warmUp`, `WebViewStartup`).
 - **WebView lifecycle:** tear a WebView down with `WebViewEx.teardown(clearHistory)` before `destroy()`,
   and destroy temporary WebViews used to clear the cache. Release memory in `MainActivity.onTrimMemory`.
@@ -133,8 +133,9 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 - **Proxy:** the app's own requests open connections with `AppProxy.open`, never `URL.openConnection()`,
   and never put the proxy login on a request. See [Proxy](docs/architecture/ui-and-settings.md#proxy).
 - **Flavors:** built-in auto-update is only for `generic`. Do not enable it on `google` or `foss`.
-- **Processes:** the browser runs in the normal process or `:incognito` (they kill each other), and downloads
-  run in `:downloads`. Do not assume shared in-memory state across processes.
+- **Processes:** the browser, incognito mode and downloads run in the one process of the app. Incognito
+  pages keep their data in a WebView profile (`MULTI_PROFILE`). Library processes whose name is the
+  package plus a suffix still initialize nothing (`AppProcesses`).
 - **Language:** all code, comments, documentation and default UI strings are in English.
 - **Lifecycle:** release `WebView`, `ExoPlayer`, `ValueAnimator`, coroutines and listeners when their
   owner goes away.
@@ -153,7 +154,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 - **Built-in player:** Media3/ExoPlayer, `MediaSession`, audio focus, lifecycle, frame rate.
   [player.md](docs/architecture/player.md)
 - **Ad blocking:** `:adblock` engine and `AdBlockService`. [adblock.md](docs/architecture/adblock.md)
-- **Downloads:** `:downloads` process, folders, file kinds. [downloads.md](docs/architecture/downloads.md)
+- **Downloads:** download service, folders, file kinds. [downloads.md](docs/architecture/downloads.md)
 - **Phone sync:** pairing, encrypted channel, bookmarks and files. [sync.md](docs/architecture/sync.md)
 - **Site view and site settings:** desktop/tablet/mobile view per host, User-Agent.
   [ui-and-settings.md](docs/architecture/ui-and-settings.md#site-view-and-site-settings)

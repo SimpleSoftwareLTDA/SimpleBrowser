@@ -11,8 +11,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
 /**
- * The proxy of all WebViews of the process ([ProxyController], one for the process). It loads the WebView
- * provider, so it is never used before the incognito process gave WebView its data directory.
+ * The proxy of all WebViews of the process ([ProxyController], one for the process).
  */
 object WebViewProxy {
     private const val TAG = "WebViewProxy"

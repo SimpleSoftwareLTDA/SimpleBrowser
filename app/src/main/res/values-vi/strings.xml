@@ -75,6 +75,7 @@
   <string name="toggle_keep_screen_on">Luôn bật màn hình</string>
   <string name="direct_navigation_mode_title">Chế độ điều hướng trực tiếp</string>
   <string name="direct_navigation_mode_message">Điều hướng trực tiếp ẩn con trỏ trên màn hình và gửi phím từ điều khiển từ xa hoặc tay cầm chơi game thẳng tới trang web, để các trang hỗ trợ tiêu điểm TV hoặc bàn phím có thể làm nổi bật liên kết và điều khiển.\n\nĐể thoát: nhấn Quay lại trên điều khiển TV hoặc giữ nút B trên tay cầm.\n\nChế độ này hoạt động tốt nhất với công cụ WebView: WebView hỗ trợ di chuyển tiêu điểm trong trang bằng D-pad.</string>
+  <string name="incognito_needs_newer_webview">Chế độ ẩn danh cần Android System WebView mới hơn.</string>
   <string name="incognito_mode">Chế độ ẩn danh</string>
   <string name="incognito_mode_hint">Giờ đây, bạn có thể duyệt web một cách riêng tư và những người khác sử dụng thiết bị này sẽ không thấy hoạt động của bạn. Simple Browser sẽ không lưu lịch sử duyệt web, cookie, dữ liệu trang web và thông tin bạn đã nhập vào biểu mẫu.\n\nTuy nhiên, các tệp tải xuống và dấu trang vẫn sẽ được lưu. Hoạt động của bạn có thể vẫn hiển thị với các trang web bạn truy cập, tổ chức của bạn hoặc nhà cung cấp dịch vụ internet.</string>
   <string name="don_t_show_again">Không hiển thị lại</string>

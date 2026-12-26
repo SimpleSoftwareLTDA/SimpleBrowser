@@ -24,8 +24,8 @@ import java.io.RandomAccessFile
  *
  * A sync makes the channels of the given kinds what the settings say: an enabled one is created when missing
  * and gets its programs, a disabled one is deleted (also when the app lost its prefs: channels are found by
- * their internal id, nothing is kept about them). Syncs run one at a time, also across the processes of the
- * app (a lock file), so two of them never create a channel twice.
+ * their internal id, nothing is kept about them). Syncs run one at a time (a mutex and a lock file), so two
+ * of them never create a channel twice.
  */
 object HomeChannels {
     private const val TAG = "HomeChannels"
@@ -33,11 +33,11 @@ object HomeChannels {
     private val mutex = Mutex()
 
     enum class Mode {
-        /** Creates and deletes channels as the settings say (the browser processes) */
+        /** Creates and deletes channels as the settings say */
         FULL,
         /**
-         * Only refreshes the programs of channels that exist (the downloads process, whose prefs may be stale:
-         * it never brings back a channel the user turned off)
+         * Only refreshes the programs of channels that exist (a finished download: it never brings back a
+         * channel the user turned off)
          */
         UPDATE_EXISTING
     }
@@ -147,7 +147,7 @@ object HomeChannels {
         return result
     }
 
-    /** One sync at a time in all processes of the app (the mutex covers the threads of this one) */
+    /** One sync at a time (the mutex covers the threads of this process) */
     private inline fun <T> withProcessLock(context: Context, block: () -> T): T {
         RandomAccessFile(File(context.noBackupFilesDir, "channels.lock"), "rw").use { file ->
             val lock = file.channel.lock()

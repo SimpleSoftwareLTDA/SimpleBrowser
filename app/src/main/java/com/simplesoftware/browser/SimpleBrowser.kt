@@ -16,12 +16,11 @@ import com.simplesoftware.browser.activity.main.MainActivity
 import com.simplesoftware.browser.singleton.FaviconsPool
 import com.simplesoftware.browser.utils.UpdateChecker
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
-import com.simplesoftware.browser.webengine.webview.WebViewWebEngine
+import com.simplesoftware.browser.webengine.webview.WebViewProfiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.net.CookieHandler
 import java.net.CookieManager
-import kotlin.system.exitProcess
 
 /**
  * Created by PDT on 09.09.2016.
@@ -36,12 +35,11 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
             get() = instance.container
 
         /**
-         * Exits the process (after the pending tab writes) when MainActivity is destroyed next time,
-         * and starts it again if [restartMainActivity].
+         * Starts [MainActivity] again when it is destroyed next time, after the pending tab writes.
+         * Used when a setting needs a fresh activity (the interface mode).
          */
-        fun exitProcessAfterMainActivityFinish(restartMainActivity: Boolean = false) {
-            instance.needToExitProcessAfterMainActivityFinish = true
-            instance.needRestartMainActivityAfterExitingProcess = restartMainActivity
+        fun restartMainActivityAfterFinish() {
+            instance.needRestartMainActivityAfterFinish = true
         }
 
         const val CHANNEL_ID_DOWNLOADS: String = "downloads"
@@ -52,8 +50,7 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
     lateinit var container: AppContainer
         private set
 
-    private var needToExitProcessAfterMainActivityFinish = false
-    private var needRestartMainActivityAfterExitingProcess = false
+    private var needRestartMainActivityAfterFinish = false
     override fun onCreate() {
         Log.i(TAG, "onCreate")
         super.onCreate()
@@ -77,14 +74,10 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
         AppContext.init(this, Config(getSharedPreferences(MAIN_PREFS_NAME, MODE_PRIVATE),
             getSharedPreferences(Config.CREDENTIALS_PREFS_NAME, MODE_PRIVATE)))
 
-        val downloadsProcess = process == AppProcesses.Kind.DOWNLOADS
-        ProxySetup.start(AppContext.provideConfig(), browserProcess = !downloadsProcess)
+        ProxySetup.start(AppContext.provideConfig())
 
-        if (downloadsProcess) {
-            //the process of DownloadService needs the database and the notification channel only
-            initNotificationChannels()
-            return
-        }
+        //files only: leftover directories of the versions that ran incognito in a process of its own
+        WebViewProfiles.deleteLegacyIncognitoDirectories(this)
 
         initWebEngineStuff()
         initAdBlocking()
@@ -103,7 +96,7 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
 
         registerActivityLifecycleCallbacks(this)
 
-        if (!AppProcesses.isIncognitoProcess(this) && !AppContext.provideConfig().incognitoMode) {
+        if (!AppContext.provideConfig().incognitoMode || WebEngineFactory.supportsIncognito()) {
             WebEngineFactory.warmUp(this)
         }
     }
@@ -112,7 +105,6 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
         val config = AppContext.provideConfig()
         if (config.appVersionCodeMark == BuildConfig.VERSION_CODE) return
         Log.i(TAG, "App version code changed from ${config.appVersionCodeMark} to ${BuildConfig.VERSION_CODE}")
-        config.appVersionCodeMark = BuildConfig.VERSION_CODE
         container.appScope.launch(Dispatchers.IO) {
             UpdateChecker.clearTempFilesIfAny(this@SimpleBrowser)
         }
@@ -168,18 +160,14 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
 
     override fun onActivityDestroyed(activity: Activity) {
         Log.i(TAG, "onActivityDestroyed: " + activity.javaClass.simpleName)
-        if (needToExitProcessAfterMainActivityFinish && activity is MainActivity) {
+        if (needRestartMainActivityAfterFinish && activity is MainActivity) {
+            needRestartMainActivityAfterFinish = false
             container.appScope.launch {
-                //tabs state saved on activity pause should not be lost
                 container.tabWrites.awaitPending()
-                Log.i(TAG, "onActivityDestroyed: exiting process")
-                if (needRestartMainActivityAfterExitingProcess) {
-                    Log.i(TAG, "onActivityDestroyed: restarting main activity")
-                    val intent = Intent(this@SimpleBrowser, MainActivity::class.java)
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    startActivity(intent)
-                }
-                exitProcess(0)
+                Log.i(TAG, "onActivityDestroyed: restarting main activity")
+                val intent = Intent(this@SimpleBrowser, MainActivity::class.java)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                startActivity(intent)
             }
         }
     }

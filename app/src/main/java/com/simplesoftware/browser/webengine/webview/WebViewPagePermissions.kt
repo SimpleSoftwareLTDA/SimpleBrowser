@@ -25,8 +25,11 @@ class WebViewPagePermissions(private val host: Host) {
     }
 
     companion object {
-        /** The resources the user allowed, by origin; for the life of the process, incognito has its own */
+        /** The resources the user allowed, by origin; for the life of the current mode of the process */
         private val granted = HashMap<String, MutableSet<String>>()
+
+        /** Drops the grants when the browser switches between normal and incognito mode */
+        internal fun clearGrants() = granted.clear()
 
         internal fun clearGrantsForTests() = granted.clear()
 

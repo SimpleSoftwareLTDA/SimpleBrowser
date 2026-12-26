@@ -4,11 +4,9 @@ import android.os.Bundle
 import android.util.Log
 import androidx.appcompat.app.AlertDialog
 import com.simplesoftware.browser.R
-import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.activity.main.MainActivity
 
-//Same as MainActivity but runs in separate process
-//and store all WebView data separately
+/** Same as [MainActivity], shown while incognito mode is on. The pages keep their data in a WebView profile. */
 class IncognitoModeMainActivity: MainActivity() {
     companion object {
         private val TAG = MainActivity::class.java.simpleName
@@ -17,16 +15,10 @@ class IncognitoModeMainActivity: MainActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Log.d(TAG, "onCreate")
         super.onCreate(savedInstanceState)
+        if (isFinishing) return
         if (!config.incognitoModeHintSuppress) {
             showIncognitoModeHintDialog()
         }
-    }
-
-    override fun onDestroy() {
-        if (isFinishing) {
-            SimpleBrowser.exitProcessAfterMainActivityFinish()
-        }
-        super.onDestroy()
     }
 
     private fun showIncognitoModeHintDialog() {

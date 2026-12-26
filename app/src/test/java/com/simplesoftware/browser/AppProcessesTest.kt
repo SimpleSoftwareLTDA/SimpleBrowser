@@ -4,6 +4,8 @@ import android.content.ComponentName
 import com.simplesoftware.browser.AppProcesses.Kind
 import com.simplesoftware.browser.activity.IncognitoModeMainActivity
 import com.simplesoftware.browser.activity.main.MainActivity
+import com.simplesoftware.browser.channels.ChannelLaunchActivity
+import com.simplesoftware.browser.channels.ChannelPostersProvider
 import com.simplesoftware.browser.service.downloads.DownloadService
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -16,43 +18,47 @@ class AppProcessesTest {
     private val pkg = "com.simplesoftware.browser.gecko"
 
     @Test
-    fun theBrowserProcessesAreInitialized() {
-        assertEquals(Kind.BROWSER, AppProcesses.kindOf(pkg, pkg))
-        assertEquals(Kind.BROWSER, AppProcesses.kindOf("$pkg:incognito", pkg))
+    fun theAppProcessIsInitialized() {
+        assertEquals(Kind.APP, AppProcesses.kindOf(pkg, pkg))
     }
 
     @Test
-    fun theDownloadsProcessIsKnown() {
-        assertEquals(Kind.DOWNLOADS, AppProcesses.kindOf("$pkg:downloads", pkg))
+    fun leftoverProcessNamesAreNotTheApp() {
+        assertEquals(Kind.OTHER, AppProcesses.kindOf("$pkg:incognito", pkg))
+        assertEquals(Kind.OTHER, AppProcesses.kindOf("$pkg:downloads", pkg))
     }
 
     @Test
-    fun theProcessesOfGeckoViewAreNotTheApps() {
+    fun theProcessesOfLibrariesAreNotTheApps() {
         for (suffix in listOf("tab_disable_art_image_9", "isolatedTab_disable_art_image_0", "gpu_disable_art_image_",
                 "socket_disable_art_image_", "crashhelper_disable_art_image_", "media", "utility_disable_art_image_")) {
             assertEquals(suffix, Kind.OTHER, AppProcesses.kindOf("$pkg:$suffix", pkg))
         }
     }
 
-    /** A name that could not be read, or one of another package, must not leave the browser uninitialized */
+    /** A name that could not be read, or one of another package, must not leave the app uninitialized */
     @Test
-    fun unknownNamesAreTakenForTheBrowser() {
-        assertEquals(Kind.BROWSER, AppProcesses.kindOf("", pkg))
-        assertEquals(Kind.BROWSER, AppProcesses.kindOf("java", pkg))
-        assertEquals(Kind.BROWSER, AppProcesses.kindOf("com.simplesoftware.browser", pkg))
+    fun unknownNamesAreTakenForTheApp() {
+        assertEquals(Kind.APP, AppProcesses.kindOf("", pkg))
+        assertEquals(Kind.APP, AppProcesses.kindOf("java", pkg))
+        assertEquals(Kind.APP, AppProcesses.kindOf("com.simplesoftware.browser", pkg))
     }
 
     @Test
-    fun theSuffixesAreThoseOfTheManifest() {
+    fun everyComponentRunsInTheAppProcess() {
         val context = RuntimeEnvironment.getApplication()
         val pm = context.packageManager
-        val incognito = pm.getActivityInfo(ComponentName(context, IncognitoModeMainActivity::class.java), 0).processName
-        val downloads = pm.getServiceInfo(ComponentName(context, DownloadService::class.java), 0).processName
-        val browser = pm.getActivityInfo(ComponentName(context, MainActivity::class.java), 0).processName
-        assertEquals(context.packageName + AppProcesses.INCOGNITO_SUFFIX, incognito)
-        assertEquals(context.packageName + AppProcesses.DOWNLOADS_SUFFIX, downloads)
-        assertEquals(Kind.BROWSER, AppProcesses.kindOf(browser, context.packageName))
-        assertEquals(Kind.BROWSER, AppProcesses.kindOf(incognito, context.packageName))
-        assertEquals(Kind.DOWNLOADS, AppProcesses.kindOf(downloads, context.packageName))
+        val app = context.packageName
+        val names = listOf(
+            pm.getActivityInfo(ComponentName(context, MainActivity::class.java), 0).processName,
+            pm.getActivityInfo(ComponentName(context, IncognitoModeMainActivity::class.java), 0).processName,
+            pm.getServiceInfo(ComponentName(context, DownloadService::class.java), 0).processName,
+            pm.getActivityInfo(ComponentName(context, ChannelLaunchActivity::class.java), 0).processName,
+            pm.getProviderInfo(ComponentName(context, ChannelPostersProvider::class.java), 0).processName,
+        )
+        for (name in names) {
+            assertEquals(app, name)
+            assertEquals(Kind.APP, AppProcesses.kindOf(name, app))
+        }
     }
 }

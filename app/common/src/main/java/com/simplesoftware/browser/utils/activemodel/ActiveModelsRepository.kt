@@ -74,6 +74,14 @@ object ActiveModelsRepository {
     }
   }
 
+  /** Drops every model, so the next activity of this process starts with a fresh browser core */
+  @MainThread
+  fun releaseAll() {
+    val models = holdersMap.values.map { it.activeModel }
+    holdersMap.clear()
+    models.forEach { it.clear() }
+  }
+
   @MainThread
   fun markAsNeedlessAllModelsUsedBy(user: Any) {
     val iterator = holdersMap.iterator()

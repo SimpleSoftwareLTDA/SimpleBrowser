@@ -78,6 +78,7 @@
         <item>Světlý</item>
         <item>Tmavý</item>
     </array>
+    <string name="incognito_needs_newer_webview">Anonymní režim vyžaduje novější Android System WebView.</string>
     <string name="incognito_mode">Anonymní režim</string>
     <string name="incognito_mode_hint">Nyní můžete prohlížet soukromě a ostatní lidé, kteří toto zařízení používají, neuvidí vaši aktivitu. Simple Browser nebude ukládat historii prohlížení, soubory cookie a data webů ani informace zadané do formulářů.\n\nStažené soubory a záložky se však uloží. Vaše aktivita může být stále viditelná pro navštěvované weby, vaši organizaci nebo poskytovatele internetových služeb.</string>
     <string name="don_t_show_again">Znovu nezobrazovat</string>

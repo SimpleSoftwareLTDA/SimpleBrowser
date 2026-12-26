@@ -117,8 +117,7 @@ class DownloadsTracker {
 }
 
 /**
- * The downloads of the browser processes: the download service (in its own process) writes them
- * to the database, this model observes it.
+ * The downloads of the browser: the download service writes them to the database, this model observes it.
  */
 class DownloadsModel : ActiveModel() {
     private val tracker = DownloadsTracker()
