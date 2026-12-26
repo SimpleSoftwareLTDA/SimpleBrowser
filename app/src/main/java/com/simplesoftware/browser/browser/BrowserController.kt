@@ -306,16 +306,29 @@ class BrowserController : ActiveModel() {
         pausedTab = null
         pausedTabUrl = null
         activityStopped = false
-        currentTab.value?.webEngine?.onResume()
+        val tab = currentTab.value ?: return
+        if (tab.isWebEngineCreated && tab.webEngine.getView() == null) {
+            // The engine view was dropped while paused (for example, the OS killed the renderer):
+            // recreate and restore it cleanly instead of calling onResume() on a missing view.
+            tab.loading = false
+            changeTab(tab)
+            publishState()
+        } else {
+            tab.webEngine.onResume()
+        }
     }
 
     fun onActivityPause() {
         currentTab.value?.apply {
             webEngine.onPause()
-            onPause()
-            pausedTab = this
-            pausedTabUrl = url
-            saveTab(this@apply, defer = !activityStopped)
+            // Preserve the last valid savedState if the view was already dropped (e.g. renderer killed while paused).
+            val hasView = webEngine.getView() != null
+            if (hasView) {
+                onPause()
+                pausedTab = this
+                pausedTabUrl = url
+            }
+            saveTab(this@apply, withFiles = hasView, defer = !activityStopped)
         }
     }
 

@@ -201,6 +201,54 @@ class BrowserControllerEventsTest {
     }
 
     @Test
+    fun currentTabWithViewDroppedWhilePausedIsRestoredOnResume() {
+        val tab = open("https://a.com/")
+        tab.callback.onPageStarted("https://a.com/")
+        assertTrue(state.loading)
+        controller.onActivityPause()
+        val savedBeforeDrop = tab.savedState
+        val saveCountBeforeDrop = tab.fakeEngine.saveStateCount
+        // Simulate WebViewWebEngine dropping the view without onEngineViewLost when the OS kills the renderer.
+        tab.fakeEngine.engineView = null
+        tab.fakeEngine.callback = null
+        tab.fakeEngine.loadedUrls.clear()
+        tab.fakeEngine.log.clear()
+
+        // A repeated pause while the view is missing must not overwrite savedState with an empty state.
+        controller.onActivityPause()
+        assertEquals(saveCountBeforeDrop, tab.fakeEngine.saveStateCount)
+        assertEquals(savedBeforeDrop, tab.savedState)
+
+        controller.onActivityResume()
+
+        assertTrue(tab.fakeEngine.engineView != null)
+        assertSame(host.tabsContainer, tab.fakeEngine.parent)
+        assertEquals(listOf("pause", "restoreState", "attach"), tab.fakeEngine.log)
+        assertTrue(tab.fakeEngine.loadedUrls.isEmpty())
+        assertFalse(tab.loading)
+        assertFalse(state.loading)
+    }
+
+    @Test
+    fun currentTabWithViewDroppedWhilePausedReloadsWhenNoSavedState() {
+        val tab = open("https://a.com/")
+        controller.onActivityPause()
+        tab.savedState = null
+        tab.wvStateFileName = null
+        tab.fakeEngine.engineView = null
+        tab.fakeEngine.callback = null
+        tab.fakeEngine.loadedUrls.clear()
+        tab.fakeEngine.log.clear()
+
+        controller.onActivityResume()
+
+        assertTrue(tab.fakeEngine.engineView != null)
+        assertSame(host.tabsContainer, tab.fakeEngine.parent)
+        assertTrue(tab.fakeEngine.log.contains("attach"))
+        assertEquals(listOf("https://a.com/"), tab.fakeEngine.loadedUrls)
+    }
+
+    @Test
     fun pageFinishUpdatesTheUrl() {
         val tab = open("https://a.com/")
         tab.fakeEngine.loadedUrls += "https://a.com/redirected"
