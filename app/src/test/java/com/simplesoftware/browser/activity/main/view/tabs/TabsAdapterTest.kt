@@ -31,9 +31,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 class TabsAdapterTest {
@@ -41,6 +44,7 @@ class TabsAdapterTest {
     private lateinit var db: AppDatabase
     private lateinit var originalDelegate: FaviconsPool.DatabaseDelegate
     private lateinit var originalFetcher: FaviconsPool.Fetcher
+    private val faviconStored = ConcurrentHashMap<String, CountDownLatch>()
 
     @Before
     fun setUp() {
@@ -51,7 +55,12 @@ class TabsAdapterTest {
         File(FaviconsPool.favIconsDir()).deleteRecursively()
         originalDelegate = FaviconsPool.databaseDelegate
         originalFetcher = FaviconsPool.fetcher
-        FaviconsPool.databaseDelegate = object : FaviconsPool.DatabaseDelegate {}
+        faviconStored.clear()
+        FaviconsPool.databaseDelegate = object : FaviconsPool.DatabaseDelegate {
+            override suspend fun setFavicon(host: String, fileName: String) {
+                faviconStoredLatch(host).countDown()
+            }
+        }
     }
 
     @After
@@ -204,14 +213,17 @@ class TabsAdapterTest {
             val detachedHolder = adapter.onCreateViewHolder(parent, 0)
             adapter.onBindViewHolder(detachedHolder, 0)
             awaitLatch(fetchStarted)
+            // Join the in-flight load while fetch is gated: a later FaviconsPool.get can
+            // return from the cache before store() and the shared deferred finish.
+            val slowLoad = startPoolLoad("https://slow.example/")
             releaseFetch.countDown()
-            // Cache is filled on IO before FaviconsPool.get returns and before the holder applies
-            // the bitmap on Main, so wait for the drawable the assertion actually checks.
-            awaitPoolLoad("https://slow.example/")
+            awaitLatch(faviconStoredLatch("slow.example"))
+            awaitLatch(slowLoad.done)
+            slowLoad.failure.get()?.let { throw it }
             awaitHolderFavicon(detachedHolder, fetchedIcon)
             assertSame(fetchedIcon, holderFavicon(detachedHolder))
 
-            // Verify onViewRecycled prevents pending async updates for another uncached host
+            // Recycle clears boundTab, so a load that finishes later must not apply a stale icon
             val recycleFetchStarted = CountDownLatch(1)
             val recycledIcon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
             FaviconsPool.fetcher = FaviconsPool.Fetcher {
@@ -225,9 +237,11 @@ class TabsAdapterTest {
             adapter.onBindViewHolder(detachedHolder, 1)
             awaitLatch(recycleFetchStarted)
             adapter.onViewRecycled(detachedHolder)
+            val recycleLoad = startPoolLoad("https://recycle.example/")
             recycleGate.countDown()
-            // Wait until the shared load finishes and Main has run, so a missed cancel would apply.
-            awaitPoolLoad("https://recycle.example/")
+            awaitLatch(faviconStoredLatch("recycle.example"))
+            awaitLatch(recycleLoad.done)
+            recycleLoad.failure.get()?.let { throw it }
             idleMain()
             assertNotSame(recycledIcon, holderFavicon(detachedHolder))
         } finally {
@@ -243,10 +257,42 @@ class TabsAdapterTest {
 
     private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
 
-    /** Waits until FaviconsPool.get returns: cache is filled earlier, during the disk store. */
-    private fun awaitPoolLoad(url: String) {
-        runBlocking { FaviconsPool.get(url) }
-        idleMain()
+    private fun faviconStoredLatch(host: String) =
+        faviconStored.getOrPut(host) { CountDownLatch(1) }
+
+    /**
+     * Starts FaviconsPool.get on a worker while the fetch is still gated, so this waiter joins
+     * the in-flight load. get() returns immediately on a cache hit and would not wait for store().
+     */
+    private fun startPoolLoad(url: String): PoolLoad {
+        val load = PoolLoad()
+        load.worker = thread(name = "favicon-pool-load") {
+            try {
+                runBlocking { FaviconsPool.get(url) }
+            } catch (t: Throwable) {
+                load.failure.set(t)
+            } finally {
+                load.done.countDown()
+            }
+        }
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (!load.done.await(0, TimeUnit.MILLISECONDS)) {
+            val state = load.worker.state
+            if (state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING ||
+                state == Thread.State.BLOCKED) {
+                return load
+            }
+            assertTrue("Timed out waiting for favicon load to start", System.currentTimeMillis() < deadline)
+            idleMain()
+            Thread.sleep(10)
+        }
+        return load
+    }
+
+    private class PoolLoad {
+        lateinit var worker: Thread
+        val done = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
     }
 
     private fun awaitHolderFavicon(holder: TabsAdapter.TabViewHolder, expected: Bitmap, timeoutMs: Long = 5_000L) {
