@@ -487,7 +487,7 @@
   <string name="settings_desktop">桌面版</string>
   <string name="settings_tablet">平板版</string>
   <string name="settings_mobile">移动版</string>
-  <string name="settings_site_view_summary_tv">适用于没有单独设置的网站。自动：在电视上为平板版</string>
+  <string name="settings_site_view_summary_tv">适用于没有单独设置的网站。自动：在电视上为移动版</string>
   <string name="settings_site_view_summary_phone">适用于没有单独设置的网站。自动：在手机上为移动版</string>
   <string name="settings_user_agent">User-Agent</string>
   <string name="settings_user_agent_summary">浏览器向网站表明身份的方式。自动：依网站视图</string>

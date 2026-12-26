@@ -535,7 +535,7 @@
   <string name="settings_desktop">מחשב</string>
   <string name="settings_tablet">טאבלט</string>
   <string name="settings_mobile">נייד</string>
-  <string name="settings_site_view_summary_tv">לאתרים בלי בחירה משלהם. אוטומטי: טאבלט בטלוויזיה</string>
+  <string name="settings_site_view_summary_tv">לאתרים בלי בחירה משלהם. אוטומטי: נייד בטלוויזיה</string>
   <string name="settings_site_view_summary_phone">לאתרים בלי בחירה משלהם. אוטומטי: נייד בטלפון</string>
   <string name="settings_user_agent">User-Agent</string>
   <string name="settings_user_agent_summary">איך הדפדפן מציג את עצמו לאתרים. אוטומטי: לפי תצוגת האתר</string>

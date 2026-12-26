@@ -80,10 +80,10 @@ class BrowserController : ActiveModel() {
     var viewHost: TabViewHost? = null
     /**
      * The site view of sites without their own: the activity sets it from the interface it shows
-     * (tablet on TV, mobile on phones)
+     * (mobile on TV and on phones)
      */
     @Volatile
-    var interfaceSiteView = SiteView.TABLET
+    var interfaceSiteView = SiteView.MOBILE
 
     private val _currentTabState = MutableStateFlow(CurrentTabState())
     val currentTabState: StateFlow<CurrentTabState> = _currentTabState.asStateFlow()

@@ -572,7 +572,7 @@
     <string name="settings_desktop">Desktop</string>
     <string name="settings_tablet">Tablet</string>
     <string name="settings_mobile">Mobile</string>
-    <string name="settings_site_view_summary_tv">For sites without their own choice. Auto: tablet on a TV</string>
+    <string name="settings_site_view_summary_tv">For sites without their own choice. Auto: mobile on a TV</string>
     <string name="settings_site_view_summary_phone">For sites without their own choice. Auto: mobile on a phone</string>
     <!-- the User-Agent sent to all sites; Auto follows the site view -->
     <string name="settings_user_agent">User-Agent</string>

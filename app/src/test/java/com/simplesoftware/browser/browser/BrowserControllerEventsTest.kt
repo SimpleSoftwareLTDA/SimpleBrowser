@@ -382,30 +382,33 @@ class BrowserControllerEventsTest {
     @Test
     fun hostsCanHaveEachOfTheThreeViews() {
         val tab = open("https://a.com/")
-        assertEquals(SiteView.TABLET, state.siteView)
+        assertEquals(SiteView.MOBILE, state.siteView)
         awaitWrite(controller.setSiteView(tab, SiteView.DESKTOP))
         assertEquals(SiteView.DESKTOP, tab.fakeEngine.view)
         assertEquals(SiteView.DESKTOP, state.siteView)
         assertEquals(SiteView.DESKTOP.code, runBlocking { db.hostsDao().findByHostName("a.com") }!!.siteView)
+        awaitWrite(controller.setSiteView(tab, SiteView.TABLET))
+        assertEquals(SiteView.TABLET, tab.fakeEngine.view)
+        assertEquals(SiteView.TABLET.code, runBlocking { db.hostsDao().findByHostName("a.com") }!!.siteView)
         awaitWrite(controller.setSiteView(tab, SiteView.MOBILE))
         assertEquals(SiteView.MOBILE, tab.fakeEngine.view)
-        assertEquals(SiteView.MOBILE.code, runBlocking { db.hostsDao().findByHostName("a.com") }!!.siteView)
+        assertNull(runBlocking { db.hostsDao().findByHostName("a.com") }!!.siteView)
     }
 
     @Test
     fun siteViewOfAHostIsKeptOnlyWhileItDiffersFromTheDefault() {
         val tab = open("https://a.com/")
-        assertEquals(SiteView.TABLET, tab.fakeEngine.view)
-        tab.fakeEngine.log.clear()
-        awaitWrite(controller.setSiteView(tab, SiteView.MOBILE))
         assertEquals(SiteView.MOBILE, tab.fakeEngine.view)
-        assertEquals(listOf("reload"), tab.fakeEngine.log)
-        assertEquals(SiteView.MOBILE, state.siteView)
-        assertFalse(state.siteViewIsDefault)
-        assertEquals(SiteView.MOBILE.code, runBlocking { db.hostsDao().findByHostName("a.com") }!!.siteView)
-
+        tab.fakeEngine.log.clear()
         awaitWrite(controller.setSiteView(tab, SiteView.TABLET))
         assertEquals(SiteView.TABLET, tab.fakeEngine.view)
+        assertEquals(listOf("reload"), tab.fakeEngine.log)
+        assertEquals(SiteView.TABLET, state.siteView)
+        assertFalse(state.siteViewIsDefault)
+        assertEquals(SiteView.TABLET.code, runBlocking { db.hostsDao().findByHostName("a.com") }!!.siteView)
+
+        awaitWrite(controller.setSiteView(tab, SiteView.MOBILE))
+        assertEquals(SiteView.MOBILE, tab.fakeEngine.view)
         assertTrue(state.siteViewIsDefault)
         assertNull(runBlocking { db.hostsDao().findByHostName("a.com") }!!.siteView)
     }
@@ -413,13 +416,13 @@ class BrowserControllerEventsTest {
     @Test
     fun defaultSiteViewSettingWinsOverTheInterface() {
         val tab = open("https://a.com/")
-        assertEquals(SiteView.TABLET, tab.fakeEngine.view)
-        tab.fakeEngine.log.clear()
-        config.defaultSiteView = SiteView.MOBILE
-        controller.onSiteViewSettingsChanged()
         assertEquals(SiteView.MOBILE, tab.fakeEngine.view)
+        tab.fakeEngine.log.clear()
+        config.defaultSiteView = SiteView.TABLET
+        controller.onSiteViewSettingsChanged()
+        assertEquals(SiteView.TABLET, tab.fakeEngine.view)
         assertEquals(listOf("reload"), tab.fakeEngine.log)
-        assertEquals(SiteView.MOBILE, state.siteView)
+        assertEquals(SiteView.TABLET, state.siteView)
         config.defaultSiteView = null
     }
 
@@ -438,7 +441,7 @@ class BrowserControllerEventsTest {
             assertEquals(listOf("reload"), current.fakeEngine.log)
             assertFalse("reload" in first.fakeEngine.log)
             //the site view stays
-            assertEquals(SiteView.TABLET, current.fakeEngine.view)
+            assertEquals(SiteView.MOBILE, current.fakeEngine.view)
         } finally {
             config.userAgent = null
         }
@@ -472,12 +475,12 @@ class BrowserControllerEventsTest {
     @Test
     fun pageInTheViewOfAnotherHostLoadsAgainOnce() {
         val tab = open("https://a.com/")
-        awaitWrite(controller.setSiteView(tab, SiteView.MOBILE))
+        awaitWrite(controller.setSiteView(tab, SiteView.TABLET))
         //going back to a page of another host, which the engine did not switch the view for
         tab.fakeEngine.loadedUrls += "https://b.com/"
         tab.fakeEngine.log.clear()
         tab.callback.onPageStarted("https://b.com/")
-        assertEquals(SiteView.TABLET, tab.fakeEngine.view)
+        assertEquals(SiteView.MOBILE, tab.fakeEngine.view)
         assertEquals(listOf("reload"), tab.fakeEngine.log)
         //the page loaded again redirects back by its view: no second reload
         tab.fakeEngine.loadedUrls += "https://a.com/"

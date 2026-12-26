@@ -251,7 +251,7 @@ class Config(val prefs: SharedPreferences, private val credentialsPrefs: SharedP
         }
 
     /**
-     * The site view of sites without their own; null follows the interface (tablet on TV, mobile on phones).
+     * The site view of sites without their own; null follows the interface (mobile on TV and on phones).
      * The choice of older versions (desktop or mobile) is kept. Can be read from any thread.
      */
     var defaultSiteView: SiteView?

@@ -535,7 +535,7 @@
   <string name="settings_desktop">Компьютерный</string>
   <string name="settings_tablet">Планшетный</string>
   <string name="settings_mobile">Мобильный</string>
-  <string name="settings_site_view_summary_tv">Для сайтов без собственного выбора. Авто: планшетный на телевизоре</string>
+  <string name="settings_site_view_summary_tv">Для сайтов без собственного выбора. Авто: мобильный на телевизоре</string>
   <string name="settings_site_view_summary_phone">Для сайтов без собственного выбора. Авто: мобильный на телефоне</string>
   <string name="settings_user_agent">User-Agent</string>
   <string name="settings_user_agent_summary">Как браузер представляется сайтам. Авто: по виду сайта</string>

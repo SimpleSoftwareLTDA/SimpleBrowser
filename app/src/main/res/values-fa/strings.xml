@@ -503,7 +503,7 @@
   <string name="settings_desktop">رایانه</string>
   <string name="settings_tablet">تبلت</string>
   <string name="settings_mobile">موبایل</string>
-  <string name="settings_site_view_summary_tv">برای سایت‌هایی که انتخاب خودشان را ندارند. خودکار: تبلت در تلویزیون</string>
+  <string name="settings_site_view_summary_tv">برای سایت‌هایی که انتخاب خودشان را ندارند. خودکار: موبایل در تلویزیون</string>
   <string name="settings_site_view_summary_phone">برای سایت‌هایی که انتخاب خودشان را ندارند. خودکار: موبایل در تلفن</string>
   <string name="settings_user_agent">User-Agent</string>
   <string name="settings_user_agent_summary">مرورگر چگونه خود را به سایت‌ها معرفی می‌کند. خودکار: مطابق نمای سایت</string>

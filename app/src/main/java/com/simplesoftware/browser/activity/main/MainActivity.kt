@@ -184,7 +184,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         requestedOrientation = shell.screenOrientation
         setContentView(shell.root)
         controller.viewHost = tabViewHost
-        controller.interfaceSiteView = if (uiMode == UiMode.TV) SiteView.TABLET else SiteView.MOBILE
+        controller.interfaceSiteView = SiteView.MOBILE
 
         config.theme.subscribe(this.lifecycle, false) {
             when (it) {

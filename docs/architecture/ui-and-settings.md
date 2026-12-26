@@ -147,8 +147,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   were mobile and desktop; null follows the default). Like ad blocking, `HostConfigRepository` keeps these
   settings of all hosts in memory, loaded before the tabs, so engines ask synchronously.
 - The default is `Config.defaultSiteView` (Settings: Default site view), null following the interface:
-  `BrowserController.interfaceSiteView`, set by `MainActivity`, tablet on TV and mobile on phones. A default
-  saved by an older version as desktop or mobile (`default_desktop_view`) is kept.
+  `BrowserController.interfaceSiteView`, set by `MainActivity`, mobile on TV and on phones. Tablet and desktop
+  stay available as explicit choices. A default saved by an older version as desktop or mobile
+  (`default_desktop_view`) is kept.
 - The core sets the view before it loads a url or restores a tab. For navigations of the page to another host
   engines ask `EnginePolicies.siteViewOf` (WebView starts the navigation again). A page that still starts
   in the view of another host loads again once (`onPageStarted`).

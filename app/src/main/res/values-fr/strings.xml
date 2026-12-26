@@ -520,7 +520,7 @@
     <string name="settings_desktop">Ordinateur</string>
     <string name="settings_tablet">Tablette</string>
     <string name="settings_mobile">Mobile</string>
-    <string name="settings_site_view_summary_tv">Pour les sites sans choix propre. Auto : tablette sur une TV</string>
+    <string name="settings_site_view_summary_tv">Pour les sites sans choix propre. Auto : mobile sur une TV</string>
     <string name="settings_site_view_summary_phone">Pour les sites sans choix propre. Auto : mobile sur un téléphone</string>
     <string name="settings_user_agent">User-Agent</string>
     <string name="settings_user_agent_summary">Comment le navigateur se présente aux sites. Auto : selon l’affichage du site</string>
