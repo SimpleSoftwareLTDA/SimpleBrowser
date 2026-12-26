@@ -71,8 +71,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   - OK plays and pauses.
   - Up and Down give the cursor back, and Back with that cursor hides it again (its callback is above the
     fullscreen one).
-- The seek bar `VideoOsdView` shows for a while when the video mode starts, longer when it has the hint of
-  the built-in player.
+- `TvShell` enables video mode without showing `VideoOsdView` (`showOsd = false`), so remote commands
+  control the fullscreen web video without overlapping the page's own player controls. The built-in
+  player still shows `VideoOsdView`.
 - The shell gets the keys first (`BrowserShell.dispatchKeyEvent`), and in fullscreen Back never reaches the
   engine views: the back callbacks decide.
 

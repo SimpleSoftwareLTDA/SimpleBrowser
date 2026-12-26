@@ -75,7 +75,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
   keep the other app).
 - In the video mode, Down takes the fullscreen video of the page there, from where it is, when the engine
   knows its stream (`PageVideosSupport.mediaVideo`: `PageVideoMatch` of what `media_controls.js` reports
-  the media plays and the videos of its frame; the seek bar shows the hint).
+  the media plays and the videos of its frame).
 - The page pauses its media (`MediaPlaybackSupport.pausePlayback`) and leaves fullscreen when the player
   opens.
 - An error offers the video to another app.

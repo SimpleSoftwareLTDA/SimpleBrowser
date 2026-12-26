@@ -10,6 +10,7 @@
 - Improved virtual cursor link targeting (`document.elementFromPoint`), D-pad forwarding to the on-screen keyboard while editing web fields, initial WebView focus, and About dialog D-pad scrolling (PR #73, #74, #78, #80, #84, #86).
 - Fixed `LocalVideoServer` HTTP headers and suffix byte ranges, fixed TV journey detection in `:baselineprofile`, and regenerated Baseline and Startup Profiles with `NativePlayer` and Media3 coverage (PR #89).
 - Restored the active tab silently on resume instead of showing a crash screen when Android kills the WebView renderer while paused, preserving saved state across repeated pauses (PR #90).
+- Kept TV video mode remote commands active over fullscreen web videos without drawing `VideoOsdView` on top of the page's own player controls (PR #92).
 - Updated `release.yml` to skip overwriting `latest_version.json` on pre-releases.
 
 ## 1.2.2-rc1 (2026-12-26)
