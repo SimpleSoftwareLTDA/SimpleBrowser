@@ -100,7 +100,7 @@ class HistoryRowBinder(private val context: Context) {
 }
 
 fun copyLinkToClipboard(context: Context, url: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clipboard = (context.applicationContext ?: context).getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText(url, url))
 }
 

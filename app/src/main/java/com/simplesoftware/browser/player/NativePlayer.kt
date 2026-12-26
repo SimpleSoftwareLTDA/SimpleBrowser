@@ -474,7 +474,7 @@ class NativePlayer(
         }
 
         internal fun isLowRamDevice(context: Context): Boolean =
-            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+            ((context.applicationContext ?: context).getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
 
         internal fun createLoadControl(lowRam: Boolean): DefaultLoadControl {
             val builder = DefaultLoadControl.Builder()

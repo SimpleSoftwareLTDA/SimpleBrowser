@@ -46,7 +46,7 @@ class TabUiHost(
 
         /** Copies the [url] and tells it */
         fun copyToClipboard(context: Context, url: String) {
-            val clipBoard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clipBoard = (context.applicationContext ?: context).getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipBoard.setPrimaryClip(ClipData.newPlainText("URL", url))
             Toast.makeText(context, context.getString(R.string.copied_to_clipboard), Toast.LENGTH_SHORT).show()
         }

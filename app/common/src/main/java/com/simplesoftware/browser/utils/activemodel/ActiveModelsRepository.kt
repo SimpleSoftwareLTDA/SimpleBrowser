@@ -33,7 +33,12 @@ object ActiveModelsRepository {
     }
 
     override fun onActivityDestroyed(activity: Activity) {
-      if (activity.isFinishing) {
+      if (activity.isChangingConfigurations) {
+        // Detach the dying activity reference so it cannot leak, while keeping models alive for the recreated instance.
+        for (holder in holdersMap.values) {
+          holder.users.remove(activity)
+        }
+      } else {
         markAsNeedlessAllModelsUsedBy(activity)
       }
     }

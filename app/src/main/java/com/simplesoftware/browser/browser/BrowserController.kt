@@ -285,6 +285,11 @@ class BrowserController : ActiveModel() {
         }
     }
 
+    override fun onClear() {
+        mainHandler.removeCallbacksAndMessages(null)
+        blockedAdsPublishScheduled = false
+    }
+
     fun onDetachActivity(host: TabViewHost) {
         for (tab in tabsStates) {
             if (tab.isWebEngineCreated) {

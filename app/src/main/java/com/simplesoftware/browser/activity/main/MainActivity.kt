@@ -123,6 +123,10 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     override lateinit var settingsModel: SettingsModel
     private lateinit var autoUpdateModel: AutoUpdateModel
     private lateinit var uiHandler: Handler
+    private val connectivityManager by lazy {
+        applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    }
+    private var networkCallbackRegistered = false
     private var isFullscreen: Boolean = false
         set(value) {
             field = value
@@ -216,7 +220,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
         //called on a ConnectivityManager thread, often with no actual changes
         private fun onNetworkStateChanged() {
-            val connected = Utils.isNetworkConnected(this@MainActivity)
+            val connected = Utils.isNetworkConnected(applicationContext)
             if (connected == networkConnected) return
             networkConnected = connected
             uiHandler.post { controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.setNetworkAvailable(connected) }
@@ -227,7 +231,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     private var networkConnected: Boolean? = null
 
     private fun updateNetworkAvailability() {
-        val connected = Utils.isNetworkConnected(this)
+        val connected = Utils.isNetworkConnected(applicationContext)
         networkConnected = connected
         controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.setNetworkAvailable(connected)
     }
@@ -365,6 +369,11 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         Log.d(TAG, "onDestroy")
         //a long press of B held while the activity closes must not go back in it later
         backNavigationEventsAdapter.consumeCurrentPress()
+        if (::uiHandler.isInitialized) {
+            uiHandler.removeCallbacksAndMessages(null)
+        }
+        openUrlInExternalAppDialog?.dismiss()
+        openUrlInExternalAppDialog = null
         //properties stay uninitialized when this activity only forwarded to the other mode
         if (::controller.isInitialized) {
             controller.onDetachActivity(tabViewHost)
@@ -582,15 +591,19 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
     override fun onResume() {
         super.onResume()
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         updateNetworkAvailability()
-        cm.registerDefaultNetworkCallback(networkCallback)
+        if (!networkCallbackRegistered) {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback)
+            networkCallbackRegistered = true
+        }
         controller.onActivityResume()
     }
 
     override fun onPause() {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        cm.unregisterNetworkCallback(networkCallback)
+        if (networkCallbackRegistered) {
+            connectivityManager.unregisterNetworkCallback(networkCallback)
+            networkCallbackRegistered = false
+        }
         controller.onActivityPause()
         super.onPause()
     }

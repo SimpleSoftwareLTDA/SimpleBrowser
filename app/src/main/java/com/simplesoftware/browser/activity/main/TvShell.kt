@@ -882,6 +882,13 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
             override fun onDestroy(owner: LifecycleOwner) {
                 syncPageCoveredListener(attachedAllowed = false)
+                val observer = vb.rlRoot.viewTreeObserver
+                if (observer.isAlive) {
+                    observer.removeOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
+                    observer.removeOnPreDrawListener(tabOptionsHintDrawListener)
+                }
+                uiHandler.removeCallbacksAndMessages(null)
+                vb.rlActionBar.animate().cancel()
                 syncServer.destroy()
                 playerScreen?.close()
             }

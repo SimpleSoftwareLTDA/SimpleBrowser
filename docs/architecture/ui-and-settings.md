@@ -55,8 +55,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ### WebView teardown and cache
 
-- `WebViewEx.teardown(clearHistory)` runs before `destroy()`: handler cleanup, `stopLoading()`, removal of
-  the JS interfaces, and `clearHistory()` only when the tab is closed permanently.
+- `WebViewEx.teardown(clearHistory)` runs before `destroy()`: handler cleanup, dismissing any open
+  geolocation prompt, `stopLoading()`, removal of the JS interfaces and media web message listener, and
+  `clearHistory()` only when the tab is closed permanently.
 - `WebViewWebEngine.dropView` tears the view down before destroying it.
 - Clearing the cache uses a temporary WebView created with the application context, destroyed in a
   `finally` block (`clearWebViewCache`), in `WebViewWebEngine`, `WebViewProfiles` and
@@ -105,7 +106,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - Screens keep state in `ActiveModel` subclasses (for example `BrowserController`, `SettingsModel`,
   `AutoUpdateModel` and `DownloadsModel`).
 - They get them through `ActiveModelsRepository.get(Model::class, activity)`, not through AndroidX
-  ViewModel. A model is released when every activity using it finishes.
+  ViewModel. A model is released when every activity using it finishes; on configuration changes the
+  destroyed activity is detached without clearing the model so it cannot leak.
 - Older observable state uses the custom `utils/observable` types (`ObservableValue` and
   `ObservableList`); new code uses `StateFlow`/`Flow` (with immutable values: a `StateFlow` does not
   emit a value equal to the previous one).

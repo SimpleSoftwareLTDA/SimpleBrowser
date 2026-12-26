@@ -38,9 +38,16 @@ class WebViewTeardownTest {
                 clearHistory = false,
                 clearCallbacks = { wv.calls += "clearCallbacks" },
                 detachElementHiding = { wv.calls += "detachElementHiding" },
+                detachMediaControls = { wv.calls += "detachMediaControls" },
             )
             assertEquals(
-                listOf("clearCallbacks", "stopLoading", "removeJs:SimpleBrowser", "detachElementHiding"),
+                listOf(
+                    "clearCallbacks",
+                    "stopLoading",
+                    "removeJs:SimpleBrowser",
+                    "detachElementHiding",
+                    "detachMediaControls",
+                ),
                 wv.calls,
             )
             assertFalse("clearHistory" in wv.calls)

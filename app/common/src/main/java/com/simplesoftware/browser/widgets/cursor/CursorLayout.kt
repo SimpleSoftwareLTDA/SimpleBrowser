@@ -125,6 +125,13 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
     override val wheelScrollFactor: Float
         get() = ViewConfigurationCompat.getScaledVerticalScrollFactor(ViewConfiguration.get(context), context)
 
+    override fun onDetachedFromWindow() {
+        if (::cursorDrawerDelegate.isInitialized) {
+            cursorDrawerDelegate.onDetachedFromWindow()
+        }
+        super.onDetachedFromWindow()
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         if (isInEditMode || willNotDraw()) {

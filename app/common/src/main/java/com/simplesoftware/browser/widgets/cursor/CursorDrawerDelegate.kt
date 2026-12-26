@@ -207,6 +207,12 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
         surface.postInvalidate()
     }
 
+    /** Stops gestures, animators, and pending hide callbacks when the surface leaves the window. */
+    fun onDetachedFromWindow() {
+        mainHandler.removeCallbacks(cursorHideRunnable)
+        cancelActiveGestures()
+    }
+
     fun canHandleBackNavigation(): Boolean {
         return grabMode
     }
