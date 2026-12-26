@@ -155,7 +155,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 - **Ad blocking:** `:adblock` engine and `AdBlockService`. [adblock.md](docs/architecture/adblock.md)
 - **Downloads:** `:downloads` process, folders, file kinds. [downloads.md](docs/architecture/downloads.md)
 - **Phone sync:** pairing, encrypted channel, bookmarks and files. [sync.md](docs/architecture/sync.md)
-- **Site view and site settings:** desktop/mobile view per host, User-Agent.
+- **Site view and site settings:** desktop/tablet/mobile view per host, User-Agent.
   [ui-and-settings.md](docs/architecture/ui-and-settings.md#site-view-and-site-settings)
 - **Settings:** `SettingsNavigator` and the settings screens.
   [ui-and-settings.md](docs/architecture/ui-and-settings.md#settings)

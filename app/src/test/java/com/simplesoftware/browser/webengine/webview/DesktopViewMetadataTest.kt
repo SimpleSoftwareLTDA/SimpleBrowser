@@ -8,6 +8,7 @@ import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.simplesoftware.browser.webengine.SiteView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -109,9 +110,9 @@ class DesktopViewMetadataTest {
         withWebView { webView ->
             assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA))
             val systemUserAgent = webView.settings.userAgentString
-            val desktopView = DesktopView(webView)
+            val siteView = SiteViewUserAgent(webView)
 
-            desktopView.apply(desktop = true, userAgent = null)
+            siteView.apply(SiteView.DESKTOP, userAgent = null)
 
             val desktopUserAgent = webView.settings.userAgentString
             assertNotEquals(systemUserAgent, desktopUserAgent)
@@ -120,7 +121,7 @@ class DesktopViewMetadataTest {
             assertEquals(1, RecordingDocumentStartScriptShadow.added.size)
             assertFalse(RecordingDocumentStartScriptShadow.added[0].removed)
 
-            desktopView.apply(desktop = false, userAgent = null)
+            siteView.apply(SiteView.MOBILE, userAgent = null)
             assertEquals(systemUserAgent, webView.settings.userAgentString)
             assertTrue(RecordingDocumentStartScriptShadow.added[0].removed)
         }
@@ -136,13 +137,13 @@ class DesktopViewMetadataTest {
     )
     fun aFailedReadOfTheClientHintsIsNotRetried() {
         withWebView { webView ->
-            val desktopView = DesktopView(webView)
+            val siteView = SiteViewUserAgent(webView)
 
-            desktopView.apply(desktop = true, userAgent = null)
+            siteView.apply(SiteView.DESKTOP, userAgent = null)
             assertEquals(1, ThrowingUserAgentMetadataShadow.metadataReads)
 
-            desktopView.apply(desktop = false, userAgent = null)
-            desktopView.apply(desktop = true, userAgent = null)
+            siteView.apply(SiteView.MOBILE, userAgent = null)
+            siteView.apply(SiteView.DESKTOP, userAgent = null)
             assertEquals(1, ThrowingUserAgentMetadataShadow.metadataReads)
             assertEquals(0, ThrowingUserAgentMetadataShadow.metadataSets)
         }
@@ -158,7 +159,7 @@ class DesktopViewMetadataTest {
     )
     fun aUserAgentChosenByTheUserIsKeptWhenTheClientHintsCanNotBeRead() {
         withWebView { webView ->
-            DesktopView(webView).apply(desktop = true, userAgent = "CustomAgent/1.0")
+            SiteViewUserAgent(webView).apply(SiteView.DESKTOP, userAgent = "CustomAgent/1.0")
             assertEquals("CustomAgent/1.0", webView.settings.userAgentString)
         }
     }
@@ -169,13 +170,47 @@ class DesktopViewMetadataTest {
         withWebView { webView ->
             assertFalse(WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA))
             val systemUserAgent = webView.settings.userAgentString
-            val desktopView = DesktopView(webView)
-            desktopView.apply(desktop = true, userAgent = null)
+            val siteView = SiteViewUserAgent(webView)
+            siteView.apply(SiteView.DESKTOP, userAgent = null)
             assertNotEquals(systemUserAgent, webView.settings.userAgentString)
-            desktopView.apply(desktop = false, userAgent = null)
+            siteView.apply(SiteView.MOBILE, userAgent = null)
             assertEquals(systemUserAgent, webView.settings.userAgentString)
             //an unsupported feature is never read
             assertEquals(0, ThrowingUserAgentMetadataShadow.metadataReads)
+        }
+    }
+
+    @Test
+    @Config(
+        shadows = [
+            SupportedUserAgentMetadataShadow::class,
+            ThrowingUserAgentMetadataShadow::class,
+            RecordingDocumentStartScriptShadow::class,
+        ]
+    )
+    fun tabletViewStillAppliesWhenTheClientHintsCanNotBeRead() {
+        withWebView { webView ->
+            val systemUserAgent = webView.settings.userAgentString
+            val siteView = SiteViewUserAgent(webView)
+
+            siteView.apply(SiteView.TABLET, userAgent = null)
+
+            val tabletUserAgent = webView.settings.userAgentString
+            assertNotEquals(systemUserAgent, tabletUserAgent)
+            //Robolectric's default User-Agent is often not Chromium, so the tablet view may keep that
+            //string with only the phone and WebView signs removed
+            assertEquals(TabletUserAgent.from(WebSettings.getDefaultUserAgent(webView.context)), tabletUserAgent)
+            assertFalse(tabletUserAgent!!.contains("Mobile"))
+            assertFalse(tabletUserAgent.contains("; wv"))
+            assertFalse(tabletUserAgent.contains("X11"))
+            assertEquals(0, ThrowingUserAgentMetadataShadow.metadataSets)
+            //the wide viewport of the tablet view is the one of the desktop view
+            assertEquals(1, RecordingDocumentStartScriptShadow.added.size)
+            assertFalse(RecordingDocumentStartScriptShadow.added[0].removed)
+
+            siteView.apply(SiteView.MOBILE, userAgent = null)
+            assertEquals(systemUserAgent, webView.settings.userAgentString)
+            assertTrue(RecordingDocumentStartScriptShadow.added[0].removed)
         }
     }
 }

@@ -56,6 +56,7 @@ import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.net.AppProxy
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.webengine.MediaCommand
+import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import com.simplesoftware.browser.webengine.MediaState
 import com.simplesoftware.browser.webengine.PageVideo
@@ -129,7 +130,7 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
     private var safeBrowsingThreat: Pair<String, Int>? = null
     private val uiHandler = Handler(Looper.getMainLooper())
     private val config = AppContext.provideConfig()
-    private val desktopView = DesktopView(this)
+    private val siteViewUserAgent = SiteViewUserAgent(this)
     private val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
     private val mediaControls = WebViewMediaControls(this, { callback.onMediaStateChanged(it) },
         { callback.onPageVideosChanged(it) }, { callback.onMediaVideoChanged(it) })
@@ -650,10 +651,10 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
     }
 
     /**
-     * Pages load as on a desktop computer or as on a phone, with the [userAgent] in place of the one of the view
-     * if not null; takes effect with the next load
+     * Pages load in the [view], with the [userAgent] in place of the one of the view if not null; takes effect
+     * with the next load
      */
-    fun setSiteView(desktop: Boolean, userAgent: String?) = desktopView.apply(desktop, userAgent)
+    fun setSiteView(view: SiteView, userAgent: String?) = siteViewUserAgent.apply(view, userAgent)
 
     override fun loadUrl(url: String) {
         when {

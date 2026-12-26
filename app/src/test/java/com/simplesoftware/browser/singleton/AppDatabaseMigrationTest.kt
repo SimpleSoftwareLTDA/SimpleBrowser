@@ -7,6 +7,7 @@ import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.model.PairedDevice
 import com.simplesoftware.browser.model.TabEntity
 import com.simplesoftware.browser.model.dao.HostsDao
+import com.simplesoftware.browser.webengine.SiteView
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -337,12 +338,12 @@ class AppDatabaseMigrationTest {
 
         val db = openMigrated()
         val host = runBlocking { db.hostsDao().findByHostName("example.com") }!!
-        assertNull(host.desktopView)
+        assertNull(host.siteView)
         assertEquals(0, host.popupBlockLevel)
         assertEquals("example.png", host.favicon)
         assertEquals(false, host.adblock)
-        runBlocking { db.hostsDao().setDesktopView("example.com", true) }
-        assertEquals(listOf(HostsDao.DesktopViewSetting("example.com", true)),
-            runBlocking { db.hostsDao().desktopViewSettings() })
+        runBlocking { db.hostsDao().setSiteView("example.com", SiteView.DESKTOP.code) }
+        assertEquals(listOf(HostsDao.SiteViewSetting("example.com", SiteView.DESKTOP.code)),
+            runBlocking { db.hostsDao().siteViewSettings() })
     }
 }

@@ -1,6 +1,7 @@
 package com.simplesoftware.browser
 
 import com.simplesoftware.browser.net.ProxySettings
+import com.simplesoftware.browser.webengine.SiteView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,6 +13,19 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ConfigTest {
     private val config get() = AppContext.provideConfig()
+
+    @Test
+    fun defaultSiteViewOfOlderVersionsIsKept() {
+        config.prefs.edit().putBoolean(Config.LEGACY_DEFAULT_SITE_VIEW_KEY, true).commit()
+        assertEquals(SiteView.DESKTOP, config.defaultSiteView)
+        config.prefs.edit().putBoolean(Config.LEGACY_DEFAULT_SITE_VIEW_KEY, false).commit()
+        assertEquals(SiteView.MOBILE, config.defaultSiteView)
+        config.defaultSiteView = SiteView.TABLET
+        assertEquals(SiteView.TABLET, config.defaultSiteView)
+        assertFalse(config.prefs.contains(Config.LEGACY_DEFAULT_SITE_VIEW_KEY))
+        config.defaultSiteView = null
+        assertNull(config.defaultSiteView)
+    }
 
     @Test
     fun adBlockEnabledIsOnByDefault() {

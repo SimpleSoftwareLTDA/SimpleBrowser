@@ -7,14 +7,16 @@ import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.simplesoftware.browser.webengine.SiteView
 import java.net.URI
 
 /**
- * The desktop view of WebView: a desktop User-Agent (and client hints) built from the system one, so the
- * Chrome version stays current, and a wide viewport for pages that ask for the width of the device.
- * The mobile view is the system's own.
+ * The User-Agent (and client hints) of each [SiteView] in WebView, built from the system one, so the Chrome version
+ * stays current: Chrome of a desktop ([DesktopUserAgent]) or of an Android tablet ([TabletUserAgent]); the mobile
+ * view is the system's own. The desktop and tablet views also get a wide viewport for pages that ask for the width
+ * of the device.
  */
-internal class DesktopView(private val webView: WebView) {
+internal class SiteViewUserAgent(private val webView: WebView) {
     private var viewportScript: ScriptHandler? = null
     /** The client hints of the system, kept before the first change */
     private var systemUserAgentMetadata: UserAgentMetadata? = null
@@ -25,20 +27,28 @@ internal class DesktopView(private val webView: WebView) {
      * @param userAgent the User-Agent the user chose in place of the one of the view, null for the one of the
      * view. The client hints still follow the view: WebView can not be told to drop them once they were set.
      */
-    fun apply(desktop: Boolean, userAgent: String?) {
+    fun apply(view: SiteView, userAgent: String?) {
         val settings = webView.settings
         //the metadata of the system is kept before the User-Agent changes, which may change what WebView gives
         val metadataSupported = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
         val system = if (!metadataSupported) null else systemUserAgentMetadata
             ?: if (systemMetadataAttempted) null else readSystemUserAgentMetadata(settings)
         //null gives the system User-Agent back
-        settings.userAgentString = userAgent ?: if (desktop) DesktopUserAgent.from(systemUserAgent(webView)) else null
+        settings.userAgentString = userAgent ?: when (view) {
+            SiteView.DESKTOP -> DesktopUserAgent.from(systemUserAgent(webView))
+            SiteView.TABLET -> TabletUserAgent.from(systemUserAgent(webView))
+            SiteView.MOBILE -> null
+        }
         if (system != null) {
-            WebSettingsCompat.setUserAgentMetadata(settings, if (desktop) desktopMetadata(system) else system)
+            WebSettingsCompat.setUserAgentMetadata(settings, when (view) {
+                SiteView.DESKTOP -> desktopMetadata(system)
+                SiteView.TABLET -> tabletMetadata(system)
+                SiteView.MOBILE -> system
+            })
         }
         viewportScript?.remove()
         viewportScript = null
-        if (desktop && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (view.wide && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             viewportScript = WebViewCompat.addDocumentStartJavaScript(webView, WIDE_VIEWPORT_SCRIPT, setOf("*"))
         }
     }
@@ -46,16 +56,28 @@ internal class DesktopView(private val webView: WebView) {
     /**
      * The client hints of the system, or null when the WebView can not give them: some WebView builds (for
      * example the one of Fire OS) report the feature as supported and then throw. The hints of the system
-     * are then left as they are, and the desktop view still changes the User-Agent and the viewport.
+     * are then left as they are, and the view still changes the User-Agent and the viewport.
      */
     private fun readSystemUserAgentMetadata(settings: WebSettings): UserAgentMetadata? {
-        //read at most once, before the User-Agent changes: a later read could give the metadata of the desktop view
+        //read at most once, before the User-Agent changes: a later read could give the metadata of another view
         systemMetadataAttempted = true
         return try {
             WebSettingsCompat.getUserAgentMetadata(settings).also { systemUserAgentMetadata = it }
         } catch (_: RuntimeException) {
             null
         }
+    }
+
+    /** What Chrome on an Android tablet gives: the platform of the system, not a phone, no model */
+    private fun tabletMetadata(system: UserAgentMetadata): UserAgentMetadata {
+        val builder = UserAgentMetadata.Builder(system)
+            .setBrandVersionList(DesktopUserAgent.brands(system.brandVersionList))
+            .setModel("")
+            .setMobile(false)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA_FORM_FACTORS)) {
+            builder.setFormFactors(listOf("Tablet"))
+        }
+        return builder.build()
     }
 
     private fun desktopMetadata(system: UserAgentMetadata): UserAgentMetadata {
@@ -130,9 +152,9 @@ internal object DesktopUserAgent {
     private const val CHROME_BRAND = "Google Chrome"
 
     /**
-     * The brands of the client hints (`Sec-CH-UA`, `navigator.userAgentData`) for the desktop view: those of
-     * the system with Chrome in place of WebView, so they fit the desktop Chrome User-Agent. The order is kept: Chromium orders the
-     * brands by its major version, as Chrome does.
+     * The brands of the client hints (`Sec-CH-UA`, `navigator.userAgentData`) for the desktop and tablet views:
+     * those of the system with Chrome in place of WebView, so they fit the Chrome User-Agent. The order is kept:
+     * Chromium orders the brands by its major version, as Chrome does.
      */
     fun brands(system: List<UserAgentMetadata.BrandVersion>): List<UserAgentMetadata.BrandVersion> =
         system.map {
@@ -149,6 +171,27 @@ internal object DesktopUserAgent {
         //not Chromium: only the signs of a phone and of WebView go away
         return systemUserAgent
             .replace(Regex("""Android [\d.]+;\s*"""), "")
+            .replace("; wv", "")
+            .replace(" Mobile", "")
+    }
+}
+
+/**
+ * The User-Agent of the tablet view: what Chrome on an Android tablet sends (the reduced User-Agent of Chrome, without
+ * "Mobile"), with the major version of the system Chrome. Sites mostly give it their desktop pages, and anti-bot
+ * checks take it, as it says Android as everything else of WebView does; they refuse a desktop one.
+ */
+internal object TabletUserAgent {
+    private val CHROME_VERSION = Regex("""Chrome/(\d+)""")
+
+    fun from(systemUserAgent: String): String {
+        val major = CHROME_VERSION.find(systemUserAgent)?.groupValues?.get(1)
+        if (major != null) {
+            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/$major.0.0.0 Safari/537.36"
+        }
+        //not Chromium: only the signs of a phone and of WebView go away
+        return systemUserAgent
             .replace("; wv", "")
             .replace(" Mobile", "")
     }

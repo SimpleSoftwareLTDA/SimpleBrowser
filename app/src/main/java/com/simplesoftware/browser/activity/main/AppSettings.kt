@@ -28,6 +28,7 @@ import com.simplesoftware.browser.utils.DownloadFolder
 import com.simplesoftware.browser.utils.launchForResult
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
 import com.simplesoftware.browser.webengine.EngineSpecificSetting
+import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -150,10 +151,10 @@ class AppSettingsStore(
         }
     }
 
-    override var defaultDesktopView: Boolean?
-        get() = config.defaultDesktopView
+    override var defaultSiteView: SiteView?
+        get() = config.defaultSiteView
         set(value) {
-            config.defaultDesktopView = value
+            config.defaultSiteView = value
             controller.onSiteViewSettingsChanged()
         }
     override var userAgent: String?

@@ -58,6 +58,7 @@ import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
 import com.simplesoftware.browser.utils.sameDay
 import com.simplesoftware.browser.webengine.DownloadRequest
 import com.simplesoftware.browser.webengine.MediaCommand
+import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import com.simplesoftware.browser.webengine.EngineUiHost
 import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
@@ -183,7 +184,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         requestedOrientation = shell.screenOrientation
         setContentView(shell.root)
         controller.viewHost = tabViewHost
-        controller.interfaceDesktopView = uiMode == UiMode.TV
+        controller.interfaceSiteView = if (uiMode == UiMode.TV) SiteView.TABLET else SiteView.MOBILE
 
         config.theme.subscribe(this.lifecycle, false) {
             when (it) {
@@ -319,8 +320,8 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         if (state.host.isEmpty()) return
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.site_view_s, state.host))
-            .setSingleChoiceItems(R.array.site_views, siteViewPosition(state.desktopView)) { dialog, position ->
-                controller.setSiteView(tab, desktop = position == SITE_VIEW_DESKTOP)
+            .setSingleChoiceItems(R.array.site_views, siteViewPosition(state.siteView)) { dialog, position ->
+                controller.setSiteView(tab, SITE_VIEWS[position])
                 dialog.dismiss()
             }
             .show()

@@ -27,6 +27,7 @@ import com.simplesoftware.browser.utils.observable.ObservableList
 import com.simplesoftware.browser.utils.observable.ObservableValue
 import com.simplesoftware.browser.webengine.DownloadRequest
 import com.simplesoftware.browser.webengine.EngineUiHost
+import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.webengine.TabEngineEvents
 import com.simplesoftware.browser.webengine.WebEngine
 import com.simplesoftware.browser.webengine.WebEngineCallbacks
@@ -79,10 +80,10 @@ class BrowserController : ActiveModel() {
     var viewHost: TabViewHost? = null
     /**
      * The site view of sites without their own: the activity sets it from the interface it shows
-     * (desktop on TV, mobile on phones)
+     * (tablet on TV, mobile on phones)
      */
     @Volatile
-    var interfaceDesktopView = true
+    var interfaceSiteView = SiteView.TABLET
 
     private val _currentTabState = MutableStateFlow(CurrentTabState())
     val currentTabState: StateFlow<CurrentTabState> = _currentTabState.asStateFlow()
@@ -548,16 +549,16 @@ class BrowserController : ActiveModel() {
     }
 
     /**
-     * Whether pages of the [url]'s host load in the desktop view: its own setting or the default.
+     * The view pages of the [url]'s host load in: its own setting or the default.
      * Can be called from any thread.
      */
-    fun isDesktopView(url: String): Boolean {
-        val host = hostNameOf(url) ?: return defaultDesktopView
-        return hostConfigs.desktopViewSetting(host) ?: defaultDesktopView
+    fun siteViewOf(url: String): SiteView {
+        val host = hostNameOf(url) ?: return defaultSiteView
+        return hostConfigs.siteViewSetting(host) ?: defaultSiteView
     }
 
     /** The site view of sites without their own: the setting, or the one of the interface */
-    val defaultDesktopView: Boolean get() = config.defaultDesktopView ?: interfaceDesktopView
+    val defaultSiteView: SiteView get() = config.defaultSiteView ?: interfaceSiteView
 
     /** The setting "allow autoplay" changed: the tabs whose engine exists follow it now */
     fun onAutoplaySettingChanged() {
@@ -587,11 +588,11 @@ class BrowserController : ActiveModel() {
      * A host keeps its own setting only while it differs from the default one.
      * @return the write of the setting; null if the tab's url has no host
      */
-    fun setSiteView(tab: BrowserTab, desktop: Boolean): Job? {
+    fun setSiteView(tab: BrowserTab, view: SiteView): Job? {
         val host = hostNameOf(tab) ?: return null
-        val setting = if (desktop == defaultDesktopView) null else desktop
+        val setting = if (view == defaultSiteView) null else view
         //the in-memory setting changes right away, the write is not cancelled with the model
-        val write = SimpleBrowser.container.appScope.launch { hostConfigs.setDesktopView(host, setting) }
+        val write = SimpleBrowser.container.appScope.launch { hostConfigs.setSiteView(host, setting) }
         if (applySiteView(tab) && tab == currentTab.value) {
             tab.webEngine.reload()
         }
@@ -607,10 +608,10 @@ class BrowserController : ActiveModel() {
     private fun applySiteView(tab: BrowserTab): Boolean {
         if (!tab.isWebEngineCreated) return false
         val siteView = tab.webEngine.siteView ?: return false
-        val desktop = isDesktopView(tab.url)
+        val view = siteViewOf(tab.url)
         val userAgent = config.userAgent
-        if (siteView.desktopView == desktop && siteView.userAgentOverride == userAgent) return false
-        siteView.desktopView = desktop
+        if (siteView.view == view && siteView.userAgentOverride == userAgent) return false
+        siteView.view = view
         siteView.userAgentOverride = userAgent
         return true
     }
@@ -794,8 +795,8 @@ class BrowserController : ActiveModel() {
             popupBlockLevel = findHostConfig(tab)?.popupBlockLevel ?: HostConfig.DEFAULT_BLOCK_POPUPS_VALUE,
             connection = connectionOf(tab),
             siteViewAvailable = tab.webEngine.siteView != null,
-            desktopView = isDesktopView(tab.url),
-            siteViewIsDefault = hostNameOf(tab)?.let { hostConfigs.desktopViewSetting(it) } == null,
+            siteView = siteViewOf(tab.url),
+            siteViewIsDefault = hostNameOf(tab)?.let { hostConfigs.siteViewSetting(it) } == null,
             siteDataClearable = WebEngineFactory.supportsSiteDataClearing()
         )
     }
