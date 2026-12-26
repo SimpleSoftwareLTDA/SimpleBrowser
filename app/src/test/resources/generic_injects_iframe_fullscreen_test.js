@@ -61,11 +61,14 @@ class Doc extends El {
         this.documentElement = null;
         this.records = [];
         this.observers = [];
+        this.observing = false;
         this.deliveries = 0;
         this.listeners = {};
     }
     addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
     queue(record) {
+        // like the DOM, mutations before any observer is registered are not recorded
+        if (!this.observing) return;
         this.records.push(record);
         if (this.records.length === 1) Promise.resolve().then(() => this.flush());
     }
@@ -86,7 +89,7 @@ class Doc extends El {
 function makeMutationObserver(doc) {
     return class MutationObserver {
         constructor(cb) { this.callback = cb; this.options = null; }
-        observe(target, options) { this.target = target; this.options = options || {}; doc.observers.push(this); }
+        observe(target, options) { this.target = target; this.options = options || {}; doc.observers.push(this); doc.observing = true; }
         disconnect() { doc.observers = doc.observers.filter((o) => o !== this); }
         accepts(r) {
             const o = this.options;
@@ -156,6 +159,8 @@ function isPatched(f) {
         const twitch = iframe(p, { src: "https://player.twitch.tv/?channel=x&parent=site.example" });
         const other = iframe(p, { src: "/player/embed.html" });
         const lazy = iframe(p, { "data-src": "https://www.youtube-nocookie.com/embed/zzz" });
+        const lazyBlank = iframe(p, { src: "about:blank", "data-src": "https://player.vimeo.com/video/3" });
+        const lazyData = iframe(p, { src: "data:text/html,", "data-src": "https://www.twitch.tv/embed" });
         const already = iframe(p, { src: "https://youtu.be/abc", allowfullscreen: "", allow: "fullscreen *; autoplay 'src'" });
         const ad = iframe(p, { src: "https://ads.example.net/frame.html" });
         const blank = iframe(p, { src: "about:blank" });
@@ -164,7 +169,7 @@ function isPatched(f) {
         const alreadyWrites = already.writes;
         run(p);
         await settle(p);
-        for (const [name, f] of Object.entries({ yt, vimeo, dm, twitch, other, lazy })) {
+        for (const [name, f] of Object.entries({ yt, vimeo, dm, twitch, other, lazy, lazyBlank, lazyData })) {
             check("existing " + name + " patched", isPatched(f), f.getAttribute("allow"));
         }
         check("existing directives kept", vimeo.getAttribute("allow") === "autoplay; encrypted-media; picture-in-picture; fullscreen", vimeo.getAttribute("allow"));

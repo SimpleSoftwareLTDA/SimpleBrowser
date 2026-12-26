@@ -101,7 +101,11 @@ if (!window.tvBroImeListener) {
     }
 
     function isVideoIframe(frame) {
-        var src = frame.getAttribute("src") || frame.getAttribute("data-src") || "";
+        var src = frame.getAttribute("src") || "";
+        // a lazy loaded iframe keeps a placeholder in src and the real address in data-src
+        if (!src || src === "about:blank" || src.slice(0, 5).toLowerCase() === "data:") {
+            src = frame.getAttribute("data-src") || "";
+        }
         if (!src || src === "about:blank") return false;
         var url;
         try {
@@ -137,7 +141,8 @@ if (!window.tvBroImeListener) {
     }
 
     function applyTo(node) {
-        if (!node || node.nodeType !== 1) return;
+        // the document itself (nodeType 9) is scanned for the iframes already in the page
+        if (!node || (node.nodeType !== 1 && node.nodeType !== 9)) return;
         if (node.tagName === "IFRAME") allowVideoFullscreen(node);
         if (!node.querySelectorAll) return;
         var frames = node.querySelectorAll("iframe");
