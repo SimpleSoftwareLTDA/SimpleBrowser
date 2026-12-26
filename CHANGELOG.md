@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.3 (2026-12-26)
+
+- Replaced the WebView home page with a native `HomeScreenView`, avoiding WebView creation on the home screen (PR #95).
+- Fixed `Activity`, `View`, and `WebView` retention leaks across lifecycle and mode switches, reducing cold start time and memory usage on Android TV with lazy overlay `ViewStub`s, a lightweight `TabsView`, hardware-layered bar transitions, unused startup initializer removal, and low-RAM caps on devices with ≤ 2 GiB RAM (PR #97).
+- Streamed AdBlock `engine.bin` loading with early header fingerprint validation, optimized `generic_injects.js` (`passive` touch listener and leaf-node short-circuit), and gated sensitive URL, host, history, and content logs behind debug checks (PR #94, #97).
+- Kept TV video mode remote commands active over fullscreen web videos without drawing `VideoOsdView` on top of the page's own player controls (PR #92).
+- Hardened the release workflow with version/changelog/tag/branch validation, unit test & lint gates, temporary keystore cleanup, `apksigner` verification, `.sha256` checksums, rebase-and-retry sync, and Android SDK caching.
+
 ## 1.2.3-rc1 (2026-12-26)
 
 - Kept TV video mode remote commands active over fullscreen web videos without drawing `VideoOsdView` on top of the page's own player controls (PR #92).

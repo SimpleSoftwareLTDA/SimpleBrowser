@@ -1,0 +1,5 @@
+* Native home screen replacing the WebView home page (PR #95)
+* TV performance and memory overhaul: fixed Activity/View/WebView leaks, lazy overlay ViewStubs, faster cold start, streaming AdBlock loading, and <=2 GiB low-RAM caps (PR #97)
+* Debug-only gating for sensitive logs (PR #94)
+* Hid VideoOsdView over fullscreen web videos while keeping remote commands (PR #92)
+* Hardened release workflow with tests/lint, apksigner verification, and SHA-256 checksums
