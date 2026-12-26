@@ -41,6 +41,34 @@ fun contentRangeStart(header: String?): Long? =
 /** "bytes 100-199/200": 200; null if the size is unknown (*) or it is not such a header */
 fun contentRangeSize(header: String?): Long? = header?.substringAfterLast('/', "")?.trim()?.toLongOrNull()
 
+/**
+ * The validator sent with If-Range to resume a partial file: its strong ETag, else its Last-Modified.
+ * A weak ETag (W/...) can not tell versions apart for ranges, and without any validator a changed file
+ * can not be told from the one partly downloaded: then null, and the file is downloaded again.
+ */
+fun ifRangeValidator(etag: String?, lastModified: String?): String? {
+    val tag = etag?.trim()?.takeIf { it.isNotEmpty() }
+    if (tag != null && !tag.startsWith("W/")) return tag
+    return lastModified?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+/**
+ * Whether the response shows another version of the file than the one partly downloaded, even if the server
+ * ignored If-Range and answered the range: another ETag, another Last-Modified, or another size.
+ * A validator the response does not give tells nothing.
+ */
+fun responseIsOtherVersion(download: Download, responseEtag: String?, responseLastModified: String?,
+                          responseSize: Long?): Boolean {
+    fun differs(stored: String?, response: String?): Boolean {
+        val a = stored?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val b = response?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        return a != b
+    }
+    return differs(download.etag, responseEtag) ||
+        differs(download.lastModified, responseLastModified) ||
+        (responseSize != null && responseSize > 0 && download.size > 0 && responseSize != download.size)
+}
+
 /** The body of a response, the file from [start] */
 class HttpResponse(val connection: HttpURLConnection?, val input: InputStream, val start: Long)
 
@@ -58,12 +86,25 @@ object HttpDownloads {
      * what the response tells about the file: its size, the validators of its version, whether the
      * server gives ranges of it, and (for the whole file) its name and type. All its requests (redirects
      * and retries too) go through [proxy], the proxy of the browser when the download started.
+     * The rest of a partial file is asked only with a validator of its version (If-Range); without one,
+     * or when the response shows another version, the whole file is downloaded again.
      */
     fun open(download: Download, offset: Long, retryDelay: Long = RETRY_DELAY, proxy: ProxySettings? = null): HttpResponse {
-        if (offset > 0) {
+        if (offset > 0 && ifRangeValidator(download.etag, download.lastModified) != null) {
             val connection = connect(download, offset, retryDelay, proxy)
             val code = connection.responseCode
-            when (decideRange(code, offset, contentRangeStart(connection.getHeaderField("Content-Range")), download.size)) {
+            val contentRange = connection.getHeaderField("Content-Range")
+            val decision = decideRange(code, offset, contentRangeStart(contentRange), download.size)
+            //the size of the whole file, as this response tells it
+            val responseSize = when (code) {
+                HttpURLConnection.HTTP_PARTIAL -> contentRangeSize(contentRange)
+                416 -> contentRangeSize(contentRange)
+                else -> null
+            }
+            val otherVersion = (decision == RangeDecision.APPEND || decision == RangeDecision.COMPLETE) &&
+                responseIsOtherVersion(download, connection.getHeaderField("ETag"),
+                    connection.getHeaderField("Last-Modified"), responseSize)
+            when (if (otherVersion) RangeDecision.RESTART else decision) {
                 RangeDecision.APPEND -> {
                     readFile(download, connection, whole = false)
                     return HttpResponse(connection, connection.inputStream, offset)
@@ -113,7 +154,7 @@ object HttpDownloads {
                 if (url.host == siteHost) download.cookies?.let { setRequestProperty("Cookie", it) }
                 if (offset > 0) {
                     setRequestProperty("Range", "bytes=$offset-")
-                    (download.etag ?: download.lastModified)?.let { setRequestProperty("If-Range", it) }
+                    ifRangeValidator(download.etag, download.lastModified)?.let { setRequestProperty("If-Range", it) }
                 }
             }
             val code = connection.responseCode

@@ -20,8 +20,11 @@ import java.net.InetSocketAddress
 class HttpDownloadsTest {
     private val file = ByteArray(1000) { (it % 251).toByte() }
     private lateinit var server: HttpServer
-    private var etag = "\"v1\""
+    private var etag: String? = "\"v1\""
+    private var lastModified: String? = null
     private var ranges = true
+    /** The server answers ranges even when If-Range names another version */
+    private var ignoresIfRange = false
     /** The headers of the last request to the file */
     private val requests = ArrayList<Map<String, String?>>()
 
@@ -50,11 +53,13 @@ class HttpDownloadsTest {
         requests += mapOf("Range" to headers.getFirst("Range"), "If-Range" to headers.getFirst("If-Range"),
             "Cookie" to headers.getFirst("Cookie"), "Accept-Encoding" to headers.getFirst("Accept-Encoding"))
         exchange.responseHeaders.add("Content-Type", "application/octet-stream")
-        exchange.responseHeaders.add("ETag", etag)
+        etag?.let { exchange.responseHeaders.add("ETag", it) }
+        lastModified?.let { exchange.responseHeaders.add("Last-Modified", it) }
         if (ranges) exchange.responseHeaders.add("Accept-Ranges", "bytes")
         val range = headers.getFirst("Range")
         val ifRange = headers.getFirst("If-Range")
-        if (ranges && range != null && (ifRange == null || ifRange == etag)) {
+        val unchanged = ifRange == null || ifRange == etag || ifRange == lastModified
+        if (ranges && range != null && (ignoresIfRange || unchanged)) {
             val start = range.removePrefix("bytes=").substringBefore('-').toInt()
             if (start >= file.size) {
                 exchange.responseHeaders.add("Content-Range", "bytes */${file.size}")
@@ -135,6 +140,134 @@ class HttpDownloadsTest {
         val again = HttpDownloads.open(download, 600)
         assertEquals(0L, again.start)
         again.input.close()
+    }
+
+    @Test
+    fun validatorsForIfRange() {
+        assertEquals("\"v1\"", ifRangeValidator("\"v1\"", "Mon, 01 Jan 2024 00:00:00 GMT"))
+        assertEquals("Mon, 01 Jan 2024 00:00:00 GMT", ifRangeValidator("W/\"v1\"", "Mon, 01 Jan 2024 00:00:00 GMT"))
+        assertEquals("Mon, 01 Jan 2024 00:00:00 GMT", ifRangeValidator(null, "Mon, 01 Jan 2024 00:00:00 GMT"))
+        assertNull(ifRangeValidator("W/\"v1\"", null))
+        assertNull(ifRangeValidator(null, null))
+        assertNull(ifRangeValidator("", " "))
+    }
+
+    @Test
+    fun withoutAValidatorTheFileStartsAgain() {
+        etag = null
+        val download = download()
+        HttpDownloads.open(download, 0).input.close()
+        assertNull(download.etag)
+        assertNull(download.lastModified)
+        val response = HttpDownloads.open(download, 600)
+        assertEquals(0L, response.start)
+        assertArrayEquals(file, response.input.use { it.readBytes() })
+        assertNull(requests.last()["Range"])
+        assertNull(requests.last()["If-Range"])
+    }
+
+    @Test
+    fun withOnlyAWeakETagTheFileStartsAgain() {
+        etag = "W/\"v1\""
+        val download = download()
+        HttpDownloads.open(download, 0).input.close()
+        assertEquals("W/\"v1\"", download.etag)
+        val response = HttpDownloads.open(download, 600)
+        assertEquals(0L, response.start)
+        assertArrayEquals(file, response.input.use { it.readBytes() })
+        assertNull(requests.last()["Range"])
+    }
+
+    @Test
+    fun lastModifiedIsTheValidatorWithoutAnETag() {
+        etag = null
+        lastModified = "Mon, 01 Jan 2024 00:00:00 GMT"
+        val download = download()
+        HttpDownloads.open(download, 0).input.close()
+        assertEquals(lastModified, download.lastModified)
+        val response = HttpDownloads.open(download, 600)
+        assertEquals(600L, response.start)
+        assertArrayEquals(file.copyOfRange(600, 1000), response.input.use { it.readBytes() })
+        assertEquals("bytes=600-", requests.last()["Range"])
+        assertEquals(lastModified, requests.last()["If-Range"])
+
+        lastModified = "Tue, 02 Jan 2024 00:00:00 GMT"
+        val changed = HttpDownloads.open(download, 600)
+        assertEquals(0L, changed.start)
+        assertArrayEquals(file, changed.input.use { it.readBytes() })
+    }
+
+    @Test
+    fun aServerThatIgnoresIfRangeAndAnswersAnotherVersionStartsAgain() {
+        ignoresIfRange = true
+        val download = download()
+        HttpDownloads.open(download, 0).input.close()
+        etag = "\"v2\""
+        val response = HttpDownloads.open(download, 600)
+        //the server answered 206 from the offset, but with the ETag of another version
+        assertEquals("bytes=600-", requests[requests.size - 2]["Range"])
+        assertEquals("\"v1\"", requests[requests.size - 2]["If-Range"])
+        assertEquals(0L, response.start)
+        assertArrayEquals(file, response.input.use { it.readBytes() })
+        assertNull(requests.last()["Range"])
+        assertEquals("\"v2\"", download.etag)
+    }
+
+    @Test
+    fun aRangeOfAnotherSizeStartsAgain() {
+        ignoresIfRange = true
+        etag = null
+        lastModified = "Mon, 01 Jan 2024 00:00:00 GMT"
+        val download = download()
+        HttpDownloads.open(download, 0).input.close()
+        //the same Last-Modified (one second resolution), but the file grew
+        val grown = file + ByteArray(500)
+        server.removeContext("/file.bin")
+        server.createContext("/file.bin") { exchange ->
+            requests += mapOf("Range" to exchange.requestHeaders.getFirst("Range"),
+                "If-Range" to exchange.requestHeaders.getFirst("If-Range"))
+            exchange.responseHeaders.add("Last-Modified", lastModified)
+            val range = exchange.requestHeaders.getFirst("Range")
+            if (range != null) {
+                val start = range.removePrefix("bytes=").substringBefore('-').toInt()
+                exchange.responseHeaders.add("Content-Range", "bytes $start-${grown.size - 1}/${grown.size}")
+                exchange.sendResponseHeaders(206, (grown.size - start).toLong())
+                exchange.responseBody.use { it.write(grown, start, grown.size - start) }
+            } else {
+                exchange.sendResponseHeaders(200, grown.size.toLong())
+                exchange.responseBody.use { it.write(grown) }
+            }
+        }
+        val response = HttpDownloads.open(download, 600)
+        assertEquals(0L, response.start)
+        assertArrayEquals(grown, response.input.use { it.readBytes() })
+        assertEquals(1500L, download.size)
+    }
+
+    @Test
+    fun aCompleteFileOfAnotherVersionIsNotComplete() {
+        ignoresIfRange = true
+        val download = download()
+        HttpDownloads.open(download, 0).input.close()
+        //the file changed and is shorter now: the range is not satisfiable
+        etag = "\"v2\""
+        server.removeContext("/file.bin")
+        server.createContext("/file.bin") { exchange ->
+            requests += mapOf("Range" to exchange.requestHeaders.getFirst("Range"),
+                "If-Range" to exchange.requestHeaders.getFirst("If-Range"))
+            exchange.responseHeaders.add("ETag", etag)
+            if (exchange.requestHeaders.getFirst("Range") != null) {
+                exchange.responseHeaders.add("Content-Range", "bytes */500")
+                exchange.sendResponseHeaders(416, -1)
+                exchange.close()
+            } else {
+                exchange.sendResponseHeaders(200, 500)
+                exchange.responseBody.use { it.write(file, 0, 500) }
+            }
+        }
+        val response = HttpDownloads.open(download, 1000)
+        assertEquals(0L, response.start)
+        assertArrayEquals(file.copyOfRange(0, 500), response.input.use { it.readBytes() })
     }
 
     @Test
