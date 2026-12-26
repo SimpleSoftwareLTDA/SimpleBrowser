@@ -294,6 +294,19 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         parent.removeAllViews()
         parent.addView(cursorLayout)
         onResume()
+        takeFocusIfWindowHasNone(cursorLayout)
+    }
+
+    /**
+     * On some TVs no view of the window has focus right after startup, and the first D-pad press is spent
+     * only giving focus to the page. The page takes the focus when the window has none; when another view
+     * (the menu, a dialog, the URL bar) holds it, that view keeps it.
+     */
+    private fun takeFocusIfWindowHasNone(cursorLayout: CursorLayout) {
+        val webView = webView ?: return
+        if (!cursorLayout.isAttachedToWindow) return
+        if (cursorLayout.rootView.findFocus() != null) return
+        webView.requestFocus()
     }
 
     override fun onDetachFromWindow(completely: Boolean, destroyTab: Boolean) {
