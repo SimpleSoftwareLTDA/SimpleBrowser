@@ -80,8 +80,8 @@ class NativePlayer(
         }
     }
     /**
-     * A position restored from [positions] whose duration was not known yet: checked against the duration once
-     * it is known, unless the user seeks before
+     * A position restored from [positions]: checked against the duration of the player once it is known, even if
+     * the page gave a duration, unless the user seeks before
      */
     private var uncheckedResumeMs: Long? = null
 

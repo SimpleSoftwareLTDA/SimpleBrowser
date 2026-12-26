@@ -1,6 +1,11 @@
 package com.simplesoftware.browser.player
 
 import android.content.Context
+import android.os.Looper
+import androidx.media3.common.C
+import org.junit.Assert.assertNotEquals
+import org.robolectric.Shadows.shadowOf
+import java.time.Duration
 import com.simplesoftware.browser.webengine.PageVideo
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -79,6 +84,60 @@ class NativePlayerPositionsTest {
         assertEquals(0, exo.currentPosition)
     }
 
+    private fun clipBytes(): ByteArray {
+        val file = listOf(File("src/test/resources/playback_positions_clip.mp4"), File("app/src/test/resources/playback_positions_clip.mp4"))
+            .first { it.isFile }
+        return file.readBytes()
+    }
+
+    /** A 12 s clip (H.264 and AAC), so the player learns the duration of the video */
+    private fun clip(pageDuration: Double? = null): PageVideo {
+        val file = File(RuntimeEnvironment.getApplication().cacheDir, "clip.mp4")
+        file.writeBytes(clipBytes())
+        return PageVideo(file.toURI().toString(), PageVideo.Kind.FILE, title = "clip.mp4", duration = pageDuration)
+    }
+
+    /** Waits until the player knows the duration, which is when a restored position is checked again */
+    private fun awaitDuration() {
+        val end = System.currentTimeMillis() + 15_000
+        while (exo.duration == C.TIME_UNSET && exo.playerError == null && System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            Thread.sleep(20)
+        }
+        assertNotEquals("the player did not learn the duration", C.TIME_UNSET, exo.duration)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun aRestoredPositionInTheWatchedPartStartsAgainWhenTheDurationBecomesKnown() {
+        //the page gave no duration: 11.8 s of a 12 s clip is accepted at open, then found in the watched part
+        positions.save(clip(), 11_800)
+        player.open(clip(), cookies = null)
+        assertEquals(11_800, exo.currentPosition)
+        awaitDuration()
+        assertEquals(0, exo.currentPosition)
+        assertNull(positions.load(clip()))
+    }
+
+    @Test
+    fun aRestoredPositionIsCheckedAgainstTheDurationOfThePlayerNotTheStaleOneOfThePage() {
+        //the page says 100 s, the clip lasts 12 s
+        positions.save(clip(pageDuration = 100.0), 11_800)
+        player.open(clip(pageDuration = 100.0), cookies = null)
+        assertEquals(11_800, exo.currentPosition)
+        awaitDuration()
+        assertEquals(0, exo.currentPosition)
+    }
+
+    @Test
+    fun aRestoredPositionInsideTheVideoStaysWhenTheDurationBecomesKnown() {
+        positions.save(clip(), 6_000)
+        player.open(clip(), cookies = null)
+        awaitDuration()
+        assertEquals(6_000, exo.currentPosition)
+        assertEquals(6_000L, positions.load(clip()))
+    }
+
     @Test
     fun releaseBeforeFiveSecondsKeepsTheSavedPosition() {
         positions.save(video(), 42_000)
@@ -100,4 +159,5 @@ class NativePlayerPositionsTest {
         assertEquals(42_000L, positions.load(video()))
         assertNull(positions.load(video("other.mp4")))
     }
+
 }
