@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 (2026-12-25)
+
+- Added Baseline Profile and Startup Profile generation and bundled the generated profiles in `app/src/main/generated/baselineProfiles/`.
+- Flattened the TV layout, optimized tab strip binding, deferred saves through `SerialWriteQueue`, and added Perfetto trace sections.
+- Optimized memory and bitmaps in `ChannelPosters`, `ChannelSources`, and `FaviconsPool`; removed deprecated `MODE_MULTI_PROCESS`; cancelled the cursor `ValueAnimator`; and marked `WebViewEx.currentOriginalUrl` `@Volatile`.
+- Fixed Kotlin, coroutine, lifecycle, runtime safety, and local network hostname handling (PR #30).
+- Removed dead commented-out code, updated comments, and expanded the unit test suite.
+
 ## 1.2.0 (2026-12-25)
 
 - Improved the built-in Android TV video player: audio focus handling, keeping the screen on only during active playback, a live autoplay setting, Media3 `MediaSession` integration for remote and media keys, D-pad Up to show the seek bar without pausing, and an Aspect Ratio selector (`Fit`, `Fill`, `Zoom`) in the player menu with 16 translations.
