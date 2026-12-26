@@ -62,6 +62,6 @@
         android:padding="@dimen/ds_home_tile_more_padding"
         android:background="@drawable/ds_panel_button_bg"
         android:focusable="false"
-        android:src="@drawable/ic_more_vert"
-        tools:ignore="ContentDescription" />
+        android:contentDescription="@string/menu"
+        android:src="@drawable/ic_more_vert" />
 </LinearLayout>

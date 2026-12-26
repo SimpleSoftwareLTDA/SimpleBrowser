@@ -162,6 +162,26 @@ class HomeScreenViewTest {
         assertEquals(0, rv.adapter!!.itemCount)
         assertTrue(tvEmpty.isVisible)
 
+        // Switching to LATEST_HISTORY with history items keeps Add shortcut and ibMore hidden
+        db.historyDao().insert(com.simplesoftware.browser.model.HistoryItem().apply {
+            title = "History Site"
+            url = "https://history.example/page"
+            time = System.currentTimeMillis()
+        })
+        controller.homePageLinks.load()
+        shadowOf(Looper.getMainLooper()).idle()
+        rv.layout(0, 0, 1280, 720)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, rv.adapter!!.itemCount)
+        assertFalse(tvEmpty.isVisible)
+        val historyHolder = rv.findViewHolderForAdapterPosition(0)!!
+        assertFalse(historyHolder.itemView.findViewById<View>(R.id.ibMore).isVisible)
+
+        // focusDefault() focuses the first shortcut tile rather than the search input or engine selector
+        assertTrue(homeView.focusDefault())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(historyHolder.itemView.hasFocus())
+
         // Switching back with bookmarks restores them cleanly
         config.homePageLinksMode = Config.HomePageLinksMode.BOOKMARKS
         controller.homePageLinks.load()

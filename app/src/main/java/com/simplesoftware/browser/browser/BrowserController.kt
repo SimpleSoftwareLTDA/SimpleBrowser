@@ -552,11 +552,11 @@ class BrowserController : ActiveModel() {
         val host = viewHost ?: return false
         if (!tab.isWebEngineCreated) return false
         val targetUrl = tab.webEngine.url?.takeIf { it.isNotEmpty() && !HomePageUrl.isBuiltInHomeUrl(it) } ?: return false
+        if (!ensureEngineAttached(tab, host)) return false
         tab.engineBackFromHome = false
         tab.engineForwardFromHome = false
         tab.url = targetUrl
         tab.pageUrl = targetUrl
-        if (!ensureEngineAttached(tab, host)) return false
         tab.webEngine.onResume()
         publishState()
         saveTab(tab, withFiles = false, defer = !activityStopped)

@@ -201,6 +201,17 @@ class HomeScreenView @JvmOverloads constructor(
     fun focusDefault(): Boolean {
         val first = vb.rvTiles.findViewHolderForAdapterPosition(0)?.itemView
         if (first != null && first.requestFocus()) return true
+        if ((vb.rvTiles.adapter?.itemCount ?: 0) > 0) {
+            vb.rvTiles.post {
+                val holder = vb.rvTiles.findViewHolderForAdapterPosition(0)?.itemView
+                if (holder == null || !holder.requestFocus()) {
+                    if (!vb.llEngine.requestFocus()) {
+                        requestFocus()
+                    }
+                }
+            }
+            return true
+        }
         if (vb.llEngine.requestFocus()) return true
         return requestFocus()
     }

@@ -984,7 +984,14 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             vb.flWebViewContainer.visibility = if (home) View.GONE else View.VISIBLE
         }
         if (changed) {
-            if (home) vb.vHomeScreen.onShown() else vb.vHomeScreen.onHidden()
+            if (home) {
+                vb.vHomeScreen.onShown()
+                if (!previewingOtherTab) {
+                    vb.vHomeScreen.focusDefault()
+                }
+            } else {
+                vb.vHomeScreen.onHidden()
+            }
         }
     }
 
