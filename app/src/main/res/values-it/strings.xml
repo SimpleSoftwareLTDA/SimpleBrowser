@@ -626,4 +626,13 @@
     <string name="player_aspect_fit">Adatta</string>
     <string name="player_aspect_fill">Riempi</string>
     <string name="player_aspect_zoom">Zoom</string>
+    <string name="home_search_hint">Cerca sul web</string>
+    <string name="home_search_action">Cerca</string>
+    <string name="home_search_engine">Motore di ricerca</string>
+    <string name="home_add_bookmark">Aggiungi collegamento</string>
+    <string name="home_no_history">Nessuna cronologia di navigazione</string>
+    <string name="home_invalid_url">Inserisci un URL valido</string>
+    <string name="home_move_earlier">Sposta prima</string>
+    <string name="home_move_later">Sposta dopo</string>
+    <string name="home_custom_search_title">Motore di ricerca personalizzato</string>
 </resources>

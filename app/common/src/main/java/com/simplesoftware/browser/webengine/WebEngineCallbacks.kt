@@ -5,12 +5,11 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.View
-import com.simplesoftware.browser.model.HomePageLink
 import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
 
 /**
  * Everything a web engine reports about its tab or asks from the browser core:
- * page loading, navigation, windows and the data of the built-in home page.
+ * page loading, navigation, and windows.
  */
 interface TabEngineEvents {
     fun onOpenInNewTabRequested(url: String, navigateImmediately: Boolean): WebEngine?
@@ -26,10 +25,6 @@ interface TabEngineEvents {
     fun onCreateWindow(dialog: Boolean, userGesture: Boolean): View?
     fun closeWindow(internalRepresentation: Any)
     fun onVisited(url: String)
-    fun getHomePageLinks(): List<HomePageLink>
-    fun markBookmarkRecommendationAsUseful(bookmarkOrder: Int)
-    /** The built-in home page has loaded; its search bar is at [x], [y] (pixels of the engine view) */
-    fun onHomePageSearchBarLocated(x: Int, y: Int)
     /**
      * The engine lost its view (the process that drew it died) and dropped it: the core attaches a new one,
      * which [WebEngine.getOrCreateView] gives with what the engine shows after such a loss
@@ -70,7 +65,6 @@ interface EngineUiHost {
     fun onShareUrlRequested(url: String)
     fun onOpenInExternalAppRequested(url: String)
     fun initiateVoiceSearch()
-    fun onEditHomePageBookmarkSelected(index: Int)
     fun onPrepareForFullscreen()
     fun onExitFullscreen()
 

@@ -1,41 +1,27 @@
 package com.simplesoftware.browser.model
 
-import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.*
-
-class HomePageLink(
+data class HomePageLink(
     val title: String,
     val url: String,
-    val favicon: String? = null,
     val favoriteId: Long? = null,
     val order: Int? = null,
-    val dest_url: String? = null,
-    val description: String? = null,
-    var validUntil: Date? = null
+    val description: String? = null
 ) {
-    fun toJsonObj(): JSONObject {
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        return JSONObject().apply {
-            put("title", title)
-            put("url", url)
-            put("favicon", favicon)
-            put("favoriteId", favoriteId)
-            put("order", order)
-            put("dest_url", dest_url)
-            put("description", description)
-            put("validUntil", dateFormat.format(validUntil?: Date()))
-        }
-    }
+    val stableKey: String
+        get() = favoriteId?.let { "fav:$it" } ?: "url:$url"
 
     companion object {
-        fun fromHistoryItem(item: HistoryItem): HomePageLink {
-            return HomePageLink(item.title, item.url)
-        }
+        fun fromHistoryItem(item: HistoryItem): HomePageLink =
+            HomePageLink(title = item.title, url = item.url)
 
         /** @param order the place of the link on the home page */
-        fun fromBookmarkItem(item: FavoriteItem, order: Int = item.order): HomePageLink {
-            return HomePageLink(item.title?: "", item.url?: "", item.favicon, item.id, order, item.destUrl, item.description, item.validUntil)
-        }
+        fun fromBookmarkItem(item: FavoriteItem, order: Int = item.order): HomePageLink =
+            HomePageLink(
+                title = item.title ?: "",
+                url = item.url ?: "",
+                favoriteId = item.id,
+                order = order,
+                description = item.description
+            )
     }
 }

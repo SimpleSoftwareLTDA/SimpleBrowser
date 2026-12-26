@@ -313,16 +313,10 @@ class BrowserControllerEventsTest {
     }
 
     @Test
-    fun homePageSearchBarIsReportedToTheUi() {
-        val tab = open(Config.HOME_URL_ALIAS)
-        tab.callback.onHomePageSearchBarLocated(10, 20)
-        assertEquals(BrowserUiEvent.HomePageSearchBarLocated(tab, 10, 20), events.last())
-    }
-
-    @Test
     fun pageWithoutHostHasNoSite() {
         open(Config.HOME_URL_ALIAS)
         assertEquals("", state.host)
+        assertTrue(state.isHomePage)
     }
 
     @Test
@@ -674,14 +668,6 @@ class BrowserControllerEventsTest {
         config.incognitoMode = true
         open("https://a.com/").callback.onVisited("https://a.com/")
         assertTrue(storedHistory(0).isEmpty())
-    }
-
-    @Test
-    fun homePageLinksAreGivenToTheEngine() {
-        runBlocking { controller.homePageLinks.load() }
-        val tab = open("https://a.com/")
-        assertTrue(controller.homePageLinks.links.value.isNotEmpty())
-        assertEquals(controller.homePageLinks.links.value, tab.callback.getHomePageLinks())
     }
 
     @Test

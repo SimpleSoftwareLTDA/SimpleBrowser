@@ -33,7 +33,9 @@ data class CurrentTabState(
     /** The site view is the default for all sites, not a setting of this site */
     val siteViewIsDefault: Boolean = true,
     /** The engine can clear the data of the site */
-    val siteDataClearable: Boolean = false
+    val siteDataClearable: Boolean = false,
+    /** True when the current tab displays the native built-in home screen instead of a WebView page */
+    val isHomePage: Boolean = false
 )
 
 /** How the page of the current tab came: the site button and the site settings show it */
@@ -70,6 +72,4 @@ sealed interface BrowserUiEvent {
     /** A page wants to open an url with a non-web scheme, [intent] can handle it */
     data class AskToOpenInExternalApp(val url: String, val intent: Intent) : BrowserUiEvent
     data object NoAppToOpenUrl : BrowserUiEvent
-    /** The built-in home page in [tab] has loaded; its search bar is at [x], [y] (pixels of the engine view) */
-    data class HomePageSearchBarLocated(val tab: BrowserTab, val x: Int, val y: Int) : BrowserUiEvent
 }

@@ -608,4 +608,13 @@
     <string name="player_aspect_fit">Einpassen</string>
     <string name="player_aspect_fill">Ausfüllen</string>
     <string name="player_aspect_zoom">Zoom</string>
+    <string name="home_search_hint">Im Web suchen</string>
+    <string name="home_search_action">Suchen</string>
+    <string name="home_search_engine">Suchmaschine</string>
+    <string name="home_add_bookmark">Verknüpfung hinzufügen</string>
+    <string name="home_no_history">Noch kein Browserverlauf</string>
+    <string name="home_invalid_url">Gültige URL eingeben</string>
+    <string name="home_move_earlier">Nach vorne verschieben</string>
+    <string name="home_move_later">Nach hinten verschieben</string>
+    <string name="home_custom_search_title">Eigene Suchmaschine</string>
 </resources>

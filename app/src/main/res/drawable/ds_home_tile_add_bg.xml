@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Add shortcut tile on the native home screen: dashed border at rest, focus outline when focused or hovered -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/ds_radius_lg" />
+            <solid android:color="?attr/tbColorDsControlFocused" />
+            <stroke android:color="?attr/tbColorDsSelected" android:width="@dimen/ds_focus_outline" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/ds_radius_lg" />
+            <solid android:color="?attr/tbColorDsSurfaceFocused" />
+            <stroke android:color="?attr/tbColorDsFocus" android:width="@dimen/ds_focus_outline" />
+        </shape>
+    </item>
+    <item android:state_hovered="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/ds_radius_lg" />
+            <solid android:color="?attr/tbColorDsSurfaceFocused" />
+            <stroke android:color="?attr/tbColorDsFocus" android:width="@dimen/ds_focus_outline" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/ds_radius_lg" />
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:color="?attr/tbColorDsLineStrong"
+                android:width="@dimen/ds_border_hairline"
+                android:dashWidth="6dp"
+                android:dashGap="4dp" />
+        </shape>
+    </item>
+</selector>

@@ -24,6 +24,7 @@ import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.browser.BrowserController
+import com.simplesoftware.browser.browser.HomePageUrl
 import com.simplesoftware.browser.databinding.ViewPhoneTabCardBinding
 import com.simplesoftware.browser.databinding.ViewPhoneTabSwitcherBinding
 import com.simplesoftware.browser.model.BrowserTab
@@ -159,7 +160,7 @@ class PhoneTabSwitcher @JvmOverloads constructor(
         alpha = 0f
         animate().alpha(1f).setDuration(ANIMATION_DURATION).start()
         //the card of the current tab shows the page as it is now
-        if (current != null) {
+        if (current != null && current.isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(current.url)) {
             scope.launch {
                 current.webEngine.renderThumbnail(current.thumbnail)?.let { current.updateThumbnail(it) }
                 adapter.updateThumbnail(current)

@@ -643,4 +643,13 @@
     <string name="player_aspect_fit">Dopasuj</string>
     <string name="player_aspect_fill">Wypełnij</string>
     <string name="player_aspect_zoom">Powiększ</string>
+    <string name="home_search_hint">Szukaj w internecie</string>
+    <string name="home_search_action">Szukaj</string>
+    <string name="home_search_engine">Wyszukiwarka</string>
+    <string name="home_add_bookmark">Dodaj skrót</string>
+    <string name="home_no_history">Brak historii przeglądania</string>
+    <string name="home_invalid_url">Wpisz poprawny adres URL</string>
+    <string name="home_move_earlier">Przesuń wcześniej</string>
+    <string name="home_move_later">Przesuń później</string>
+    <string name="home_custom_search_title">Własna wyszukiwarka</string>
 </resources>

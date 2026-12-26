@@ -592,4 +592,13 @@
     <string name="player_aspect_fit">Vừa khung</string>
     <string name="player_aspect_fill">Lấp đầy</string>
     <string name="player_aspect_zoom">Thu phóng</string>
+    <string name="home_search_hint">Tìm kiếm trên web</string>
+    <string name="home_search_action">Tìm kiếm</string>
+    <string name="home_search_engine">Công cụ tìm kiếm</string>
+    <string name="home_add_bookmark">Thêm lối tắt</string>
+    <string name="home_no_history">Chưa có lịch sử duyệt web</string>
+    <string name="home_invalid_url">Nhập URL hợp lệ</string>
+    <string name="home_move_earlier">Di chuyển lên trước</string>
+    <string name="home_move_later">Di chuyển ra sau</string>
+    <string name="home_custom_search_title">Công cụ tìm kiếm tùy chỉnh</string>
 </resources>

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The native built-in home screen: logo, search bar with engine picker, and dynamic shortcut grid -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:parentTag="android.widget.FrameLayout">
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/nsvContent"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/ds_home_padding_horizontal"
+        android:paddingEnd="@dimen/ds_home_padding_horizontal"
+        android:paddingTop="@dimen/ds_home_padding_top"
+        android:paddingBottom="@dimen/ds_home_padding_bottom">
+
+        <LinearLayout
+            android:id="@+id/llContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+                <ImageView
+                    android:id="@+id/ivLogo"
+                    android:layout_width="@dimen/ds_home_logo_width"
+                    android:layout_height="@dimen/ds_home_logo_height"
+                    android:src="@drawable/home_logo"
+                    android:scaleType="fitCenter"
+                    android:importantForAccessibility="no" />
+
+                <LinearLayout
+                    android:id="@+id/llSearchBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/ds_home_search_height"
+                    android:layout_marginTop="@dimen/ds_home_search_margin_top"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@drawable/ds_address_field_bg"
+                    android:addStatesFromChildren="true">
+
+                    <LinearLayout
+                        android:id="@+id/llEngine"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingStart="@dimen/ds_home_engine_padding_start"
+                        android:paddingEnd="@dimen/ds_home_engine_padding_end"
+                        android:background="@drawable/ds_field_button_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:contentDescription="@string/home_search_engine">
+
+                        <ImageView
+                            android:id="@+id/ivEngine"
+                            android:layout_width="@dimen/ds_home_engine_icon"
+                            android:layout_height="@dimen/ds_home_engine_icon"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/engine_google"
+                            android:importantForAccessibility="no" />
+
+                        <ImageView
+                            android:layout_width="@dimen/ds_home_engine_chevron"
+                            android:layout_height="@dimen/ds_home_engine_chevron"
+                            android:layout_marginStart="@dimen/ds_home_engine_chevron_gap"
+                            android:src="@drawable/ic_chevron_down"
+                            app:tint="?attr/tbColorDsIcon"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+
+                    <View
+                        style="@style/Widget.SimpleBrowser.FieldDivider"
+                        android:layout_height="@dimen/ds_home_divider_height" />
+
+                    <EditText
+                        android:id="@+id/etSearch"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="@dimen/ds_home_search_input_padding"
+                        android:paddingEnd="@dimen/ds_home_search_input_padding"
+                        android:background="@null"
+                        android:singleLine="true"
+                        android:inputType="text"
+                        android:imeOptions="actionSearch"
+                        android:textSize="@dimen/ds_text_address"
+                        android:textColor="?attr/tbColorDsInk"
+                        android:textColorHint="?attr/tbColorDsInkFaint"
+                        android:hint="@string/home_search_hint"
+                        android:importantForAutofill="no" />
+
+                    <View
+                        style="@style/Widget.SimpleBrowser.FieldDivider"
+                        android:id="@+id/vActionDivider"
+                        android:layout_height="@dimen/ds_home_divider_height" />
+
+                    <ImageButton
+                        style="@style/Widget.SimpleBrowser.ImageButton.Ds"
+                        android:id="@+id/ibSearchAction"
+                        android:layout_width="@dimen/ds_home_search_action_width"
+                        android:layout_height="match_parent"
+                        android:padding="@dimen/ds_home_search_action_padding"
+                        android:background="@drawable/ds_field_button_bg"
+                        android:src="@drawable/ic_voice_search"
+                        android:contentDescription="@string/voice_search" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/Widget.SimpleBrowser.Text.SettingsGroup"
+                    android:id="@+id/tvSectionTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/ds_home_section_margin_top"
+                    android:layout_marginBottom="@dimen/ds_home_section_margin_bottom"
+                    android:paddingStart="@dimen/ds_home_tile_gap_half"
+                    android:paddingEnd="@dimen/ds_home_tile_gap_half"
+                    android:textColor="?attr/tbColorDsInkFaint"
+                    tools:text="@string/bookmarks" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvTiles"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:nestedScrollingEnabled="false"
+                    android:overScrollMode="never"
+                    android:clipToPadding="false" />
+
+                <TextView
+                    style="@style/Widget.SimpleBrowser.Text.MenuItem"
+                    android:id="@+id/tvEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="@dimen/ds_bookmarks_empty_padding"
+                    android:gravity="center"
+                    android:textColor="?attr/tbColorDsInkFaint"
+                    android:text="@string/home_no_history"
+                    android:visibility="gone" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</merge>

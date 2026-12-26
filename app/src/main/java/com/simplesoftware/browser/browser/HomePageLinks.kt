@@ -2,22 +2,18 @@ package com.simplesoftware.browser.browser
 
 import android.util.Log
 import com.simplesoftware.browser.Config
-import com.simplesoftware.browser.model.FavoriteItem
-import com.simplesoftware.browser.model.HomePageLink
 import com.simplesoftware.browser.data.FavoritesRepository
 import com.simplesoftware.browser.data.HistoryRepository
+import com.simplesoftware.browser.model.FavoriteItem
+import com.simplesoftware.browser.model.HomePageLink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import org.json.JSONArray
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 /**
- * Links shown on the built-in home page: bookmarks, latest or most visited history items.
- * The bookmarks are the ones of the Home page folder, in its order: a link's order is its place
- * on the page, and the page leaves out those it has no room for.
+ * Links shown on the native built-in home screen: bookmarks, latest or most visited history items.
+ * The bookmarks are those of the Home page folder, in its order, with no fixed tile count limit.
  */
 class HomePageLinks(
     private val config: Config,
@@ -26,28 +22,40 @@ class HomePageLinks(
 ) {
     companion object {
         private const val TAG = "HomePageLinks"
+        private const val HISTORY_LINKS_LIMIT = 8
+
+        private val DEFAULT_BOOKMARKS = listOf(
+            "Reddit - Dive into anything" to "https://www.reddit.com",
+            "My Tuner" to "https://mytuner-radio.com/",
+            "Mises Institute" to "https://mises.org",
+            "X" to "https://x.com",
+            "YouTube" to "https://www.youtube.com",
+            "Medium" to "https://medium.com",
+        )
     }
 
     private val _links = MutableStateFlow<List<HomePageLink>>(emptyList())
-    /** Can be read from any thread (home page scripts ask for it on a background thread) */
     val links: StateFlow<List<HomePageLink>> = _links.asStateFlow()
 
     suspend fun load() {
         Log.d(TAG, "load")
-        if (config.homePageMode != Config.HomePageMode.HOME_PAGE) return
+        if (config.homePageMode != Config.HomePageMode.HOME_PAGE) {
+            _links.value = emptyList()
+            return
+        }
         when (config.homePageLinksMode) {
             Config.HomePageLinksMode.MOST_VISITED -> {
                 _links.value = history.mostVisited()
                     .map { HomePageLink.fromHistoryItem(it) }
             }
             Config.HomePageLinksMode.LATEST_HISTORY -> {
-                _links.value = history.last(8)
+                _links.value = history.last(HISTORY_LINKS_LIMIT)
                     .map { HomePageLink.fromHistoryItem(it) }
             }
             Config.HomePageLinksMode.BOOKMARKS -> {
                 val bookmarks = favorites.homePageBookmarks()
                 if (bookmarks.isEmpty() && !config.initialBookmarksSuggestionsLoaded) {
-                    val suggestions = initialBookmarksSuggestions() ?: return
+                    val suggestions = initialBookmarksSuggestions()
                     for (s in suggestions) {
                         favorites.save(s)
                     }
@@ -69,6 +77,15 @@ class HomePageLinks(
         load()
     }
 
+    /** Moves a home page bookmark by [offset] places in the Home page folder. */
+    suspend fun move(link: HomePageLink, offset: Int): Boolean {
+        val id = link.favoriteId ?: return false
+        val item = favorites.get(id) ?: return false
+        if (!favorites.move(item, offset)) return false
+        load()
+        return true
+    }
+
     /**
      * Saves the bookmark edited (or created, if its id is 0: it goes after the others) by the user and
      * updates the links.
@@ -82,46 +99,13 @@ class HomePageLinks(
         load()
     }
 
-    suspend fun markRecommendationAsUseful(bookmarkOrder: Int) {
-        val link = _links.value.find { it.order == bookmarkOrder } ?: return
-        val favoriteId = link.favoriteId ?: return
-        if (link.validUntil == null) return
-        favorites.markAsUseful(favoriteId)
-    }
-
-    private fun initialBookmarksSuggestions(): List<FavoriteItem>? {
-        // Default home page bookmarks, kept as JSON so the same data can be copied from the home page.
-        return try {
-            val jsonArray = JSONArray("""[
-        {"title": "Reddit - Dive into anything", "url":"https://www.reddit.com", "favicon": "https://www.redditstatic.com/desktop2x/img/favicon/apple-icon-120x120.png"},
-        {"title": "My Tuner", "url":"https://mytuner-radio.com/", "favicon": "https://static2.mytuner.mobi/static/icons/apple-touch-icon-120x120-precomposed.png"},
-        {"title": "Mises Institute", "url":"https://mises.org", "favicon": "https://cdn.mises.org/favicon.ico"},
-        {"title": "X", "url":"https://x.com", "favicon": "https://abs.twimg.com/favicons/twitter.2.ico"},
-        {"title": "YouTube", "url":"https://www.youtube.com", "favicon": "https://www.youtube.com/favicon.ico"},
-        {"title": "Medium", "url":"https://medium.com", "favicon": "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=64&url=https://medium.com"}
-    ]""")
-            val result = mutableListOf<FavoriteItem>()
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            for (i in 0 until jsonArray.length()) {
-                val jsonObject = jsonArray.getJSONObject(i)
-                val favorite = FavoriteItem()
-                favorite.title = jsonObject.getString("title")
-                favorite.url = jsonObject.getString("url")
-                favorite.favicon = jsonObject.opt("favicon") as String?
-                favorite.destUrl = jsonObject.opt("dest_url") as String?
-                favorite.description = jsonObject.opt("description") as String?
-                favorite.order = i
-                favorite.homePageBookmark = true
-                val validUntil = jsonObject.opt("valid_until") as String?
-                if (validUntil != null) {
-                    favorite.validUntil = dateFormat.parse(validUntil)
-                }
-                result.add(favorite)
+    private fun initialBookmarksSuggestions(): List<FavoriteItem> =
+        DEFAULT_BOOKMARKS.mapIndexed { index, (title, url) ->
+            FavoriteItem().apply {
+                this.title = title
+                this.url = url
+                this.order = index
+                this.homePageBookmark = true
             }
-            result
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
         }
-    }
 }
