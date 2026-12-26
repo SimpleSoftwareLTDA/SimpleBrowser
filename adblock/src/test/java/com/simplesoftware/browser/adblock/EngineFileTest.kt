@@ -61,6 +61,7 @@ class EngineFileTest {
         compiler.addList(lines.asSequence())
         val file = File(temp.root, "engine.bin")
         compiler.build(psl, fingerprint = 0x1234_5678_9abc_def0).writeTo(file)
+        assertEquals(0x1234_5678_9abc_def0, FilterEngine.peekFingerprint(file))
         assertEquals(0x1234_5678_9abc_def0, FilterEngine.load(file, psl).fingerprint)
     }
 
@@ -111,6 +112,14 @@ class EngineFileTest {
         try {
             FilterEngine.read(bytes, psl)
             fail("loaded a bad file of ${bytes.size} bytes")
+        } catch (e: AdblockFormatException) {
+            //expected
+        }
+        val file = temp.newFile()
+        file.writeBytes(bytes)
+        try {
+            FilterEngine.load(file, psl)
+            fail("streaming load accepted a bad file of ${bytes.size} bytes")
         } catch (e: AdblockFormatException) {
             //expected
         }

@@ -181,8 +181,10 @@ class AdBlockService(
         }
         if (!engineFile.exists()) return@traceSection false
         return@traceSection try {
+            val expectedFingerprint = fingerprint()
+            if (FilterEngine.peekFingerprint(engineFile) != expectedFingerprint) return@traceSection false
             val loaded = FilterEngine.load(engineFile, psl)
-            if (loaded.fingerprint != fingerprint()) return@traceSection false
+            if (loaded.fingerprint != expectedFingerprint) return@traceSection false
             engine = loaded
             true
         } catch (e: AdblockFormatException) {

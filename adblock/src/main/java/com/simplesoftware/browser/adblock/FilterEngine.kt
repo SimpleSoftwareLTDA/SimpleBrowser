@@ -475,14 +475,18 @@ class FilterEngine internal constructor(
         private const val HIDE_DECLARATION = "{display:none!important}\n"
         private val NEVER: Pattern = Pattern.compile("a^")
 
-        /**
-         * Loads an engine [writeTo] wrote. Throws [AdblockFormatException] for a file of another format version,
-         * a damaged or a truncated one.
-         */
-        fun load(file: File, psl: PublicSuffixList): FilterEngine = read(file.readBytes(), psl)
+        /** Reads only the 32-byte header and returns the stored fingerprint after validating magic and version. */
+        fun peekFingerprint(file: File): Long = EngineFile.readHeader(file).fingerprint
 
-        fun read(bytes: ByteArray, psl: PublicSuffixList): FilterEngine {
-            val content = EngineFile.read(bytes)
+        /**
+         * Loads an engine [writeTo] wrote using streaming reads. Throws [AdblockFormatException] for a file of
+         * another format version, a damaged or a truncated one.
+         */
+        fun load(file: File, psl: PublicSuffixList): FilterEngine = readContent(EngineFile.read(file), psl)
+
+        fun read(bytes: ByteArray, psl: PublicSuffixList): FilterEngine = readContent(EngineFile.read(bytes), psl)
+
+        private fun readContent(content: EngineFile.Content, psl: PublicSuffixList): FilterEngine {
             val s = content.sections
             try {
                 val tables = Array(Tables.COUNT) { t ->

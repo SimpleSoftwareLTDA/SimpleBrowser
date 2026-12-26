@@ -61,7 +61,9 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
 ### Engine file
 
 - `engine/EngineFile` writes the engine atomically (temporary file, fsync, rename) with a header: magic,
-  `FORMAT_VERSION`, the fingerprint of the lists, and the CRC32 of the body. It reads with bulk copies.
+  `FORMAT_VERSION`, the fingerprint of the lists, and the CRC32 of the body. `read(file)` streams the body
+  with a fixed scratch buffer and incremental CRC32 to avoid allocating a full-file copy during startup;
+  `readHeader(file)` validates magic and version from only the 32-byte header.
 - A file of another version, damaged or truncated raises `AdblockFormatException`.
 - **Raise `FORMAT_VERSION` whenever what is written changes.**
 - **Raise `FilterCompiler.VERSION` whenever the parser or the compiler give other arrays for the same lists.**
@@ -82,8 +84,9 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
     updates of each list;
   - `lists/<id>.txt`: the downloaded lists, kept to build the engine again without the network;
   - `engine.bin`.
-- At start it loads `engine.bin` when its fingerprint (the compiler version and the files of the enabled
-  lists) fits, else it builds the engine from the lists in the background.
+- At start it checks the 32-byte header fingerprint of `engine.bin` before loading the Public Suffix List
+  or reading the body; when its fingerprint (the compiler version and the files of the enabled lists) fits,
+  it streams `engine.bin`, else it builds the engine from the lists in the background.
 - `BrowserController` waits for the load (not a build) up to a second before restoring tabs.
 - The engine is replaced by a write of a volatile reference.
 - The service also deletes the file and the prefs of the old native library.

@@ -23,14 +23,15 @@ class AppEngineAdBlocker(
                              topUrl: Uri?): Boolean {
         val engine = service.engine ?: return false
         val sitePage = if (isMainFrame) url else topUrl ?: documentUrl
-        if (!isEnabledOn(sitePage)) return false
+        val sitePageString = sitePage?.toString()
+        if (!isEnabledOn(sitePage, sitePageString)) return false
         val host = url.host ?: return false
         val urlString = url.toString()
         val types = if (type != null) ResourceType.fromWebExtension(type) else
             ResourceType.guessFromAccept(acceptHeader, urlString, isMainFrame)
         //a page is first-party to itself
         val page = if (isMainFrame) url else pageOf(documentUrl, topUrl)
-        val pageString = if (page === sitePage) sitePage.toString() else page?.toString()
+        val pageString = if (page === sitePage) sitePageString else page?.toString()
         return engine.match(urlString, host, pageString, page?.host, types) == MatchResult.BLOCK
     }
 
@@ -65,10 +66,18 @@ class AppEngineAdBlocker(
     override val blocksPages: Boolean get() = service.engine?.blocksPages ?: false
 
     /** Whether ads are blocked on the [page]: the setting of its host, else the global one; never on the home page */
-    fun isEnabledOn(page: Uri?): Boolean {
-        val pageString = page?.toString()
-        if (pageString != null && pageString.startsWith(Config.HOME_PAGE_URL)) return false
-        val host = page?.host?.takeIf { it.isNotEmpty() } ?: return config.adBlockEnabled
+    fun isEnabledOn(page: Uri?): Boolean = isEnabledOn(page, page?.toString())
+
+    private fun isEnabledOn(page: Uri?, pageString: String?): Boolean {
+        val host = page?.host?.takeIf { it.isNotEmpty() }
+        if (host != null && host == HOME_PAGE_HOST && pageString != null && pageString.startsWith(Config.HOME_PAGE_URL)) {
+            return false
+        }
+        if (host == null) return config.adBlockEnabled
         return hostConfigs.adBlockSetting(host) ?: config.adBlockEnabled
+    }
+
+    private companion object {
+        val HOME_PAGE_HOST: String? = Uri.parse(Config.HOME_PAGE_URL).host
     }
 }

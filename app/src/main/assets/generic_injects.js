@@ -31,7 +31,7 @@ window.addEventListener("touchstart", function(e) {
     window.TVBRO_activeElement = e.target;
     window.TVBRO_touchStartX = e.touches[0].clientX;
     window.TVBRO_touchStartY = e.touches[0].clientY;
-});
+}, {passive: true});
 // the virtual cursor is a mouse for pages in the desktop view: its long press touches nothing
 window.addEventListener("mousemove", function(e) {
     window.TVBRO_activeElement = e.target;
@@ -144,6 +144,8 @@ if (!window.tvBroImeListener) {
         // the document itself (nodeType 9) is scanned for the iframes already in the page
         if (!node || (node.nodeType !== 1 && node.nodeType !== 9)) return;
         if (node.tagName === "IFRAME") allowVideoFullscreen(node);
+        // leaf elements cannot contain nested iframes; avoid querySelectorAll on every DOM insert
+        if (node.nodeType === 1 && node.childElementCount === 0) return;
         if (!node.querySelectorAll) return;
         var frames = node.querySelectorAll("iframe");
         for (var i = 0; i < frames.length; i++) allowVideoFullscreen(frames[i]);
