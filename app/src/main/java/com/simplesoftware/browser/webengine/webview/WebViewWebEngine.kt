@@ -388,7 +388,7 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         return cursorLayout?.cursorDrawerDelegate
     }
 
-    private val webViewCallback = object : WebViewEx.Callback {
+    internal val webViewCallback = object : WebViewEx.Callback {
         override fun getActivity(): Activity? {
             return callback?.getActivity()
         }
