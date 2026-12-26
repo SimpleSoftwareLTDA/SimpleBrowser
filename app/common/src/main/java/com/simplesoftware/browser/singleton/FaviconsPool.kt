@@ -75,13 +75,21 @@ object FaviconsPool {
 
     const val DEFAULT_CACHE_SIZE_BYTES = 10 * 1024 * 1024
     const val LOW_RAM_CACHE_SIZE_BYTES = 3 * 1024 * 1024
+    /** Devices with <= 2 GiB total RAM (common on Android TVs without ro.config.low_ram) use the smaller cache. */
+    const val LOW_RAM_TOTAL_MEM_BYTES = 2L * 1024 * 1024 * 1024
 
     fun maxCacheSizeBytes(isLowRam: Boolean): Int =
         if (isLowRam) LOW_RAM_CACHE_SIZE_BYTES else DEFAULT_CACHE_SIZE_BYTES
 
+    fun isLowRamMemory(isLowRamFlag: Boolean, totalMemBytes: Long): Boolean =
+        isLowRamFlag || (totalMemBytes in 1..LOW_RAM_TOTAL_MEM_BYTES)
+
     private fun resolveMaxCacheSize(): Int {
         val am = AppContext.get().getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        return maxCacheSizeBytes(am?.isLowRamDevice == true)
+            ?: return DEFAULT_CACHE_SIZE_BYTES
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        return maxCacheSizeBytes(isLowRamMemory(am.isLowRamDevice, memInfo.totalMem))
     }
 
     private val cache: LruCache<String, Entry> by lazy {

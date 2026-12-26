@@ -79,7 +79,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   thumbnails (an unsaved thumbnail stays until the pending write takes it).
 - From `TRIM_MEMORY_BACKGROUND`, `FaviconsPool.clear()` runs and background tabs also release their
   WebView and saved state.
-- `FaviconsPool` is sized for low-RAM devices.
+- `FaviconsPool` is sized for low-RAM devices (`ActivityManager.isLowRamDevice` or `<= 2 GiB` total RAM).
 
 ## Browser core and engine callbacks
 

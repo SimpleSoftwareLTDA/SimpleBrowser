@@ -19,8 +19,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
 - **Audio focus:** the player takes the audio focus (other apps pause) and pauses when the audio output goes
   away, for example when a Bluetooth headset disconnects (`setAudioAttributes(..., true)`,
   `setHandleAudioBecomingNoisy(true)`).
-- **Low-RAM devices:** on `ActivityManager.isLowRamDevice` it uses a bounded `DefaultLoadControl`
-  (10 s min, 20 s max, 2 s for playback, 4 s after rebuffer, about 24 MB target buffer, no back buffer).
+- **Low-RAM devices:** on `ActivityManager.isLowRamDevice` or devices with `<= 2 GiB` total RAM it uses a
+  bounded `DefaultLoadControl` (10 s min, 20 s max, 2 s for playback, 4 s after rebuffer, about 24 MB target
+  buffer, no back buffer).
 - **Playback position:** `PlaybackPositions` keeps where each video stopped in the `playback_positions`
   preferences: saved every 5 s while it plays and when it pauses, stops or is released, only from 5 s on, and
   removed when it ends or reaches 95% of its duration; live streams are not saved. A video opened from the
