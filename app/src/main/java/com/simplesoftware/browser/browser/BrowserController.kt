@@ -38,7 +38,9 @@ import com.simplesoftware.browser.webengine.mediaPlayback
 import com.simplesoftware.browser.webengine.siteView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -146,13 +148,27 @@ class BrowserController : ActiveModel() {
                 return@launch
             }
         }
-        //engines ask for them synchronously as soon as pages start loading
-        hostConfigs.loadSiteSettings()
-        //the ad blocking engine of its file (a build from the lists goes on in the background)
-        SimpleBrowser.container.adBlock.awaitLoaded(AD_BLOCK_LOAD_TIMEOUT_MS)
-        //tabs of the previous activity instance may be still saving
-        writes.awaitPending()
-        tabsStates.replaceAll(data.tabs.load(config.incognitoMode).map(BrowserTab::fromEntity))
+        val loadedTabs = coroutineScope {
+            //engines ask for them synchronously as soon as pages start loading
+            val siteSettingsJob = launch { hostConfigs.loadSiteSettings() }
+            //the ad blocking engine of its file (a build from the lists goes on in the background)
+            val adBlockJob = launch { SimpleBrowser.container.adBlock.awaitLoaded(AD_BLOCK_LOAD_TIMEOUT_MS) }
+            val tabsDeferred = async {
+                //tabs of the previous activity instance may be still saving
+                writes.awaitPending()
+                val tabs = data.tabs.load(config.incognitoMode).map(BrowserTab::fromEntity)
+                val startTab = tabs.firstOrNull { it.selected } ?: tabs.firstOrNull()
+                val stateFile = startTab?.wvStateFileName
+                if (stateFile != null) {
+                    withContext(Dispatchers.IO) { tabFiles.prefetchEngineState(stateFile) }
+                }
+                tabs
+            }
+            siteSettingsJob.join()
+            adBlockJob.join()
+            tabsDeferred.await()
+        }
+        tabsStates.replaceAll(loadedTabs)
         loaded = true
         if (shouldLoadHistory) startBackgroundHistoryLoad()
     }

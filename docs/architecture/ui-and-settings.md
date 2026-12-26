@@ -46,8 +46,13 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 - `SimpleBrowser.onCreate` starts leftover incognito directory cleanup, then calls
   `WebEngineFactory.warmUp(this)` once that cleanup finishes.
-- `MainActivity` waits for the same cleanup (`WebEngineFactory.awaitEngineReady`) before warm-up and
-  `initialize`.
+- `MainActivity` waits for the same cleanup (`WebEngineFactory.awaitEngineReady`), then initializes the web
+  engine (`WebEngineFactory.initialize`) in parallel with `BrowserController.loadState()`.
+- Inside `BrowserController.loadState()`, site settings, ad-block readiness, and pending tab writes plus tab
+  database load run concurrently, and the start tab's saved engine state file is prefetched off the main
+  thread (`TabFilesStore.prefetchEngineState`) so restoring it does not block UI startup.
+- `AndroidManifest.xml` removes unused transitive AndroidX Startup initializers (`EmojiCompatInitializer`,
+  `ProcessLifecycleInitializer`) from `InitializationProvider` while keeping `ProfileInstallerInitializer`.
 - The WebView engine's `warmUp` calls `WebViewStartup`, which starts WebView asynchronously once per
   process with `WebViewCompat.startUpWebView` on a background executor
   (`setShouldRunUiThreadStartUpTasks(false)`). Failures are logged and ignored.

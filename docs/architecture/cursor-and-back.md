@@ -133,12 +133,15 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ## Lazy screens
 
-- Heavy screens are `ViewStub`s, inflated on first use:
-  - TV (`activity_main.xml`): downloads screen, history, settings, phone sync, built-in player
-    (`stub_tv_*_screen.xml`);
-  - phone (`activity_main_phone.xml`): downloads, history, phone sync, settings (`stub_phone_*.xml`).
+- Heavy screens and secondary overlays are `ViewStub`s, inflated on first use so cold startup does not build
+  hidden view trees:
+  - TV (`activity_main.xml`): page video hint, tab menu, site panel, bookmarks panel, downloads panel, videos
+    panel, popup menu, cursor menu, downloads screen, history, settings, phone sync, built-in
+    player (`stub_tv_*.xml`);
+  - phone (`activity_main_phone.xml`): menu sheet, site sheet, tab switcher, bookmarks, downloads, history,
+    phone sync, settings, actions sheet (`stub_phone_*.xml`).
 - Each shell keeps the inflated view and inflates it through its stub, for example
   `downloadsScreen ?: (vb.stubDownloadsScreen.inflate() as DownloadsScreenView)`.
-- **Whenever a lazy screen is inflated, the shell re-registers its Back callbacks in LIFO priority order**
-  (`reregisterBackCallbacks()`), so the new screen's callback takes its place in the order.
+- **Whenever a lazy screen or overlay is inflated, the shell re-registers its Back callbacks in LIFO priority
+  order** (`reregisterBackCallbacks()`), so the new overlay's callback takes its place in the order.
 - `ViewStubLazyInflationTest` covers the lazy inflation.

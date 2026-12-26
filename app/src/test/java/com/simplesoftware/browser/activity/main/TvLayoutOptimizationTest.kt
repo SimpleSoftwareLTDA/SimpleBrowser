@@ -31,7 +31,8 @@ class TvLayoutOptimizationTest {
             assertEquals(View.GONE, actionBar.visibility)
             assertEquals(View.GONE, root.findViewById<View>(R.id.progressBar).visibility)
 
-            val hintLp = root.findViewById<View>(R.id.vPageVideoHint).layoutParams as FrameLayout.LayoutParams
+            val hintStub = root.findViewById<android.view.ViewStub>(R.id.stubPageVideoHint)
+            val hintLp = hintStub.inflate().layoutParams as FrameLayout.LayoutParams
             assertEquals(Gravity.TOP or Gravity.END, hintLp.gravity)
 
             val rootFrame = root as FrameLayout

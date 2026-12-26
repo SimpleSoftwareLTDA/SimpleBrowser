@@ -10,6 +10,7 @@ import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.webengine.WebEngine
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Files of tabs: saved states of their engines and thumbnails. A tab keeps only the file names
@@ -32,6 +33,17 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
 
     private val statesDir = File(filesDir, ENGINE_STATES_DIR)
     private val thumbnailsDir = File(cacheDir, THUMBNAILS_DIR)
+    private val prefetchedStates = ConcurrentHashMap<String, ByteArray>()
+
+    /** Reads a saved engine state file off the main thread so [restoreEngineState] avoids blocking UI startup. */
+    fun prefetchEngineState(stateFileName: String) {
+        val file = stateFile(stateFileName)
+        if (!file.isFile) return
+        try {
+            prefetchedStates[stateFileName] = file.readBytes()
+        } catch (_: Exception) {
+        }
+    }
 
     private fun stateFile(fileName: String) = File(statesDir, fileName.substring(stateFilePrefix(fileName).length))
 
@@ -57,7 +69,8 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
             return false
         }
         return try {
-            val state = webEngine.stateFromBytes(stateFile(stateFileName).readBytes()) ?: return false
+            val bytes = prefetchedStates.remove(stateFileName) ?: stateFile(stateFileName).readBytes()
+            val state = webEngine.stateFromBytes(bytes) ?: return false
             tab.savedState = state
             webEngine.restoreState(state)
             true
@@ -88,6 +101,7 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
         val fileName = stateFileName ?: (enginePrefix + (Utils.hashMD5(stateBytes) ?: return null))
         return try {
             if (!statesDir.exists() && !statesDir.mkdirs()) return stateFileName
+            prefetchedStates.remove(fileName)
             stateFile(fileName).writeBytes(stateBytes)
             fileName
         } catch (e: Exception) {
@@ -127,7 +141,11 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
     fun loadThumbnail(name: String): Bitmap? {
         val file = thumbnailFile(name)
         if (!file.exists()) return null
-        return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inMutable = true })
+        return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+            inMutable = true
+            // Match WebViewEx.renderThumbnail's RGB_565 format to halve thumbnail bitmap memory on TVs.
+            inPreferredConfig = Bitmap.Config.RGB_565
+        })
     }
 
     /**
@@ -135,6 +153,9 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
      */
     fun removeFiles(stateFileName: String?, thumbnailName: String?) {
         thumbnailName?.let { thumbnailFile(it).delete() }
-        stateFileName?.let { stateFile(it).delete() }
+        stateFileName?.let {
+            prefetchedStates.remove(it)
+            stateFile(it).delete()
+        }
     }
 }

@@ -175,4 +175,30 @@ class TabStateFilesTest {
         assertSame(bitmap, tab.takeChangedThumbnail())
         assertNull(tab.takeChangedThumbnail())
     }
+
+    @Test
+    fun prefetchedEngineStateIsConsumedWithoutDiskRead() {
+        val saved = savedTab("")
+        val fileName = saved.wvStateFileName!!
+        store.prefetchEngineState(fileName)
+        // Remove the backing file to prove restoreEngineState uses the prefetched bytes.
+        assertTrue(File(statesDir, fileName).delete())
+
+        val tab = reloadedTab(saved, "")
+        assertTrue(store.restoreEngineState(tab))
+        assertEquals("state of a", tab.savedState)
+
+        // Prefetch entry is consumed once used.
+        val secondAttempt = reloadedTab(saved, "")
+        assertFalse(store.restoreEngineState(secondAttempt))
+    }
+
+    @Test
+    fun loadedThumbnailPrefersRgb565() {
+        val tab = BrowserTab(url = "https://a.com/")
+        store.saveThumbnail(tab, thumbnail())
+        val loaded = store.loadThumbnail(tab)
+        assertNotNull(loaded)
+        assertEquals(Bitmap.Config.RGB_565, loaded!!.config)
+    }
 }

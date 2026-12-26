@@ -383,6 +383,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!::controller.isInitialized) return
         if (intent.getBooleanExtra(KEY_SHOW_DOWNLOADS, false)) {
             shell.showAllDownloads(intent.getLongExtra(KEY_DOWNLOAD_ID, 0L).takeIf { it > 0L })
         }
@@ -408,10 +409,10 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             return@launch
         }
         onModeReady()
-        WebEngineFactory.initialize(this@MainActivity, shell.tabsContainer)
-
         shell.showBusy(true)
-        controller.loadState().join()
+        val stateJob = controller.loadState()
+        WebEngineFactory.initialize(this@MainActivity, shell.tabsContainer)
+        stateJob.join()
 
         if (!isActive) {
             return@launch
@@ -573,12 +574,14 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
     override fun onStart() {
         super.onStart()
+        if (!::controller.isInitialized) return
         downloadLauncher.onActivityStarted()
         controller.onActivityStart()
     }
 
     override fun onStop() {
         super.onStop()
+        if (!::controller.isInitialized) return
         controller.onActivityStop()
         downloadLauncher.onActivityStopped()
         //the home screen shows now: its channels get what changed (the tabs once their files are written)
@@ -591,6 +594,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
     override fun onResume() {
         super.onResume()
+        if (!::controller.isInitialized) return
         updateNetworkAvailability()
         if (!networkCallbackRegistered) {
             connectivityManager.registerDefaultNetworkCallback(networkCallback)
@@ -604,7 +608,9 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             connectivityManager.unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
         }
-        controller.onActivityPause()
+        if (::controller.isInitialized) {
+            controller.onActivityPause()
+        }
         super.onPause()
     }
 
@@ -731,7 +737,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
                     //the back callbacks decide (the video mode may take Back), not the fullscreen view of the engine
                     return true
                 }
-                if (!keyCodeBackNavigation && shell.dispatchKeyEvent(event)) {
+                if (!keyCodeBackNavigation && ::shell.isInitialized && shell.dispatchKeyEvent(event)) {
                     return true
                 }
                 if (!keyCodeBackNavigation &&

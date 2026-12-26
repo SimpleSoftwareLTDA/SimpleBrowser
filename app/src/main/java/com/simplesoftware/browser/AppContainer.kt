@@ -29,7 +29,7 @@ class AppContainer(context: Context) {
     val downloadService by lazy { DownloadServiceClient(appContext) }
 
     /** Engine states and thumbnails of tabs */
-    val tabFiles = TabFilesStore(context.filesDir, context.cacheDir)
+    val tabFiles by lazy { TabFilesStore(appContext.filesDir, appContext.cacheDir) }
 
     /** The ad blocker of the app (started by SimpleBrowser) */
     val adBlock by lazy {

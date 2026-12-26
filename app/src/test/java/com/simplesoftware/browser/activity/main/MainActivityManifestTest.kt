@@ -2,8 +2,11 @@ package com.simplesoftware.browser.activity.main
 
 import android.content.ComponentName
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import com.simplesoftware.browser.activity.IncognitoModeMainActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,5 +43,18 @@ class MainActivityManifestTest {
             ComponentName(context, MainActivity::class.java), 0).processName)
         assertEquals(app, context.packageManager.getActivityInfo(
             ComponentName(context, IncognitoModeMainActivity::class.java), 0).processName)
+    }
+
+    @Test
+    fun startupProviderRemovesUnusedInitializersAndKeepsProfileInstaller() {
+        val provider = context.packageManager.getProviderInfo(
+            ComponentName(context, "androidx.startup.InitializationProvider"),
+            PackageManager.GET_META_DATA
+        )
+        val meta = provider.metaData
+        assertNotNull(meta)
+        assertTrue(meta!!.containsKey("androidx.profileinstaller.ProfileInstallerInitializer"))
+        assertFalse(meta.containsKey("androidx.emoji2.text.EmojiCompatInitializer"))
+        assertFalse(meta.containsKey("androidx.lifecycle.ProcessLifecycleInitializer"))
     }
 }
