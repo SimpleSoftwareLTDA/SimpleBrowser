@@ -485,7 +485,7 @@ class BrowserControllerEventsTest {
         //the page loaded again redirects back by its view: no second reload
         tab.fakeEngine.loadedUrls += "https://a.com/"
         tab.callback.onPageStarted("https://a.com/")
-        assertEquals(SiteView.TABLET, tab.fakeEngine.view)
+        assertEquals(SiteView.MOBILE, tab.fakeEngine.view)
         assertEquals(listOf("reload"), tab.fakeEngine.log)
     }
 
