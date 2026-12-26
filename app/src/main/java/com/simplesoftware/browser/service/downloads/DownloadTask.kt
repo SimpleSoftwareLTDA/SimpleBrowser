@@ -249,10 +249,11 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
             taken.contains(candidate.lowercase()) || fileInDownloads(candidate)
         }
         download.filename = name
+        var created = false
         try {
-            return createMediaStoreOutput(download, resolver, name)
+            return createMediaStoreOutput(download, resolver, name).also { created = true }
         } finally {
-            releaseName(DOWNLOADS_DESTINATION, name)
+            releaseName(DOWNLOADS_DESTINATION, name, created, download.filename)
         }
     }
     if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) {
@@ -303,14 +304,17 @@ private fun openDocumentOutput(download: Download, folder: Uri): OutputStream {
     val destination = "folder:$folder"
     val name = reserveName(destination, wanted) { candidate -> taken != null && taken.contains(candidate.lowercase()) }
     download.filename = name
-    val uri = try {
-        DownloadFolder.createFile(context, folder, name, download.mimeType)
+    var created = false
+    val uri: Uri
+    try {
+        uri = DownloadFolder.createFile(context, folder, name, download.mimeType).also { created = true }
+        download.filepath = uri.toString()
+        //the provider renames the file if the name is taken
+        DownloadFolder.displayName(context, uri)?.let { download.filename = it }
     } finally {
-        releaseName(destination, name)
+        //after reading the name the provider gave, so a renamed file is known by its real name too
+        releaseName(destination, name, created, download.filename)
     }
-    download.filepath = uri.toString()
-    //the provider renames the file if the name is taken
-    DownloadFolder.displayName(context, uri)?.let { download.filename = it }
     val readWrite = try {
         context.contentResolver.openFileDescriptor(uri, "rw")
     } catch (e: Exception) {
@@ -351,6 +355,13 @@ private val destinationLock = Any()
 /** The names chosen by downloads whose file is not created yet, lower case, by destination */
 private val reservedNames = HashMap<String, MutableSet<String>>()
 
+/**
+ * The names of the files created in this process, lower case, by destination. A listing read before another
+ * download created its file does not have that name, and its reservation is gone once the file is created:
+ * these names keep such a stale listing from choosing the same name again.
+ */
+private val createdNames = HashMap<String, MutableSet<String>>()
+
 private const val DOWNLOADS_DESTINATION = "downloads"
 
 /**
@@ -361,18 +372,29 @@ private fun reserveName(destination: String, wanted: String, taken: (String) -> 
     synchronized(destinationLock) {
         val reserved = reservedNames.getOrPut(destination) { HashSet() }
         val name = DownloadUtils.uniqueFileName(wanted) { candidate ->
-            taken(candidate) || reserved.contains(candidate.lowercase())
+            val lower = candidate.lowercase()
+            taken(candidate) || reserved.contains(lower) || createdNames[destination]?.contains(lower) == true
         }
         reserved.add(name.lowercase())
         name
     }
 
-/** The file of [name] is created (or failed): another download may choose the name, or the next free one */
-private fun releaseName(destination: String, name: String) = synchronized(destinationLock) {
-    val reserved = reservedNames[destination] ?: return@synchronized
-    reserved.remove(name.lowercase())
-    if (reserved.isEmpty()) reservedNames.remove(destination)
-}
+/**
+ * The file of [name] is created ([created], and of [createdAs] if the provider renamed it), or failed: the
+ * reservation ends, and a created name stays known ([createdNames])
+ */
+private fun releaseName(destination: String, name: String, created: Boolean, createdAs: String? = null) =
+    synchronized(destinationLock) {
+        reservedNames[destination]?.let { reserved ->
+            reserved.remove(name.lowercase())
+            if (reserved.isEmpty()) reservedNames.remove(destination)
+        }
+        if (created) {
+            val names = createdNames.getOrPut(destination) { HashSet() }
+            names.add(name.lowercase())
+            createdAs?.let { names.add(it.lowercase()) }
+        }
+    }
 
 /**
  * Creates a new file in [directory]: [fileName], else `name (1).ext` and so on. The file is created here
