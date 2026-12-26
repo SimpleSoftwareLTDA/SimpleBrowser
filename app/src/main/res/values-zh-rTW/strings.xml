@@ -592,4 +592,13 @@
     <string name="player_aspect_fit">符合</string>
     <string name="player_aspect_fill">填滿</string>
     <string name="player_aspect_zoom">縮放</string>
+    <string name="home_search_hint">搜尋網頁</string>
+    <string name="home_search_action">搜尋</string>
+    <string name="home_search_engine">搜尋引擎</string>
+    <string name="home_add_bookmark">新增捷徑</string>
+    <string name="home_no_history">尚無瀏覽記錄</string>
+    <string name="home_invalid_url">請輸入有效的網址</string>
+    <string name="home_move_earlier">向前移動</string>
+    <string name="home_move_later">向後移動</string>
+    <string name="home_custom_search_title">自訂搜尋引擎</string>
 </resources>

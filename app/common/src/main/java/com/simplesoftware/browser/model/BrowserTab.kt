@@ -51,6 +51,12 @@ class BrowserTab(var id: Long = 0,
     var certificateErrorHost: String? = null
     /** A page is loading; known only while the tab is the current one (other tabs' engines report nothing) */
     var loading = false
+    /** The user navigated to a web page from the native home screen (Back past the first page returns to it) */
+    var homeBehindEngine = false
+    /** The user navigated to the native home screen from a live web page (Back returns to that page) */
+    var engineBackFromHome = false
+    /** The user went Back from a web page to the native home screen (Forward returns to that page) */
+    var engineForwardFromHome = false
 
     fun trimMemory(releaseWebView: Boolean = true, releaseThumbnail: Boolean = true) {
         if (releaseWebView && isWebEngineCreated) {
@@ -66,8 +72,10 @@ class BrowserTab(var id: Long = 0,
     }
 
     fun onPause() {
-        webEngine.let {
-            savedState = it.saveState()
+        if (isWebEngineCreated) {
+            webEngine.let {
+                savedState = it.saveState()
+            }
         }
     }
 

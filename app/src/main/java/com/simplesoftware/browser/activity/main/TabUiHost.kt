@@ -17,23 +17,17 @@ import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.R
-import com.simplesoftware.browser.SimpleBrowser
-import com.simplesoftware.browser.activity.main.dialogs.favorites.FavoriteEditorDialog
 import com.simplesoftware.browser.browser.BrowserController
 import com.simplesoftware.browser.model.BrowserTab
-import com.simplesoftware.browser.model.FavoriteItem
 import com.simplesoftware.browser.utils.SystemBars
 import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.launchForResult
 import com.simplesoftware.browser.webengine.DownloadRequest
 import com.simplesoftware.browser.webengine.EngineUiHost
 import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
-import kotlinx.coroutines.launch
 import java.net.URISyntaxException
 
 /**
@@ -156,42 +150,6 @@ class TabUiHost(
 
     override fun initiateVoiceSearch() {
         screen.startVoiceSearch()
-    }
-
-    override fun onEditHomePageBookmarkSelected(index: Int) {
-        activity.lifecycleScope.launch {
-            val bookmark = controller.homePageLinks.links.value.firstOrNull { it.order == index }
-            var favoriteItem: FavoriteItem? = bookmark?.favoriteId?.let {
-                SimpleBrowser.container.data.favorites.get(it)
-            }
-
-            if (favoriteItem == null) {
-                favoriteItem = FavoriteItem()
-                favoriteItem.title = bookmark?.title
-                favoriteItem.url = bookmark?.url
-                //an empty tile adds a bookmark after the others (HomePageLinks.onBookmarkEdited)
-                favoriteItem.homePageBookmark = true
-                editHomePageBookmark(favoriteItem)
-            } else {
-                AlertDialog.Builder(activity)
-                    .setTitle(R.string.bookmarks)
-                    .setItems(arrayOf(activity.getString(R.string.edit), activity.getString(R.string.delete))) { _, which ->
-                        when (which) {
-                            0 -> editHomePageBookmark(favoriteItem)
-                            1 -> controller.modelScope.launch { controller.homePageLinks.remove(bookmark!!) }
-                        }
-                    }
-                    .show()
-            }
-        }
-    }
-
-    private fun editHomePageBookmark(favoriteItem: FavoriteItem) {
-        FavoriteEditorDialog(activity, object : FavoriteEditorDialog.Callback {
-            override fun onDone(item: FavoriteItem) {
-                controller.modelScope.launch { controller.homePageLinks.onBookmarkEdited(item) }
-            }
-        }, favoriteItem).show()
     }
 
     override fun onPrepareForFullscreen() {

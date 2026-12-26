@@ -302,7 +302,7 @@ class BookmarksNavigator(
         val rows = ArrayList<Row>()
         if (id == ROOT) {
             val homePageCount = favorites.countBookmarks(HOME_PAGE)
-            if (homePageCount > 0) rows += Row.Folder(HOME_PAGE, homePageTitle, homePageCount, null)
+            rows += Row.Folder(HOME_PAGE, homePageTitle, homePageCount, null)
         }
         for (item in favorites.children(id)) {
             rows += if (item.isFolder) {

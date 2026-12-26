@@ -146,7 +146,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - The activity is not recreated on rotation or size changes (`configChanges`), so the engine views stay.
 - The phone window is drawn edge to edge and `PhoneShell` applies the insets.
 - The phone settings have no Remote and cursor category (see [Settings](#settings)).
-- The built-in home page has a layout for phones (a CSS media query in `assets/pages/home/index.html`).
+- The built-in home page is a native view (`HomeScreenView`) shared by both shells, adapting its grid columns and spacing for phones and TVs.
 - Heavy screens of both shells are inflated lazily from `ViewStub`s
   (see [Lazy screens](cursor-and-back.md#lazy-screens)).
 
@@ -273,18 +273,25 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - Nothing is written while incognito mode is on.
 - The app's requests here have timeouts, a browser User-Agent and follow redirects from http to https
   (`FaviconExtractor.open`).
-- The built-in home page streams saved favicon PNG files directly (`HomePageHelper`) instead of decoding and
-  re-compressing bitmaps on every load.
 
 ## Home page
 
 - `about:home` (`Config.HOME_URL_ALIAS`) is resolved by `HomePageUrl` in the core according to the home
-  page mode; the built-in home page is `Config.HOME_PAGE_URL`.
-- The page itself is in `app/src/main/assets/pages/home` (`index.html` and `index.js`, no inline scripts
-  or handlers), and WebView serves it in `shouldInterceptRequest` under `Config.HOME_PAGE_URL`.
-- When `Config.HOME_REMOTE_SERVE` is on, requests pass through to the network URL instead (the
-  Cloudflare-hosted copy).
-- The page talks to the app through the `SimpleBrowser` object added by WebView's `AndroidJSInterface`.
+  page mode; the built-in home page is identified by `Config.HOME_PAGE_URL` (kept for saved tabs, error
+  pages, bookmarks, history, and ad blocking).
+- The built-in home page is rendered natively by `HomeScreenView` (`view_home_screen.xml`) using the
+  `?attr/tbColorDs…` design-system tokens, light/dark themes, D-pad focus and touch support, a single-source
+  search engine picker synced with `Config.searchEngineURL`, a dynamic scrollable shortcut grid (with no
+  8-item limit and an Add shortcut tile), and favicons from `FaviconsPool`.
+- Home tabs do not instantiate a `WebView` or perform remote HTML/JS fetches; `HomePageLinks` updates the
+  native grid directly via `StateFlow`, and `BrowserController` handles Back/Forward transitions between
+  the native home screen and the tab's engine (`homeBehindEngine`, `engineBackFromHome`,
+  `engineForwardFromHome`).
+- Error pages (`error.html`, `warning-certificate.html`) still point their fallback Back button to
+  `Config.HOME_PAGE_URL`; `BrowserController.TabEvents` intercepts that URL and opens the native home
+  screen without hitting the network.
+- Adding or editing home shortcuts uses `FavoriteEditorDialog` (`androidx.appcompat.app.AlertDialog` with
+  the design-system dialog overlay, immediately visible fields, and URL validation).
 
 ## Error pages
 

@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.Config
+import com.simplesoftware.browser.R
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.model.HomePageLink
 import com.simplesoftware.browser.model.HostConfig
@@ -308,7 +309,8 @@ class BrowserController : ActiveModel() {
         pausedTabUrl = null
         activityStopped = false
         val tab = currentTab.value ?: return
-        if (tab.isWebEngineCreated && tab.webEngine.getView() == null) {
+        if (HomePageUrl.isBuiltInHomeUrl(tab.url) || !tab.isWebEngineCreated) return
+        if (tab.webEngine.getView() == null) {
             // The engine view was dropped while paused (for example, the OS killed the renderer):
             // recreate and restore it cleanly instead of calling onResume() on a missing view.
             tab.loading = false
@@ -321,6 +323,10 @@ class BrowserController : ActiveModel() {
 
     fun onActivityPause() {
         currentTab.value?.apply {
+            if (HomePageUrl.isBuiltInHomeUrl(url) || !isWebEngineCreated) {
+                saveTab(this@apply, withFiles = false, defer = !activityStopped)
+                return@apply
+            }
             webEngine.onPause()
             // Preserve the last valid savedState if the view was already dropped (e.g. renderer killed while paused).
             val hasView = webEngine.getView() != null
@@ -381,11 +387,14 @@ class BrowserController : ActiveModel() {
     fun openInNewTab(url: String, index: Int, navigateImmediately: Boolean): BrowserTab? {
         if (BuildConfig.DEBUG) Log.d(TAG, "openInNewTab: url: $url, index: $index, navigateImmediately: $navigateImmediately")
         val host = viewHost ?: return null
+        val isHome = HomePageUrl.isBuiltInHome(url, config)
         val tab = BrowserTab(url = url, incognito = config.incognitoMode)
-        host.createTabView(tab) ?: return null
+        if (!isHome) {
+            host.createTabView(tab) ?: return null
+        }
         tabsStates.add(index, tab)
         changeTab(tab)
-        if (navigateImmediately) {
+        if (navigateImmediately && !isHome) {
             navigate(url)
         }
         return tab
@@ -480,9 +489,23 @@ class BrowserController : ActiveModel() {
         if (BuildConfig.DEBUG) Log.d(TAG, "navigate: $url")
         val tab = currentTab.value
         if (tab != null) {
+            if (HomePageUrl.isBuiltInHome(url, config)) {
+                val fromLiveWebPage = tab.isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(tab.url)
+                showHome(tab, backToEngine = fromLiveWebPage, forwardToEngine = false)
+                saveTab(tab, withFiles = false, defer = !activityStopped)
+                return
+            }
+            val host = viewHost ?: return
+            val wasHome = HomePageUrl.isBuiltInHome(tab.url, config)
+            if (wasHome) {
+                tab.homeBehindEngine = if (tab.engineBackFromHome) false else (!tab.isWebEngineCreated || tab.homeBehindEngine)
+                tab.engineBackFromHome = false
+                tab.engineForwardFromHome = false
+            }
+            if (!ensureEngineAttached(tab, host)) return
             tab.certificateErrorHost = null
-            publishState()
             tab.url = url
+            publishState()
             applySiteView(tab)
             tab.webEngine.loadUrl(HomePageUrl.resolve(url, config))
         } else {
@@ -490,49 +513,124 @@ class BrowserController : ActiveModel() {
         }
     }
 
+    private fun ensureEngineAttached(tab: BrowserTab, host: TabViewHost): Boolean {
+        val created = !tab.isWebEngineCreated || tab.webEngine.getView() == null
+        if (created) {
+            host.createTabView(tab) ?: return false
+        }
+        val wasDetached = created || tab.webEngine.getView()?.parent == null || HomePageUrl.isBuiltInHomeUrl(tab.url)
+        if (wasDetached) {
+            applySiteView(tab)
+            tab.webEngine.onAttachToWindow(engineCallback(tab, host), host.tabsContainer)
+            tab.webEngine.setNetworkAvailable(Utils.isNetworkConnected(AppContext.get()))
+        }
+        return true
+    }
+
+    private fun showHome(tab: BrowserTab, backToEngine: Boolean, forwardToEngine: Boolean) {
+        val hasEnginePage = tab.isWebEngineCreated &&
+            !tab.webEngine.url.isNullOrEmpty() &&
+            !HomePageUrl.isBuiltInHomeUrl(tab.webEngine.url!!)
+        if (tab.isWebEngineCreated) {
+            tab.webEngine.stopLoading()
+            tab.webEngine.mediaPlayback?.pausePlayback()
+            tab.webEngine.onPause()
+        }
+        tab.engineBackFromHome = backToEngine && hasEnginePage
+        tab.engineForwardFromHome = forwardToEngine && hasEnginePage
+        tab.url = Config.HOME_PAGE_URL
+        tab.pageUrl = Config.HOME_PAGE_URL
+        tab.title = AppContext.get().getString(R.string.home_page)
+        tab.loading = false
+        tab.blockedAds = 0
+        tab.blockedPopups = 0
+        tab.certificateErrorHost = null
+        publishState()
+    }
+
+    private fun leaveHomeToEngine(tab: BrowserTab): Boolean {
+        val host = viewHost ?: return false
+        if (!tab.isWebEngineCreated) return false
+        val targetUrl = tab.webEngine.url?.takeIf { it.isNotEmpty() && !HomePageUrl.isBuiltInHomeUrl(it) } ?: return false
+        if (!ensureEngineAttached(tab, host)) return false
+        tab.engineBackFromHome = false
+        tab.engineForwardFromHome = false
+        tab.url = targetUrl
+        tab.pageUrl = targetUrl
+        tab.webEngine.onResume()
+        publishState()
+        saveTab(tab, withFiles = false, defer = !activityStopped)
+        return true
+    }
+
     /**
      * @return false if the current tab has no history to go back
      */
     fun goBack(): Boolean {
         val tab = currentTab.value ?: return false
-        if (!tab.webEngine.canGoBack()) return false
-        tab.webEngine.goBack()
-        return true
+        if (HomePageUrl.isBuiltInHomeUrl(tab.url)) {
+            return tab.engineBackFromHome && leaveHomeToEngine(tab)
+        }
+        if (tab.isWebEngineCreated && tab.webEngine.canGoBack()) {
+            tab.webEngine.goBack()
+            return true
+        }
+        if (tab.homeBehindEngine) {
+            showHome(tab, backToEngine = false, forwardToEngine = true)
+            saveTab(tab, withFiles = false, defer = !activityStopped)
+            return true
+        }
+        return false
     }
 
     fun goForward() {
         val tab = currentTab.value ?: return
-        if (tab.webEngine.canGoForward()) {
+        if (HomePageUrl.isBuiltInHomeUrl(tab.url)) {
+            if (tab.engineForwardFromHome) {
+                leaveHomeToEngine(tab)
+            }
+            return
+        }
+        if (tab.isWebEngineCreated && tab.webEngine.canGoForward()) {
             tab.webEngine.goForward()
         }
     }
 
     fun reload() {
-        currentTab.value?.webEngine?.reload()
+        val tab = currentTab.value ?: return
+        if (HomePageUrl.isBuiltInHomeUrl(tab.url)) {
+            modelScope.launch { homePageLinks.load() }
+            return
+        }
+        tab.webEngine.reload()
     }
 
     fun stopLoading() {
         val tab = currentTab.value ?: return
+        if (HomePageUrl.isBuiltInHomeUrl(tab.url)) return
         tab.webEngine.stopLoading()
         //not every engine reports the stopped page as finished
         tab.loading = false
         publishState()
     }
 
+    private fun currentWebEngine(): WebEngine? =
+        currentTab.value?.takeIf { it.isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(it.url) }?.webEngine
+
     fun togglePlayback() {
-        currentTab.value?.webEngine?.togglePlayback()
+        currentWebEngine()?.togglePlayback()
     }
 
     fun stopPlayback() {
-        currentTab.value?.webEngine?.stopPlayback()
+        currentWebEngine()?.stopPlayback()
     }
 
     fun rewind() {
-        currentTab.value?.webEngine?.rewind()
+        currentWebEngine()?.rewind()
     }
 
     fun fastForward() {
-        currentTab.value?.webEngine?.fastForward()
+        currentWebEngine()?.fastForward()
     }
 
     /**
@@ -644,7 +742,8 @@ class BrowserController : ActiveModel() {
 
     fun changeTab(newTab: BrowserTab) {
         val host = viewHost ?: return
-        if (currentTab.value == newTab && newTab.webEngine.getView() != null) return
+        val newTabIsHome = HomePageUrl.isBuiltInHome(newTab.url, config)
+        if (currentTab.value == newTab && (newTabIsHome || (newTab.isWebEngineCreated && newTab.webEngine.getView() != null))) return
         val switched = currentTab.value != newTab
         if (switched) {
             tabsStates.forEach {
@@ -653,20 +752,29 @@ class BrowserController : ActiveModel() {
             currentTab.value?.apply {
                 //its engine will not report the end of the loading
                 loading = false
-                webEngine.onDetachFromWindow(completely = false, destroyTab = false)
+                if (isWebEngineCreated) {
+                    webEngine.onDetachFromWindow(completely = false, destroyTab = false)
+                }
                 val alreadyPaused = pausedTab === this && pausedTabUrl == url && savedState != null
                 pausedTab = null
                 pausedTabUrl = null
-                if (!alreadyPaused) {
+                if (!alreadyPaused && isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(url)) {
                     onPause()
                 }
-                saveTab(this@apply, withFiles = !alreadyPaused, defer = !activityStopped)
+                saveTab(this@apply, withFiles = !alreadyPaused && isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(url), defer = !activityStopped)
             }
 
             newTab.selected = true
             currentTab.value = newTab
         }
-        var wv = newTab.webEngine.getView()
+        if (newTabIsHome) {
+            showHome(newTab, backToEngine = newTab.engineBackFromHome, forwardToEngine = newTab.engineForwardFromHome)
+            if (switched) {
+                saveTab(newTab, withFiles = false, defer = !activityStopped)
+            }
+            return
+        }
+        var wv = if (newTab.isWebEngineCreated) newTab.webEngine.getView() else null
         var needReloadUrl = false
         val needsRestore = wv == null
         if (wv == null) {
@@ -794,24 +902,31 @@ class BrowserController : ActiveModel() {
             blockedAdsPublishScheduled = false
         }
         val tab = currentTab.value
-        _currentTabState.value = if (tab == null) CurrentTabState() else CurrentTabState(
+        if (tab == null) {
+            _currentTabState.value = CurrentTabState()
+            return
+        }
+        val isHome = HomePageUrl.isBuiltInHomeUrl(tab.url)
+        val hasEngine = tab.isWebEngineCreated
+        _currentTabState.value = CurrentTabState(
             tabIdentity = System.identityHashCode(tab),
             hasTab = true,
             url = tab.url,
-            host = hostNameOf(tab) ?: "",
+            host = if (isHome) "" else (hostNameOf(tab) ?: ""),
             title = tab.title,
-            loading = tab.loading,
-            canGoBack = tab.webEngine.canGoBack(),
-            canGoForward = tab.webEngine.canGoForward(),
+            loading = if (isHome) false else tab.loading,
+            canGoBack = if (isHome) tab.engineBackFromHome else (hasEngine && tab.webEngine.canGoBack()) || tab.homeBehindEngine,
+            canGoForward = if (isHome) tab.engineForwardFromHome else hasEngine && tab.webEngine.canGoForward(),
             adBlockEnabled = isAdBlockEnabled(tab),
             blockedAds = tab.blockedAds,
             blockedPopups = tab.blockedPopups,
             popupBlockLevel = findHostConfig(tab)?.popupBlockLevel ?: HostConfig.DEFAULT_BLOCK_POPUPS_VALUE,
-            connection = connectionOf(tab),
-            siteViewAvailable = tab.webEngine.siteView != null,
+            connection = if (isHome) SiteConnection.NONE else connectionOf(tab),
+            siteViewAvailable = !isHome && hasEngine && tab.webEngine.siteView != null,
             siteView = siteViewOf(tab.url),
             siteViewIsDefault = hostNameOf(tab)?.let { hostConfigs.siteViewSetting(it) } == null,
-            siteDataClearable = WebEngineFactory.supportsSiteDataClearing()
+            siteDataClearable = WebEngineFactory.supportsSiteDataClearing(),
+            isHomePage = isHome
         )
     }
 
@@ -875,6 +990,12 @@ class BrowserController : ActiveModel() {
         }
 
         override fun shouldOverrideUrlLoading(url: String): Boolean {
+            if (HomePageUrl.isBuiltInHome(url, config)) {
+                val fromLiveWebPage = tab.isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(tab.url)
+                showHome(tab, backToEngine = fromLiveWebPage, forwardToEngine = false)
+                saveTab(tab, withFiles = false, defer = !activityStopped)
+                return true
+            }
             when (UrlRouter.route(url, ::needsLocalNetworkPermission)) {
                 UrlRouter.UrlRoute.BLOCK -> return true
                 UrlRouter.UrlRoute.LOAD -> return false
@@ -916,6 +1037,11 @@ class BrowserController : ActiveModel() {
         }
 
         override fun onPageStarted(url: String?) {
+            if (url != null && HomePageUrl.isBuiltInHome(url, config)) {
+                showHome(tab, backToEngine = tab.engineBackFromHome, forwardToEngine = tab.engineForwardFromHome)
+                saveTab(tab, withFiles = false, defer = !activityStopped)
+                return
+            }
             updateUrl(url)
             //a certificate error stays with its host (pages without a host, like the warning, keep it too)
             val host = hostNameOf(tab)
@@ -1014,16 +1140,6 @@ class BrowserController : ActiveModel() {
                     if (tab.isWebEngineCreated && !tab.loading && tab.webEngine.url == url) tab.title else null
                 }
             }
-        }
-
-        override fun getHomePageLinks(): List<HomePageLink> = homePageLinks.links.value
-
-        override fun markBookmarkRecommendationAsUseful(bookmarkOrder: Int) {
-            modelScope.launch { homePageLinks.markRecommendationAsUseful(bookmarkOrder) }
-        }
-
-        override fun onHomePageSearchBarLocated(x: Int, y: Int) {
-            sendUiEvent(BrowserUiEvent.HomePageSearchBarLocated(tab, x, y))
         }
     }
 }

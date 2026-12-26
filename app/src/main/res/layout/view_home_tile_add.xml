@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/llAddTile"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/ds_home_tile_height"
+    android:orientation="horizontal"
+    android:gravity="center"
+    android:paddingStart="@dimen/ds_home_tile_padding_start"
+    android:paddingEnd="@dimen/ds_home_tile_padding_end"
+    android:background="@drawable/ds_home_tile_add_bg"
+    android:clickable="true"
+    android:focusable="true">
+
+    <ImageView
+        android:layout_width="@dimen/ds_home_tile_add_icon"
+        android:layout_height="@dimen/ds_home_tile_add_icon"
+        android:src="@drawable/ic_add"
+        app:tint="?attr/tbColorDsIcon"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/ds_home_tile_add_gap"
+        android:fontFamily="sans-serif-medium"
+        android:textSize="@dimen/ds_text_home_tile_title"
+        android:textColor="?attr/tbColorDsInk"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:text="@string/home_add_bookmark" />
+</LinearLayout>

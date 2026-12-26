@@ -209,7 +209,8 @@ class ActionBar @JvmOverloads constructor(
     }
 
     fun setAddressBoxText(text: String) {
-        val newText = if (text == Config.HOME_PAGE_URL) "" else text
+        val newText = if (com.simplesoftware.browser.browser.HomePageUrl.isBuiltInHomeUrl(text) ||
+            text == Config.HOME_URL_ALIAS) "" else text
         if (vb.etUrl.text.toString() != newText) {
             vb.etUrl.setText(newText)
         }

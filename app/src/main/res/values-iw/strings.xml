@@ -643,4 +643,13 @@
     <string name="player_aspect_fit">התאמה</string>
     <string name="player_aspect_fill">מילוי</string>
     <string name="player_aspect_zoom">זום</string>
+    <string name="home_search_hint">חיפוש באינטרנט</string>
+    <string name="home_search_action">חיפוש</string>
+    <string name="home_search_engine">מנוע חיפוש</string>
+    <string name="home_add_bookmark">הוסף קיצור דרך</string>
+    <string name="home_no_history">אין עדיין היסטוריית גלישה</string>
+    <string name="home_invalid_url">הזן כתובת URL תקינה</string>
+    <string name="home_move_earlier">הזז קדימה</string>
+    <string name="home_move_later">הזז אחורה</string>
+    <string name="home_custom_search_title">מנוע חיפוש מותאם אישית</string>
 </resources>

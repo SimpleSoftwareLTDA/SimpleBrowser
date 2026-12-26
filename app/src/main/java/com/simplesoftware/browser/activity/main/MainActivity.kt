@@ -188,16 +188,6 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
 
         lifecycleScope.launch {
-            controller.homePageLinks.links.collect {
-                Log.i(TAG, "homePageLinks updated")
-                val currentUrl = controller.currentTab.value?.url ?: return@collect
-                if (Config.HOME_PAGE_URL == currentUrl) {
-                    controller.currentTab.value?.webEngine?.reload()
-                }
-            }
-        }
-
-        lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     controller.currentTabState.collect { shell.render(it) }
@@ -229,7 +219,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             val connected = Utils.isNetworkConnected(this@MainActivity)
             if (connected == networkConnected) return
             networkConnected = connected
-            uiHandler.post { controller.currentTab.value?.webEngine?.setNetworkAvailable(connected) }
+            uiHandler.post { controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.setNetworkAvailable(connected) }
         }
     }
 
@@ -239,7 +229,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     private fun updateNetworkAvailability() {
         val connected = Utils.isNetworkConnected(this)
         networkConnected = connected
-        controller.currentTab.value?.webEngine?.setNetworkAvailable(connected)
+        controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.setNetworkAvailable(connected)
     }
 
     override fun closeWindow() {
@@ -710,7 +700,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
     private val fullscreenBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
-            controller.currentTab.value?.webEngine?.hideFullscreenView()
+            controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.hideFullscreenView()
         }
     }
 

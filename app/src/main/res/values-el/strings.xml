@@ -610,4 +610,13 @@
     <string name="player_aspect_fit">Προσαρμογή</string>
     <string name="player_aspect_fill">Γέμισμα</string>
     <string name="player_aspect_zoom">Ζουμ</string>
+    <string name="home_search_hint">Αναζήτηση στον ιστό</string>
+    <string name="home_search_action">Αναζήτηση</string>
+    <string name="home_search_engine">Μηχανή αναζήτησης</string>
+    <string name="home_add_bookmark">Προσθήκη συντόμευσης</string>
+    <string name="home_no_history">Δεν υπάρχει ακόμα ιστορικό περιήγησης</string>
+    <string name="home_invalid_url">Εισαγάγετε έγκυρη διεύθυνση URL</string>
+    <string name="home_move_earlier">Μετακίνηση πιο πριν</string>
+    <string name="home_move_later">Μετακίνηση πιο μετά</string>
+    <string name="home_custom_search_title">Προσαρμοσμένη μηχανή αναζήτησης</string>
 </resources>

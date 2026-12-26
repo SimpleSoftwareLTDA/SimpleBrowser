@@ -643,4 +643,13 @@
     <string name="player_aspect_fit">Вписати</string>
     <string name="player_aspect_fill">Розтягнути</string>
     <string name="player_aspect_zoom">Збільшити</string>
+    <string name="home_search_hint">Пошук в інтернеті</string>
+    <string name="home_search_action">Пошук</string>
+    <string name="home_search_engine">Пошукова система</string>
+    <string name="home_add_bookmark">Додати ярлик</string>
+    <string name="home_no_history">Історія перегляду ще порожня</string>
+    <string name="home_invalid_url">Введіть дійсну URL-адресу</string>
+    <string name="home_move_earlier">Перемістити раніше</string>
+    <string name="home_move_later">Перемістити пізніше</string>
+    <string name="home_custom_search_title">Власна пошукова система</string>
 </resources>

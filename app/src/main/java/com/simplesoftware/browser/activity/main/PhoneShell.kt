@@ -33,6 +33,7 @@ import androidx.lifecycle.lifecycleScope
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.activity.main.view.ClearDownloadsDialog
+import com.simplesoftware.browser.activity.main.view.HomeScreenView
 import com.simplesoftware.browser.activity.main.view.PhoneBar
 import com.simplesoftware.browser.activity.main.view.PhoneDownloadsView
 import com.simplesoftware.browser.activity.main.view.PhoneHistoryView
@@ -80,6 +81,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     /** The page and its loading state shown last: a new page or a new load shows the bar */
     private var renderedUrl: String? = null
     private var renderedLoading = false
+    private var showingHome = false
 
     private var downloads: PhoneDownloadsView? = null
     private var history: PhoneHistoryView? = null
@@ -499,6 +501,14 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         vb.vTabSwitcher.bind(controller)
         vb.vTabSwitcher.callback = tabSwitcherCallback
         vb.vBookmarks.attach(activity.lifecycleScope, vb.vActionsSheet, bookmarksCallback)
+        vb.vHomeScreen.attach(activity, controller, host.settingsModel, compact = true, callback = object : HomeScreenView.Callback {
+            override fun openUrl(url: String) = host.navigate(url)
+            override fun openInNewTab(url: String) {
+                host.openInNewTab(url, controller.tabsStates.size)
+            }
+            override fun search(text: String) = host.search(text)
+            override fun startVoiceSearch() = host.commands.startVoiceSearch()
+        })
         activity.lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
         controller.tabsStates.subscribe(activity, observer = { vb.vPhoneBar.setTabCount(it.size) })
     }
@@ -590,6 +600,18 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     }
 
     override fun render(state: CurrentTabState) {
+        val homeChanged = state.isHomePage != showingHome
+        showingHome = state.isHomePage
+        vb.vHomeScreen.visibility = if (state.isHomePage) View.VISIBLE else View.GONE
+        vb.flWebViewContainer.visibility = if (state.isHomePage) View.GONE else View.VISIBLE
+        if (homeChanged) {
+            if (state.isHomePage) {
+                scrollAwayBar.show(animate = false)
+                vb.vHomeScreen.onShown()
+            } else {
+                vb.vHomeScreen.onHidden()
+            }
+        }
         //another tab or page, or the page starts loading
         if (state.url != renderedUrl || (state.loading && !renderedLoading)) {
             scrollAwayBar.show()

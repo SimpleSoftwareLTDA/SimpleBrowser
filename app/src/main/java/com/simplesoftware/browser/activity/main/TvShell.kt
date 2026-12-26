@@ -36,6 +36,7 @@ import com.simplesoftware.browser.activity.main.view.BookmarksPanelView
 import com.simplesoftware.browser.activity.main.view.ClearDownloadsDialog
 import com.simplesoftware.browser.activity.main.view.DownloadsScreenView
 import com.simplesoftware.browser.activity.main.view.HistoryScreenView
+import com.simplesoftware.browser.activity.main.view.HomeScreenView
 import com.simplesoftware.browser.activity.main.view.PopupMenuView
 import com.simplesoftware.browser.activity.main.view.SettingsScreenView
 import com.simplesoftware.browser.activity.main.view.SiteSettingsView
@@ -220,12 +221,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
     }
 
-    /** A tab opened with the home page, waiting for the page to put the cursor on its search bar */
-    private var tabForSearchBarCursor: BrowserTab? = null
-
-    /** Opens a tab with the home page at [index]; the bar hides, and the cursor goes to the search bar */
+    /** Opens a tab with the home page at [index] */
     private fun openHomeTab(index: Int) {
-        tabForSearchBarCursor = host.openInNewTab(settingsModel.homePage, index)
+        host.openInNewTab(settingsModel.homePage, index)
     }
 
     /**
@@ -326,14 +324,14 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         override fun copyLink(video: PageVideo) = host.copyToClipboard(video.url)
 
         override fun download(video: PageVideo) {
-            val cookies = controller.currentTab.value?.webEngine?.getCookies(video.url)
+            val cookies = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.getCookies(video.url)
             host.download(DownloadRequest.forLink(video.url, video.pageUrl ?: "", video.userAgent, cookies))
         }
     }
 
     /** In a player app chosen in the dialog of Android; @return false if there is none (the user is told) */
     private fun openInOtherApp(video: PageVideo): Boolean {
-        val cookies = controller.currentTab.value?.webEngine?.getCookies(video.url)
+        val cookies = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.getCookies(video.url)
         val opened = ExternalVideoPlayer.open(activity, video, cookies)
         if (!opened) NotificationView.show(vb.rlRoot, R.drawable.ic_video, activity.getString(R.string.err_no_video_player))
         return opened
@@ -346,19 +344,19 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun openBuiltInPlayer(video: PageVideo, startPosition: Double) {
         vb.vVideosPanel.hide()
         hideMenuOverlay()
-        val engine = controller.currentTab.value?.webEngine
+        val engine = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine
         engine?.mediaPlayback?.pausePlayback()
         if (fullscreen) engine?.hideFullscreenView()
         getOrCreatePlayerScreen().show(video, startPosition)
     }
 
     private val playerCallback = object : PlayerScreenView.Callback {
-        override fun cookies(url: String): String? = controller.currentTab.value?.webEngine?.getCookies(url)
+        override fun cookies(url: String): String? = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.getCookies(url)
 
         override fun openInOtherApp(video: PageVideo): Boolean = this@TvShell.openInOtherApp(video)
 
         override fun onClosed() {
-            controller.currentTab.value?.webEngine?.getView()?.requestFocus()
+            focusCurrentContent()
         }
     }
 
@@ -394,7 +392,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         if (vb.rlActionBar.isVisible) {
             vb.vActionBar.downloadsButton.requestFocus()
         } else {
-            controller.currentTab.value?.webEngine?.getView()?.requestFocus()
+            focusCurrentContent()
         }
     }
 
@@ -443,7 +441,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         if (vb.rlActionBar.isVisible) {
             vb.vActionBar.moreButton.requestFocus()
         } else {
-            controller.currentTab.value?.webEngine?.getView()?.requestFocus()
+            focusCurrentContent()
         }
     }
 
@@ -511,7 +509,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         if (vb.rlActionBar.isVisible) {
             vb.vActionBar.moreButton.requestFocus()
         } else {
-            controller.currentTab.value?.webEngine?.getView()?.requestFocus()
+            focusCurrentContent()
         }
     }
 
@@ -550,7 +548,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** The remote controls the video of the fullscreen view */
     private val videoMode = VideoModeController(object : VideoModeController.Host {
-        private val engine get() = controller.currentTab.value?.webEngine
+        private val engine get() = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine
 
         override fun hideCursor() {
             engine?.virtualCursor?.getCursorDrawerDelegate()?.hideCursor()
@@ -682,7 +680,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     /** The video of the fullscreen view goes on in the built-in player, from where it is; false if its stream is not known */
     private fun openMediaVideoInPlayer(): Boolean {
         val video = mediaVideo ?: return false
-        val engine = controller.currentTab.value?.webEngine
+        val engine = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine
         val position = engine?.mediaPlayback?.mediaState?.value?.positionAt(SystemClock.elapsedRealtime()) ?: 0.0
         openBuiltInPlayer(video, position)
         return true
@@ -807,7 +805,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             if (vb.rlActionBar.isVisible) {
                 vb.vActionBar.moreButton.requestFocus()
             } else {
-                controller.currentTab.value?.webEngine?.getView()?.requestFocus()
+                focusCurrentContent()
             }
         }
     }
@@ -855,6 +853,14 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.vBookmarksPanel.attach(lifecycleScope, vb.vPopupMenu, bookmarksCallback)
         vb.vDownloadsPanel.attach(lifecycleScope, vb.vPopupMenu, downloadsCallback) { showAllDownloads(it) }
         vb.vVideosPanel.attach(vb.vPopupMenu, videosCallback)
+        vb.vHomeScreen.attach(activity, controller, settingsModel, compact = false, callback = object : HomeScreenView.Callback {
+            override fun openUrl(url: String) = host.navigate(url)
+            override fun openInNewTab(url: String) {
+                host.openInNewTab(url, controller.tabsStates.size)
+            }
+            override fun search(text: String) = host.search(text)
+            override fun startVoiceSearch() = host.commands.startVoiceSearch()
+        })
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 syncServer.start()
@@ -967,17 +973,47 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private var renderedTabIdentity: Int? = null
+    private var showingHome = false
+
+    private fun updateContentVisibility(home: Boolean) {
+        val changed = home != showingHome
+        showingHome = home
+        val previewingOtherTab = vb.ivMiniatures.isVisible || vb.llMiniaturePlaceholder.isVisible
+        if (!previewingOtherTab) {
+            vb.vHomeScreen.visibility = if (home) View.VISIBLE else View.GONE
+            vb.flWebViewContainer.visibility = if (home) View.GONE else View.VISIBLE
+        }
+        if (changed) {
+            if (home) {
+                vb.vHomeScreen.onShown()
+                if (!previewingOtherTab) {
+                    vb.vHomeScreen.focusDefault()
+                }
+            } else {
+                vb.vHomeScreen.onHidden()
+            }
+        }
+    }
+
+    private fun focusCurrentContent() {
+        if (showingHome) {
+            vb.vHomeScreen.focusDefault()
+        } else {
+            controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.getView()?.requestFocus()
+        }
+    }
 
     override fun render(state: CurrentTabState) {
         vb.vActionBar.setNavigationState(state.canGoBack, state.canGoForward, state.loading)
 
         vb.vActionBar.setSiteState(state.host, state.connection)
         vb.vSitePanel.render(state)
+        updateContentVisibility(state.isHomePage)
 
         val tabChanged = state.tabIdentity != renderedTabIdentity
         renderedTabIdentity = state.tabIdentity
         //once per page: the tab and its address without the fragment
-        pageVideoHint.setPage(if (state.hasTab && state.url.isNotEmpty())
+        pageVideoHint.setPage(if (state.hasTab && !state.isHomePage && state.url.isNotEmpty())
             "${state.tabIdentity}|${state.url.substringBefore('#')}" else null)
         if (tabChanged) {
             onRenderedTabChanged()
@@ -1004,7 +1040,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         mediaStateJob?.cancel()
         mediaStateJob = null
         onMediaStateChanged(null)
-        controller.currentTab.value?.webEngine?.mediaPlayback?.let { media ->
+        val tab = controller.currentTab.value
+        val engine = tab?.takeIf { it.isWebEngineCreated && !showingHome }?.webEngine
+        engine?.mediaPlayback?.let { media ->
             mediaStateJob = lifecycleScope.launch { media.mediaState.collect { onMediaStateChanged(it) } }
         }
         pageVideosJob?.cancel()
@@ -1013,13 +1051,13 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         mediaVideoJob = null
         onPageVideosChanged(emptyList())
         onMediaVideoChanged(null)
-        controller.currentTab.value?.webEngine?.pageVideosSupport?.let { videos ->
+        engine?.pageVideosSupport?.let { videos ->
             pageVideosJob = lifecycleScope.launch { videos.pageVideos.collect { onPageVideosChanged(it) } }
             mediaVideoJob = lifecycleScope.launch { videos.mediaVideo.collect { onMediaVideoChanged(it) } }
         }
         cursorModesJob?.cancel()
         cursorModesJob = null
-        val cursor = controller.currentTab.value?.webEngine?.virtualCursor
+        val cursor = engine?.virtualCursor
         if (cursor == null) {
             onCursorModesChanged(CursorModes())
             return
@@ -1067,13 +1105,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                     hideMenuOverlay()
                 }
             }
-            is BrowserUiEvent.HomePageSearchBarLocated -> {
-                //only for a tab the user opened from the bar, so a page reload does not move the cursor
-                if (event.tab == tabForSearchBarCursor) {
-                    tabForSearchBarCursor = null
-                    event.tab.webEngine.virtualCursor?.moveCursorTo(event.x.toFloat(), event.y.toFloat())
-                }
-            }
             BrowserUiEvent.TabClosedByPage -> hideMenuOverlay()
             else -> {}
         }
@@ -1110,7 +1141,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     /** Highest priority: leaves the direct navigation or the grab mode of the cursor */
     private val cursorModesBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
-            val cursor = controller.currentTab.value?.webEngine?.virtualCursor ?: return
+            val cursor = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.virtualCursor ?: return
             if (!cursor.isVirtualCursorMode()) {
                 cursor.setVirtualCursorMode(true)
             } else {
@@ -1178,7 +1209,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         menuWantedVisible = true
         vb.ivMiniatures.visibility = View.INVISIBLE
         vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
-        vb.flWebViewContainer.visibility = View.VISIBLE
+        vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
+        vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
 
         vb.vActionBar.cancelEditing()
 
@@ -1219,10 +1251,12 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
                 vb.ivMiniatures.setImageResource(0)
                 vb.ivMiniatures.visibility = View.INVISIBLE
-                vb.flWebViewContainer.visibility = View.VISIBLE
+                vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
+                vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
                 return
             }
             vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
+            vb.vHomeScreen.visibility = View.GONE
             vb.flWebViewContainer.visibility = View.INVISIBLE
             positionUnderMenu(vb.ivMiniatures)
             vb.ivMiniatures.visibility = View.VISIBLE
@@ -1233,6 +1267,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 vb.ivMiniatures.setImageResource(0)
             }
         } else {
+            vb.vHomeScreen.visibility = View.GONE
             vb.flWebViewContainer.visibility = View.INVISIBLE
             positionUnderMenu(vb.llMiniaturePlaceholder, (vb.rlRoot.height - vb.rlActionBar.height).coerceAtLeast(0))
             vb.llMiniaturePlaceholder.visibility = View.VISIBLE
@@ -1259,8 +1294,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.ivMiniatures.visibility = View.INVISIBLE
         vb.ivMiniatures.setImageResource(0)
         returnToCurrentTab()
-        vb.flWebViewContainer.visibility = View.VISIBLE
-        controller.currentTab.value?.webEngine?.getView()?.requestFocus()
+        vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
+        vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
+        focusCurrentContent()
 
         vb.rlActionBar.animate().cancel()
         if (vb.rlActionBar.height == 0) {

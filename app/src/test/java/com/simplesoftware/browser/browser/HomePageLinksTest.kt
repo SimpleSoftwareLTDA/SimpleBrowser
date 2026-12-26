@@ -85,7 +85,16 @@ class HomePageLinksTest {
     }
 
     @Test
-    fun nothingIsLoadedForOtherHomePages() = runBlocking {
+    fun nothingIsLoadedForOtherHomePagesAndOldLinksAreCleared() = runBlocking {
+        links.load()
+        assertTrue(links.links.value.isNotEmpty())
+        config.homePageMode = Config.HomePageMode.SEARCH_ENGINE
+        links.load()
+        assertTrue(links.links.value.isEmpty())
+    }
+
+    @Test
+    fun nothingIsLoadedInitiallyForOtherHomePages() = runBlocking {
         config.homePageMode = Config.HomePageMode.SEARCH_ENGINE
         links.load()
         assertTrue(links.links.value.isEmpty())
@@ -138,16 +147,23 @@ class HomePageLinksTest {
     }
 
     @Test
-    fun onlyTemporaryRecommendationsAreMarkedAsUseful() = runBlocking {
-        val permanent = bookmark("permanent", 0)
-        permanent.id = db.favoritesDao().insert(permanent)
-        val recommendation = bookmark("recommendation", 1, validUntil = Date(System.currentTimeMillis() + 100000))
-        recommendation.id = db.favoritesDao().insert(recommendation)
+    fun moveReordersHomePageBookmarks() = runBlocking {
+        db.favoritesDao().insert(bookmark("a", 0))
+        db.favoritesDao().insert(bookmark("b", 1))
+        db.favoritesDao().insert(bookmark("c", 2))
         links.load()
 
-        links.markRecommendationAsUseful(0)
-        links.markRecommendationAsUseful(1)
-        assertFalse(db.favoritesDao().getById(permanent.id)!!.useful)
-        assertTrue(db.favoritesDao().getById(recommendation.id)!!.useful)
+        assertTrue(links.move(links.links.value[0], 1))
+        assertEquals(listOf("b", "a", "c"), links.links.value.map { it.title })
+        assertFalse(links.move(links.links.value[0], -1))
+        assertFalse(links.move(links.links.value[2], 1))
+    }
+
+    @Test
+    fun defaultSuggestionsDoNotUseExternalFaviconUrls() = runBlocking {
+        links.load()
+        assertEquals(6, links.links.value.size)
+        assertTrue(links.links.value.all { it.favoriteId != null })
+        assertTrue(db.favoritesDao().getHomePageBookmarks().all { it.favicon == null })
     }
 }

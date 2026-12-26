@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/llTile"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/ds_home_tile_height"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingStart="@dimen/ds_home_tile_padding_start"
+    android:paddingEnd="@dimen/ds_home_tile_padding_end"
+    android:background="@drawable/ds_home_tile_bg"
+    android:clickable="true"
+    android:focusable="true">
+
+    <ImageView
+        android:id="@+id/ivIcon"
+        android:layout_width="@dimen/ds_home_tile_icon"
+        android:layout_height="@dimen/ds_home_tile_icon"
+        android:padding="@dimen/ds_home_tile_icon_padding"
+        android:background="@drawable/ds_home_icon_bg"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_favorites"
+        app:tint="?attr/tbColorDsIcon"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginStart="@dimen/ds_home_tile_icon_text"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="@dimen/ds_text_home_tile_title"
+            android:textColor="?attr/tbColorDsInk"
+            android:singleLine="true"
+            android:ellipsize="end"
+            tools:text="YouTube" />
+
+        <TextView
+            android:id="@+id/tvSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/ds_home_tile_text_gap"
+            android:textSize="@dimen/ds_text_home_tile_subtitle"
+            android:textColor="?attr/tbColorDsInkFaint"
+            android:singleLine="true"
+            android:ellipsize="end"
+            tools:text="youtube.com" />
+    </LinearLayout>
+
+    <ImageButton
+        style="@style/Widget.SimpleBrowser.ImageButton.Ds"
+        android:id="@+id/ibMore"
+        android:layout_width="@dimen/ds_home_tile_more_size"
+        android:layout_height="@dimen/ds_home_tile_more_size"
+        android:padding="@dimen/ds_home_tile_more_padding"
+        android:background="@drawable/ds_panel_button_bg"
+        android:focusable="false"
+        android:contentDescription="@string/menu"
+        android:src="@drawable/ic_more_vert" />
+</LinearLayout>

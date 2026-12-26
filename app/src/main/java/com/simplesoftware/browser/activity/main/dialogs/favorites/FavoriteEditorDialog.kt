@@ -1,76 +1,102 @@
 package com.simplesoftware.browser.activity.main.dialogs.favorites
 
-import android.app.Dialog
 import android.content.Context
-import android.view.View
-import android.widget.Button
-import android.widget.EditText
-import android.widget.ImageButton
-import android.widget.TextView
-
+import android.net.Uri
+import android.view.LayoutInflater
+import android.view.inputmethod.EditorInfo
+import androidx.appcompat.app.AlertDialog
 import com.simplesoftware.browser.R
+import com.simplesoftware.browser.databinding.DialogNewFavoriteItemBinding
 import com.simplesoftware.browser.model.FavoriteItem
 
 /**
- * Created by PDT on 13.09.2016.
+ * Dialog to create or edit a home page bookmark, using the app's AlertDialog design-system overlay.
+ * Fields start visible and editable; invalid URLs are rejected without closing the dialog or mutating [item].
  */
-class FavoriteEditorDialog(context: Context, private val callback: Callback, private val item: FavoriteItem) : Dialog(context) {
-    private val tvTitle: TextView
-    private val tvUrl: TextView
-    private val etTitle: EditText
-    private val etUrl: EditText
-    private val ibTitle: ImageButton
-    private val ibUrl: ImageButton
-    private val btnDone: Button
-    private val btnCancel: Button
-
+class FavoriteEditorDialog(
+    private val context: Context,
+    private val callback: Callback,
+    private val item: FavoriteItem
+) {
     interface Callback {
         fun onDone(item: FavoriteItem)
     }
 
-    init {
-        setCancelable(true)
-        setTitle(if (item.id == 0L) R.string.new_bookmark else R.string.edit)
-        setContentView(R.layout.dialog_new_favorite_item)
-        tvTitle = findViewById<View>(R.id.tvTitle) as TextView
-        tvUrl = findViewById<View>(R.id.tvUrl) as TextView
-        etTitle = findViewById<View>(R.id.etTitle) as EditText
-        etUrl = findViewById<View>(R.id.etUrl) as EditText
-        ibTitle = findViewById<View>(R.id.ibTitle) as ImageButton
-        ibUrl = findViewById<View>(R.id.ibUrl) as ImageButton
-        btnDone = findViewById<View>(R.id.btnDone) as Button
-        btnCancel = findViewById<View>(R.id.btnCancel) as Button
+    private var dialog: AlertDialog? = null
 
-        ibTitle.setOnClickListener {
-            ibTitle.visibility = View.GONE
-            tvTitle.visibility = View.GONE
-            etTitle.visibility = View.VISIBLE
-            etTitle.requestFocus()
+    fun show(): AlertDialog {
+        val vb = DialogNewFavoriteItemBinding.inflate(LayoutInflater.from(context))
+        val isNew = item.id == 0L
+        vb.etTitle.setText(item.title ?: "")
+        vb.etUrl.setText(item.url ?: "")
+
+        val alert = AlertDialog.Builder(context)
+            .setTitle(if (isNew) R.string.new_bookmark else R.string.edit)
+            .setView(vb.root)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .create()
+
+        vb.etUrl.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                trySubmit(vb, alert)
+                true
+            } else false
         }
 
-        ibUrl.setOnClickListener {
-            ibUrl.visibility = View.GONE
-            tvUrl.visibility = View.GONE
-            etUrl.visibility = View.VISIBLE
-            etUrl.requestFocus()
+        alert.show()
+        alert.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            trySubmit(vb, alert)
         }
+        val initialFocus = if (vb.etTitle.text.isNullOrBlank()) vb.etTitle else vb.etUrl
+        initialFocus.requestFocus()
+        initialFocus.setSelection(initialFocus.length())
 
-        btnDone.setOnClickListener {
-            this@FavoriteEditorDialog.item.title = etTitle.text.toString()
-            var urlStr = etUrl.text.toString()
-            // Add https:// when the text has no scheme.
-            if (!urlStr.matches( Regex("^[A-Za-z]+://.*$"))) {
-                urlStr = "https://$urlStr"
+        dialog = alert
+        return alert
+    }
+
+    private fun trySubmit(vb: DialogNewFavoriteItemBinding, alert: AlertDialog) {
+        val normalizedUrl = normalizeUrl(vb.etUrl.text?.toString() ?: "")
+        if (normalizedUrl == null) {
+            vb.etUrl.error = context.getString(R.string.home_invalid_url)
+            vb.etUrl.requestFocus()
+            return
+        }
+        val title = vb.etTitle.text?.toString()?.trim()?.ifEmpty { null }
+            ?: Uri.parse(normalizedUrl).host?.removePrefix("www.")
+            ?: normalizedUrl
+        item.title = title
+        item.url = normalizedUrl
+        callback.onDone(item)
+        alert.dismiss()
+    }
+
+    companion object {
+        private val SCHEME_REGEX = Regex("^[A-Za-z][A-Za-z0-9+.-]*://.*$")
+        private val HOST_PORT_REGEX = Regex("^[A-Za-z0-9.-]+:\\d+([/?#].*)?$")
+
+        /**
+         * Normalizes and validates a bookmark URL typed by the user.
+         * Adds `https://` when no scheme is present; returns null when empty, using a non-http(s) scheme,
+         * or lacking a valid host.
+         */
+        internal fun normalizeUrl(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return null
+            if (!SCHEME_REGEX.matches(trimmed) &&
+                trimmed.substringBefore('/').substringBefore('?').substringBefore('#').contains(':') &&
+                !HOST_PORT_REGEX.matches(trimmed)
+            ) {
+                return null
             }
-            this@FavoriteEditorDialog.item.url = urlStr
-            callback.onDone(this@FavoriteEditorDialog.item)
-            dismiss()
+            val candidate = if (SCHEME_REGEX.matches(trimmed)) trimmed else "https://$trimmed"
+            val uri = Uri.parse(candidate)
+            val scheme = uri.scheme?.lowercase() ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            val host = uri.host ?: return null
+            if (host.isBlank()) return null
+            return candidate
         }
-        btnCancel.setOnClickListener { dismiss() }
-
-        tvTitle.text = item.title
-        etTitle.setText(item.title)
-        tvUrl.text = item.url
-        etUrl.setText(item.url)
     }
 }

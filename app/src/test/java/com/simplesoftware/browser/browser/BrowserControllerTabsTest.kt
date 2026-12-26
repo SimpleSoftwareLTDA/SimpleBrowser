@@ -288,7 +288,8 @@ class BrowserControllerTabsTest {
         assertEquals(1, controller.tabsStates.size)
         val home = controller.tabsStates[0]
         assertSame(home, current)
-        assertEquals(Config.HOME_URL_ALIAS, home.url)
+        assertEquals(Config.HOME_PAGE_URL, home.url)
+        assertTrue(controller.currentTabState.value.isHomePage)
     }
 
     @Test
@@ -338,13 +339,54 @@ class BrowserControllerTabsTest {
     }
 
     @Test
-    fun homeAliasIsResolvedForTheEngine() {
+    fun homeAliasOpensNativeHomeWithoutCreatingWebEngine() {
         AppContext.provideConfig().homePageMode = Config.HomePageMode.HOME_PAGE
         val (a) = open("https://a.com/")
+        val loadsBefore = a.fakeEngine.loadedUrls.size
         controller.navigate(Config.HOME_URL_ALIAS)
-        //the tab keeps the alias until the engine reports the real url
-        assertEquals(Config.HOME_URL_ALIAS, a.url)
-        assertEquals(Config.HOME_PAGE_URL, a.fakeEngine.loadedUrls.last())
+        assertEquals(Config.HOME_PAGE_URL, a.url)
+        assertTrue(controller.currentTabState.value.isHomePage)
+        assertEquals(loadsBefore, a.fakeEngine.loadedUrls.size)
+        assertTrue(controller.currentTabState.value.canGoBack)
+        assertTrue(controller.goBack())
+        assertEquals("https://a.com/", a.url)
+        assertFalse(controller.currentTabState.value.isHomePage)
+    }
+
+    @Test
+    fun navigatingFromNativeHomeSupportsBackAndForwardWithoutRemoteHomeLoad() {
+        AppContext.provideConfig().homePageMode = Config.HomePageMode.HOME_PAGE
+        val (home) = open(Config.HOME_URL_ALIAS)
+        assertFalse(home.isWebEngineCreated)
+        assertTrue(controller.currentTabState.value.isHomePage)
+        assertFalse(controller.currentTabState.value.canGoBack)
+        assertFalse(controller.currentTabState.value.canGoForward)
+
+        controller.navigate("https://example.com/")
+        assertTrue(home.isWebEngineCreated)
+        assertEquals("https://example.com/", home.fakeEngine.loadedUrls.last())
+        assertFalse(controller.currentTabState.value.isHomePage)
+        assertTrue(controller.currentTabState.value.canGoBack)
+
+        assertTrue(controller.goBack())
+        assertEquals(Config.HOME_PAGE_URL, home.url)
+        assertTrue(controller.currentTabState.value.isHomePage)
+        assertFalse(controller.currentTabState.value.canGoBack)
+        assertTrue(controller.currentTabState.value.canGoForward)
+
+        controller.goForward()
+        assertEquals("https://example.com/", home.url)
+        assertFalse(controller.currentTabState.value.isHomePage)
+    }
+
+    @Test
+    fun errorPageHomeLinkOpensNativeHome() {
+        AppContext.provideConfig().homePageMode = Config.HomePageMode.HOME_PAGE
+        val (a) = open("https://a.com/")
+        assertTrue(a.fakeEngine.callback!!.shouldOverrideUrlLoading(Config.HOME_PAGE_URL))
+        assertEquals(Config.HOME_PAGE_URL, a.url)
+        assertTrue(controller.currentTabState.value.isHomePage)
+        assertTrue(controller.currentTabState.value.canGoBack)
     }
 
     @Test

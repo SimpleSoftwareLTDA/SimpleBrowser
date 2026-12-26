@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.browser.CurrentTabState
+import com.simplesoftware.browser.browser.HomePageUrl
 import com.simplesoftware.browser.databinding.ViewPhoneBarBinding
 
 /**
@@ -76,7 +77,7 @@ class PhoneBar @JvmOverloads constructor(
 
     fun render(state: CurrentTabState) {
         url = state.url
-        homePage = isHomePage(state.url)
+        homePage = state.isHomePage || isHomePage(state.url)
         vb.tvHost.text = state.host.removePrefix("www.").ifEmpty { state.url }
         vb.ibSite.showSiteConnection(state.host, state.connection)
         //disabled icons are drawn at 40%
@@ -121,7 +122,7 @@ class PhoneBar @JvmOverloads constructor(
     }
 
     private fun isHomePage(url: String) =
-        url.isEmpty() || url == Config.HOME_URL_ALIAS || url.startsWith(Config.HOME_PAGE_URL)
+        url.isEmpty() || url == Config.HOME_URL_ALIAS || HomePageUrl.isBuiltInHomeUrl(url)
 
     /** The site button: the site settings open from it */
     val siteButton: View get() = vb.ibSite

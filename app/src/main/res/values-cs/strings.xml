@@ -644,4 +644,13 @@
     <string name="player_aspect_fit">Přizpůsobit</string>
     <string name="player_aspect_fill">Vyplnit</string>
     <string name="player_aspect_zoom">Přiblížit</string>
+    <string name="home_search_hint">Hledat na webu</string>
+    <string name="home_search_action">Hledat</string>
+    <string name="home_search_engine">Vyhledávač</string>
+    <string name="home_add_bookmark">Přidat zástupce</string>
+    <string name="home_no_history">Zatím žádná historie prohlížení</string>
+    <string name="home_invalid_url">Zadejte platnou adresu URL</string>
+    <string name="home_move_earlier">Posunout dříve</string>
+    <string name="home_move_later">Posunout později</string>
+    <string name="home_custom_search_title">Vlastní vyhledávač</string>
 </resources>

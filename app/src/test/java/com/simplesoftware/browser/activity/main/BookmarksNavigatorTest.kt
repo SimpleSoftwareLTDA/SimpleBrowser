@@ -123,6 +123,12 @@ class BookmarksNavigatorTest {
     }
 
     @Test
+    fun homePageFolderStaysVisibleWhenEmpty() {
+        navigator.start()
+        assertEquals(listOf("f$HOME_PAGE"), rowKeys())
+    }
+
+    @Test
     fun thisPageIsAddedToTheFolderShownAndFocused() {
         val f = folder("f")
         navigator.start()
@@ -172,7 +178,7 @@ class BookmarksNavigatorTest {
         assertEquals("t$ROOT", focus.key)
 
         navigator.onRowClick((screen as Screen.PickFolder).rows.first { it.key == "t${f.id}" })
-        assertEquals(listOf("f${f.id}"), rowKeys())
+        assertEquals(listOf("f$HOME_PAGE", "f${f.id}"), rowKeys())
         assertEquals(f.id, runBlocking { favorites.get(a.id)!!.parent })
         assertEquals(1, messages.size)
     }
@@ -206,7 +212,7 @@ class BookmarksNavigatorTest {
         assertEquals(BookmarksNavigator.Field.URL, navigator.saveForm("renamed", " "))
         assertNull(navigator.saveForm("renamed", "https://a.com/"))
         //back to the top level, the bookmark has left it
-        assertEquals(listOf("f${f.id}"), rowKeys())
+        assertEquals(listOf("f$HOME_PAGE", "f${f.id}"), rowKeys())
         val saved = runBlocking { favorites.get(a.id)!! }
         assertEquals("renamed", saved.title)
         assertEquals(f.id, saved.parent)
@@ -258,8 +264,8 @@ class BookmarksNavigatorTest {
         val b = bookmark("b")
         navigator.start()
         navigator.perform(row("b${b.id}"), Action.DELETE)
-        assertEquals(listOf("b${a.id}"), rowKeys())
-        assertEquals(0, focus.index)
+        assertEquals(listOf("f$HOME_PAGE", "b${a.id}"), rowKeys())
+        assertEquals(1, focus.index)
     }
 
     private val searchScreen get() = screen as Screen.Search

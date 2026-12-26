@@ -426,36 +426,6 @@ open class WebViewEx(
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val currentPageUrl = currentOriginalUrl
-
-                if (currentPageUrl != null && currentPageUrl.toString().startsWith(Config.HOME_PAGE_URL,
-                        ignoreCase = true)) {
-                    HomePageHelper.shouldInterceptRequest(view, request)?.let {
-                        return it
-                    }
-                    if (request.url.toString().startsWith(Config.HOME_PAGE_URL)) {
-                        var relativePath = request.url.toString().substring(Config.HOME_PAGE_URL.length)
-                        if (relativePath.isEmpty() || relativePath == "/") {
-                            relativePath = "index.html"
-                        }
-                        val assetsPath = "pages/home/$relativePath"
-                        val response = HomePageHelper.getWebResourceResponseFromAssets(view.context, assetsPath)
-                        if (response != null) {
-                            if (!Config.HOME_REMOTE_SERVE) {
-                                if (BuildConfig.DEBUG) Log.d(TAG, "shouldInterceptRequest url: ${request.url} -> $assetsPath")
-                                return response
-                            }
-                            if (BuildConfig.DEBUG) Log.d(TAG, "shouldInterceptRequest url: ${request.url} remote-first, skipping local $assetsPath")
-                        } else {
-                            if (BuildConfig.DEBUG) {
-                                Log.w(TAG, "shouldInterceptRequest url: ${request.url} -> not found in assets")
-                            } else {
-                                Log.w(TAG, "shouldInterceptRequest: home asset not found: $assetsPath")
-                            }
-                        }
-                        return super.shouldInterceptRequest(view, request)
-                    }
-                }
-
                 //every tab asks, also one in the background (its callbacks are not set then)
                 val blocker = WebEngineFactory.adBlocker ?: return super.shouldInterceptRequest(view, request)
                 val isMainFrame = request.isForMainFrame

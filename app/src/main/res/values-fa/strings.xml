@@ -609,4 +609,13 @@
     <string name="player_aspect_fit">متناسب</string>
     <string name="player_aspect_fill">پرکردن</string>
     <string name="player_aspect_zoom">بزرگ‌نمایی</string>
+    <string name="home_search_hint">جستجو در وب</string>
+    <string name="home_search_action">جستجو</string>
+    <string name="home_search_engine">موتور جستجو</string>
+    <string name="home_add_bookmark">افزودن میان‌بر</string>
+    <string name="home_no_history">هنوز سابقه‌ای وجود ندارد</string>
+    <string name="home_invalid_url">یک نشانی معتبر وارد کنید</string>
+    <string name="home_move_earlier">انتقال به جلو</string>
+    <string name="home_move_later">انتقال به عقب</string>
+    <string name="home_custom_search_title">موتور جستجوی سفارشی</string>
 </resources>
