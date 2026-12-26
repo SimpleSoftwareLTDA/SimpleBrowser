@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
 import android.util.Log
+import com.simplesoftware.browser.BuildConfig
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
@@ -116,7 +117,9 @@ class CursorMenuView @JvmOverloads constructor(
         x: Int,
         y: Int
     ) {
-        Log.d("CursorMenuView", "show: $baseUri, $linkUri, $srcUri, $title, $altText, $textContent, x=$x, y=$y")
+        if (BuildConfig.DEBUG) {
+            Log.d("CursorMenuView", "show: $baseUri, $linkUri, $srcUri, $title, $altText, $textContent, x=$x, y=$y")
+        }
         val now = System.currentTimeMillis()
         if (menuContext != null && now - lastShowTime < 1000) {
             return

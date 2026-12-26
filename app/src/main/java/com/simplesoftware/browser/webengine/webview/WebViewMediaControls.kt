@@ -3,6 +3,7 @@ package com.simplesoftware.browser.webengine.webview
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.simplesoftware.browser.BuildConfig
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
@@ -53,7 +54,11 @@ internal class WebViewMediaControls(private val webView: WebView, private val on
         val json = try {
             JSONObject(data ?: return)
         } catch (e: JSONException) {
-            Log.w(TAG, "Bad media state: $data")
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Bad media state: $data")
+            } else {
+                Log.w(TAG, "Bad media state")
+            }
             return
         }
         if (json.has("videos")) {

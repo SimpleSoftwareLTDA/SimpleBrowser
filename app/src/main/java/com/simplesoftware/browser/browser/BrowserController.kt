@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.simplesoftware.browser.BuildConfig
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
@@ -378,7 +379,7 @@ class BrowserController : ActiveModel() {
      * @return the new tab or null if its engine view can not be created
      */
     fun openInNewTab(url: String, index: Int, navigateImmediately: Boolean): BrowserTab? {
-        Log.d(TAG, "openInNewTab: url: $url, index: $index, navigateImmediately: $navigateImmediately")
+        if (BuildConfig.DEBUG) Log.d(TAG, "openInNewTab: url: $url, index: $index, navigateImmediately: $navigateImmediately")
         val host = viewHost ?: return null
         val tab = BrowserTab(url = url, incognito = config.incognitoMode)
         host.createTabView(tab) ?: return null
@@ -476,7 +477,7 @@ class BrowserController : ActiveModel() {
      * Loads the url in the current tab or in a new tab if there is no current one.
      */
     fun navigate(url: String) {
-        Log.d(TAG, "navigate: $url")
+        if (BuildConfig.DEBUG) Log.d(TAG, "navigate: $url")
         val tab = currentTab.value
         if (tab != null) {
             tab.certificateErrorHost = null

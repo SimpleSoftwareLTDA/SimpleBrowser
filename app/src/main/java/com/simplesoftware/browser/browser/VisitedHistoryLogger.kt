@@ -1,6 +1,7 @@
 package com.simplesoftware.browser.browser
 
 import android.util.Log
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.model.HistoryItem
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +42,7 @@ class VisitedHistoryLogger(
      * until then (a page that keeps the title of the previous one); null if it is not known
      */
     fun logVisited(url: String, pageTitle: () -> String? = { null }) {
-        Log.d(TAG, "logVisited: $url")
+        if (BuildConfig.DEBUG) Log.d(TAG, "logVisited: $url")
         if ((url == lastHistoryItem?.url) || url == Config.HOME_PAGE_URL || !url.startsWith("http", true)) {
             return
         }

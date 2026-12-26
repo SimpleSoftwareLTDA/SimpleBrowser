@@ -6,6 +6,7 @@ import android.util.Log
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.singleton.FaviconsPool
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
@@ -18,7 +19,7 @@ object HomePageHelper {
     private val TAG = HomePageHelper::class.java.simpleName
 
     fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-        Log.d(TAG, "shouldInterceptRequest: " + request.url)
+        if (BuildConfig.DEBUG) Log.d(TAG, "shouldInterceptRequest: " + request.url)
         // favicon:// requests are served from the saved icon.
         if (request.url.scheme == "favicon") {
             val host = request.url.host ?: return null
@@ -48,7 +49,7 @@ object HomePageHelper {
         }
         val favicon = cachedBitmap(host) ?: fetchBitmap(host)
         return if (favicon != null) {
-            Log.d(TAG, "shouldInterceptRequest: favicon found for $host")
+            if (BuildConfig.DEBUG) Log.d(TAG, "shouldInterceptRequest: favicon found for $host")
             val bytes = ByteArrayOutputStream()
             favicon.compress(Bitmap.CompressFormat.PNG, 100, bytes)
             WebResourceResponse("image/png", "utf-8", bytes.toByteArray().inputStream())

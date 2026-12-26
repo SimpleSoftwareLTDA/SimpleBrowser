@@ -144,7 +144,7 @@ object FaviconsPool {
         //still provisional when the page gave none
         val found = cache.get(host)
         if (found == null || found.provisional || found.bitmap.side < engineIcon.side) {
-            Log.d(TAG, "onEngineIcon: the icon of the web engine is kept for $host")
+            if (AppContext.isDebugBuild()) Log.d(TAG, "onEngineIcon: the icon of the web engine is kept for $host")
             store(host, engineIcon)
         }
     }
@@ -189,7 +189,11 @@ object FaviconsPool {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "load: $host", e)
+            if (AppContext.isDebugBuild()) {
+                Log.w(TAG, "load: $host", e)
+            } else {
+                Log.w(TAG, "load failed", e)
+            }
             null
         }
     }
@@ -217,7 +221,7 @@ object FaviconsPool {
         }
         val fetched = fetch(pageUrls)
         if (fetched == null) {
-            Log.d(TAG, "load: no icon found for $host")
+            if (AppContext.isDebugBuild()) Log.d(TAG, "load: no icon found for $host")
             failures[host] = System.currentTimeMillis()
             //the web engine might have reported an icon meanwhile
             return cache.get(host)?.bitmap
@@ -232,7 +236,7 @@ object FaviconsPool {
         val fetched = fetch(pageUrls)
         val current = cache.get(host)?.bitmap ?: stored
         if (fetched != null && fetched.side > current.side) {
-            Log.d(TAG, "upgrade: a bigger icon found for $host")
+            if (AppContext.isDebugBuild()) Log.d(TAG, "upgrade: a bigger icon found for $host")
             store(host, fetched)
         } else {
             //not again for a while
@@ -247,7 +251,7 @@ object FaviconsPool {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.d(TAG, "fetch: $pageUrl: $e")
+                if (AppContext.isDebugBuild()) Log.d(TAG, "fetch: $pageUrl: $e")
                 null
             }
             if (bitmap != null) return@withPermit scaleDown(bitmap)
@@ -263,7 +267,11 @@ object FaviconsPool {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "store: $host", e)
+            if (AppContext.isDebugBuild()) {
+                Log.w(TAG, "store: $host", e)
+            } else {
+                Log.w(TAG, "store failed", e)
+            }
         }
     }
 
@@ -320,7 +328,7 @@ object FaviconsPool {
             val bitmap = try {
                 downloadIcon(icon.src)
             } catch (e: Exception) {
-                Log.d(TAG, "fetchFromNetwork: ${icon.src}: $e")
+                if (AppContext.isDebugBuild()) Log.d(TAG, "fetchFromNetwork: ${icon.src}: $e")
                 null
             } ?: continue
             if (best == null || bitmap.side > best.side) best = bitmap

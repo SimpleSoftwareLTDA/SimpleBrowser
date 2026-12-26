@@ -1,6 +1,7 @@
 package com.simplesoftware.browser.net
 
 import android.util.Log
+import com.simplesoftware.browser.AppContext
 import java.io.IOException
 import java.net.Authenticator
 import java.net.InetAddress
@@ -93,7 +94,11 @@ object AppProxy {
         }
 
         override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
-            Log.w(TAG, "Can not connect to the proxy $sa for $uri", ioe)
+            if (AppContext.isDebugBuild()) {
+                Log.w(TAG, "Can not connect to the proxy $sa for $uri", ioe)
+            } else {
+                Log.w(TAG, "Can not connect to the proxy $sa", ioe)
+            }
         }
     }
 
