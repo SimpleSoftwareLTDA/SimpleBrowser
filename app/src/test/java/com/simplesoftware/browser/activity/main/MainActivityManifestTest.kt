@@ -32,4 +32,13 @@ class MainActivityManifestTest {
     fun incognitoActivityHandlesTheSameChanges() {
         assertEquals(configChanges(MainActivity::class.java), configChanges(IncognitoModeMainActivity::class.java))
     }
+
+    @Test
+    fun bothBrowserActivitiesRunInTheAppProcess() {
+        val app = context.packageName
+        assertEquals(app, context.packageManager.getActivityInfo(
+            ComponentName(context, MainActivity::class.java), 0).processName)
+        assertEquals(app, context.packageManager.getActivityInfo(
+            ComponentName(context, IncognitoModeMainActivity::class.java), 0).processName)
+    }
 }

@@ -16,14 +16,14 @@ import kotlin.coroutines.suspendCoroutine
  */
 internal object WebViewSiteData {
     suspend fun clear(context: Context, host: String) {
-        val storage = WebStorage.getInstance()
+        val storage = WebViewProfiles.webStorage()
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
             suspendCoroutine { cont ->
                 WebStorageCompat.deleteBrowsingDataForSite(storage, host) { cont.resume(Unit) }
             }
             return
         }
-        val cookies = CookieManager.getInstance()
+        val cookies = WebViewProfiles.cookieManager()
         for (secure in listOf(true, false)) {
             val origin = (if (secure) "https://" else "http://") + host
             for (expiry in SiteCookies.expiries(host, secure, cookies.getCookie("$origin/"))) {

@@ -304,14 +304,10 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_24_25, MIGRATION_25_26
         )
 
-        /**
-         * Queries on the main thread are not allowed: the repositories suspend. The download service
-         * writes the database from its own process, so the other processes are told about changes.
-         */
+        /** Queries on the main thread are not allowed: the repositories suspend */
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DATABASE_NAME)
                 .addMigrations(*MIGRATIONS)
-                .enableMultiInstanceInvalidation()
                 .build()
 
         @Volatile

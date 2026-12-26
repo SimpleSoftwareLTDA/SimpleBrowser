@@ -7,43 +7,28 @@ import java.io.File
 import java.io.IOException
 
 /**
- * The processes the app runs in, told apart by their names. Android creates the [Application] in each of
- * them. A library process whose name is the package plus an unknown suffix. The app initializes nothing there.
+ * The app runs in one process. Android still creates the [Application] in processes of libraries
+ * whose name is the package plus a suffix; the app initializes nothing there.
  */
 object AppProcesses {
     private const val TAG = "AppProcesses"
-    /** The process of `IncognitoModeMainActivity` (see the manifest) */
-    const val INCOGNITO_SUFFIX = ":incognito"
-    /** The process of `DownloadService` (see the manifest) */
-    const val DOWNLOADS_SUFFIX = ":downloads"
 
     enum class Kind {
-        /** The browser, normal or incognito: everything is initialized */
-        BROWSER,
-        /** The download service: the database and the notification channel */
-        DOWNLOADS,
-        /** A library process whose name is the package plus an unknown suffix. The app initializes nothing there. */
+        /** The process of the app: the browser, incognito, downloads and home screen channels */
+        APP,
+        /** A library process whose name is the package plus a suffix. The app initializes nothing there. */
         OTHER
     }
 
     /**
-     * Only a process named after the package with a suffix the app does not know is [Kind.OTHER]. A name
-     * that could not be read (empty) or that is not of the package (unit tests) is taken for the browser,
-     * so that the browser is never left uninitialized.
+     * Only a process named after the package with a suffix is [Kind.OTHER]. A name that could not be
+     * read (empty) or that is not of the package (unit tests) is taken for the app, so that the app is
+     * never left uninitialized.
      */
-    fun kindOf(processName: String, packageName: String): Kind {
-        val prefix = "$packageName:"
-        if (!processName.startsWith(prefix)) return Kind.BROWSER
-        return when (":" + processName.substring(prefix.length)) {
-            INCOGNITO_SUFFIX -> Kind.BROWSER
-            DOWNLOADS_SUFFIX -> Kind.DOWNLOADS
-            else -> Kind.OTHER
-        }
-    }
+    fun kindOf(processName: String, packageName: String): Kind =
+        if (processName.startsWith("$packageName:")) Kind.OTHER else Kind.APP
 
     fun currentKind(app: Application): Kind = kindOf(currentName(app), app.packageName)
-
-    fun isIncognitoProcess(app: Application): Boolean = currentName(app) == "${app.packageName}$INCOGNITO_SUFFIX"
 
     /** The name of this process; "" if it can not be read */
     private fun currentName(app: Application): String {

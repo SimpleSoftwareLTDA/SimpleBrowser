@@ -27,7 +27,7 @@ import java.util.Locale
 import java.util.zip.CRC32
 
 /**
- * The ad blocker of a browser process (normal or incognito; they never run together): the [engine] compiled
+ * The ad blocker of the app: the [engine] compiled
  * from the enabled filter lists, its file, and the updates of the lists.
  *
  * Files in [dir]: `lists.json` ([FilterListsStore]), `lists/<id>.txt` (the downloaded lists, kept to build the

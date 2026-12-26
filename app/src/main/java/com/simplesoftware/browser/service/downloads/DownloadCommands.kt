@@ -1,8 +1,7 @@
 package com.simplesoftware.browser.service.downloads
 
 /**
- * Commands of the browser processes (the main and the incognito one) to [DownloadService],
- * which runs in its own process: [android.os.Message.what] values and the keys of their data.
+ * Commands of the browser to [DownloadService]: [android.os.Message.what] values and the keys of their data.
  * The state of the downloads goes back only through the database.
  */
 object DownloadCommands {
@@ -20,7 +19,7 @@ object DownloadCommands {
     const val KEY_REFERER = "referer"
     /**
      * The proxy of the browser ([com.simplesoftware.browser.net.ProxySettings.toBundle]), for [START] and
-     * [RESUME]: the downloads process does not see the settings the browser changes later
+     * [RESUME]: a download keeps the proxy it was started with
      */
     const val KEY_PROXY = "proxy"
     /**
@@ -32,8 +31,7 @@ object DownloadCommands {
     /** Open the installer when the download completes */
     const val KEY_INSTALL = "install"
     /**
-     * The read end of a pipe with the contents of the file, for blob downloads: the data cannot be
-     * handed to the download process as a stream.
+     * The read end of a pipe with the contents of the file, for blob downloads.
      */
     const val KEY_STREAM = "stream"
 }

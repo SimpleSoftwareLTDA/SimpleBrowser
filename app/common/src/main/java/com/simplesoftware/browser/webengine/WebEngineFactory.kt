@@ -34,17 +34,22 @@ interface WebEngineProviderCallback {
     fun onThemeSettingUpdated(value: Config.Theme)
     fun getWebEngineVersionString(): String
 
-    /** Called in the incognito process before the engine is initialized */
-    fun prepareIncognitoProcess() {}
+    /**
+     * The engine can keep the data of the pages of incognito tabs apart from the others, on this device
+     */
+    fun supportsIncognito(): Boolean = false
 
-    /** Starts engine initialization asynchronously when safe (after incognito isolation, if applicable) */
+    /** Starts engine initialization asynchronously when safe */
     fun warmUp(context: Context) {}
 
-    /** Leaving the incognito mode, before its tabs are closed */
-    suspend fun clearIncognitoBrowsingData(context: Context) {}
+    /** Waits until the engine may load WebView (legacy incognito files are gone) */
+    suspend fun awaitEngineReady() {}
 
-    /** Leaving the incognito mode, after its tabs are closed */
-    suspend fun deleteIncognitoData() {}
+    /** Leaving the incognito mode, after its tabs are closed: deletes the data of their pages */
+    suspend fun clearIncognitoData(context: Context) {}
+
+    /** The browser is switching between normal and incognito mode: drop grants that must not cross */
+    fun onBrowsingModeChanged() {}
 
     /** The engine could not create a view for a tab (for example the system WebView is broken) */
     fun onViewCreationFailed(activity: Activity, error: Throwable) {}
@@ -82,7 +87,7 @@ object WebEngineFactory {
     private var registeredProvider: WebEngineProvider? = null
     private lateinit var initializedProvider: WebEngineProvider
 
-    /** Set by the app in the browser processes; null blocks nothing */
+    /** Set by the app; null blocks nothing */
     @Volatile
     var adBlocker: EngineAdBlocker? = null
 
@@ -113,20 +118,22 @@ object WebEngineFactory {
         return registeredProvider
     }
 
-    fun prepareIncognitoProcess() {
-        selectedProvider()?.callback?.prepareIncognitoProcess()
-    }
+    fun supportsIncognito(): Boolean = selectedProvider()?.callback?.supportsIncognito() == true
 
     fun warmUp(context: Context) {
         selectedProvider()?.callback?.warmUp(context)
     }
 
-    suspend fun clearIncognitoBrowsingData(context: Context) {
-        selectedProvider()?.callback?.clearIncognitoBrowsingData(context)
+    suspend fun awaitEngineReady() {
+        selectedProvider()?.callback?.awaitEngineReady()
     }
 
-    suspend fun deleteIncognitoData() {
-        selectedProvider()?.callback?.deleteIncognitoData()
+    suspend fun clearIncognitoData(context: Context) {
+        selectedProvider()?.callback?.clearIncognitoData(context)
+    }
+
+    fun onBrowsingModeChanged() {
+        selectedProvider()?.callback?.onBrowsingModeChanged()
     }
 
     fun onViewCreationFailed(activity: Activity, error: Throwable) {

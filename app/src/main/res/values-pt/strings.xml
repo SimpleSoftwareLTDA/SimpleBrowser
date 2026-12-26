@@ -78,6 +78,7 @@
         <item>Claro</item>
         <item>Escuro</item>
     </array>
+    <string name="incognito_needs_newer_webview">O modo anônimo precisa de um Android System WebView mais recente.</string>
     <string name="incognito_mode">Modo anônimo</string>
     <string name="incognito_mode_hint">Agora você pode navegar com privacidade, e outras pessoas que usam este dispositivo não verão sua atividade. O Simple Browser não salvará seu histórico de navegação, cookies e dados de sites, nem informações inseridas em formulários.\n\nNo entanto, os downloads e favoritos serão salvos. Sua atividade ainda pode ficar visível para os sites que você visita, sua organização ou seu provedor de internet.</string>
     <string name="don_t_show_again">Não mostrar novamente</string>

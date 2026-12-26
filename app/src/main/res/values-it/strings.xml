@@ -77,6 +77,7 @@
     <item>Chiaro</item>
     <item>Scuro</item>
   </array>
+  <string name="incognito_needs_newer_webview">La modalità Incognito richiede un Android System WebView più recente.</string>
   <string name="incognito_mode">Modalità Incognito</string>
   <string name="incognito_mode_hint">Ora puoi navigare in privato e le altre persone che usano questo dispositivo non vedranno la tua attività. Simple Browser non salverà la cronologia di navigazione, i cookie e i dati dei siti, né le informazioni inserite nei moduli.\n\nTuttavia, i download e i segnalibri verranno salvati. La tua attività potrebbe essere comunque visibile ai siti web che visiti, alla tua organizzazione o al tuo provider di servizi Internet.</string>
   <string name="don_t_show_again">Non mostrare più</string>

@@ -78,6 +78,7 @@
         <item>Claro</item>
         <item>Oscuro</item>
     </array>
+    <string name="incognito_needs_newer_webview">El modo incógnito necesita un Android System WebView más reciente.</string>
     <string name="incognito_mode">Modo incógnito</string>
     <string name="incognito_mode_hint">Ahora puedes navegar de forma privada y otras personas que usen este dispositivo no verán tu actividad. Simple Browser no guardará tu historial de navegación, las cookies ni los datos de sitios, ni la información introducida en formularios.\n\nSin embargo, las descargas y los marcadores sí se guardarán. Tu actividad puede seguir siendo visible para los sitios web que visites, tu organización o tu proveedor de servicios de Internet.</string>
     <string name="don_t_show_again">No volver a mostrar</string>

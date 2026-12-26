@@ -467,10 +467,9 @@ class NativePlayer(
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        /** The saved positions, except in the incognito process, which leaves nothing behind */
+        /** The saved positions, except in incognito mode, which leaves nothing behind */
         private fun defaultPositions(context: Context): PlaybackPositions? {
-            val app = context.applicationContext as? android.app.Application
-            if (app != null && com.simplesoftware.browser.AppProcesses.isIncognitoProcess(app)) return null
+            if (AppContext.provideConfig().incognitoMode) return null
             return PlaybackPositions.open(context)
         }
 

@@ -77,6 +77,7 @@
     <item>Jasny</item>
     <item>Ciemny</item>
   </array>
+  <string name="incognito_needs_newer_webview">Tryb incognito wymaga nowszego Android System WebView.</string>
   <string name="incognito_mode">Tryb incognito</string>
   <string name="incognito_mode_hint">Teraz możesz przeglądać internet prywatnie, a inne osoby, które używają tego urządzenia, nie zobaczą Twojej aktywności. Simple Browser nie będzie zapisywać historii przeglądania, plików cookie, danych witryn ani informacji wpisanych w formularzach.\n\nPobrane pliki i zakładki zostaną jednak zapisane. Twoja aktywność może być nadal widoczna dla odwiedzanych witryn, Twojej organizacji lub dostawcy internetu.</string>
   <string name="don_t_show_again">Nie pokazuj ponownie</string>

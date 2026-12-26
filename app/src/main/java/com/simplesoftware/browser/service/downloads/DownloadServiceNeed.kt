@@ -4,7 +4,7 @@ import androidx.annotation.MainThread
 
 /**
  * Whether a browser activity keeps [DownloadService] bound: while it is started and a download is in
- * progress or a downloads screen is shown. The process of the service then does not run while there is
+ * progress or a downloads screen is shown. The service then does not stay bound while there is
  * nothing to download. A row a dead process left in progress counts as a download in progress: the service
  * is bound, its start marks the row interrupted, and the service is let go.
  */

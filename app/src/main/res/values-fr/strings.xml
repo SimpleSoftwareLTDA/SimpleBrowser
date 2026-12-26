@@ -78,6 +78,7 @@
         <item>Clair</item>
         <item>Sombre</item>
     </array>
+    <string name="incognito_needs_newer_webview">La navigation privée nécessite un Android System WebView plus récent.</string>
     <string name="incognito_mode">Mode navigation privée</string>
     <string name="incognito_mode_hint">Vous pouvez maintenant naviguer en privé : les autres personnes qui utilisent cet appareil ne verront pas votre activité. Simple Browser n’enregistrera pas votre historique de navigation, les cookies et données de sites, ni les informations saisies dans les formulaires.\n\nToutefois, les téléchargements et les favoris seront enregistrés. Votre activité peut rester visible par les sites web que vous consultez, votre organisation ou votre fournisseur d’accès à Internet.</string>
     <string name="don_t_show_again">Ne plus afficher</string>

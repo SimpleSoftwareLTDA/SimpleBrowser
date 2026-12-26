@@ -5,8 +5,8 @@ import com.simplesoftware.browser.model.dao.DownloadDao
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Downloads, the active ones and the finished ones. The download service (in its own process)
- * writes them, the screens observe them.
+ * Downloads, the active ones and the finished ones. The download service writes them, the screens
+ * observe them.
  */
 class DownloadsRepository(private val dao: DownloadDao) {
     /** All the downloads, the latest first */

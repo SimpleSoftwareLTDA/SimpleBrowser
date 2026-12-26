@@ -9,20 +9,16 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Keeps the proxy of the process ([AppProxy]) and of the engine the same as the settings ([Config.proxy]).
- * Nothing here touches the engine before it is initialized: the WebView engine must not be loaded before
- * the incognito process gave it its data directory, and the engine applies [AppProxy.settings] itself in
- * `initialize`.
+ * Nothing here touches the engine before it is initialized: the engine applies [AppProxy.settings] itself
+ * in `initialize`.
  */
 object ProxySetup {
     private val applying = Mutex()
 
-    /**
-     * Called first in each process: browser processes follow the settings, the downloads process gets the
-     * proxy of each download with its command.
-     */
-    fun start(config: Config, browserProcess: Boolean) {
+    /** Called first in the process of the app: it follows the settings */
+    fun start(config: Config) {
         AppProxy.install()
-        if (browserProcess) AppProxy.settings = config.proxy
+        AppProxy.settings = config.proxy
     }
 
     /**

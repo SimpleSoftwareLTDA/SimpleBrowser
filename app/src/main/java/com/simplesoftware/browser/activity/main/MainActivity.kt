@@ -11,7 +11,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -49,7 +48,6 @@ import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.singleton.shortcuts.ShortcutMgr
 import com.simplesoftware.browser.sync.SyncLink
 import com.simplesoftware.browser.utils.BackNavigationEventsAdapter
-import com.simplesoftware.browser.utils.InternalIntentToken
 import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.VoiceSearchHelper
 import com.simplesoftware.browser.utils.traceSection
@@ -65,8 +63,8 @@ import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
-import kotlin.system.exitProcess
 
 /**
  * The browser screen. It owns what does not depend on the look of the screen (the browser core,
@@ -75,10 +73,6 @@ import kotlin.system.exitProcess
 open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     companion object {
         private val TAG = MainActivity::class.java.simpleName
-        const val KEY_PROCESS_ID_TO_KILL = "proc_id_to_kill"
-        /** The signature of [KEY_PROCESS_ID_TO_KILL], see [InternalIntentToken] */
-        private const val KEY_PROCESS_KILL_TOKEN = "proc_id_to_kill_token"
-        private const val PURPOSE_KILL_PROCESS = "kill_process"
         /** Open the downloads (the notification of the download service) */
         const val KEY_SHOW_DOWNLOADS = "show_downloads"
         /** With [KEY_SHOW_DOWNLOADS]: the download to focus */
@@ -103,11 +97,11 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             Intent(Intent.ACTION_VIEW, Uri.parse(url), context, MainActivity::class.java).putExtra(EXTRA_TAB_ID, tabId)
 
         /**
-         * The intent that starts the browser activity of the other process (incognito or not) and makes it
-         * kill this one. [source] (an intent that came to the activity of the wrong process: a link to open,
-         * a sync link) goes there whole, so it is handled as if it had come there.
+         * The intent that starts the browser activity of the other mode (incognito or not) in this process.
+         * [source] (an intent that came to the activity of the wrong mode: a link to open, a sync link) goes
+         * there whole, so it is handled as if it had come there.
          */
-        internal fun switchProcessIntent(context: Context, incognitoMode: Boolean, source: Intent?, pidToKill: Int): Intent {
+        internal fun switchModeIntent(context: Context, incognitoMode: Boolean, source: Intent?): Intent {
             val activityClass = if (incognitoMode) IncognitoModeMainActivity::class.java
             else MainActivity::class.java
             val intent = Intent(context, activityClass)
@@ -118,9 +112,6 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
                 intent.setDataAndType(source.data, source.type)
                 source.extras?.let { intent.putExtras(it) }
             }
-            //after the extras: an intent restored from the history may hold the pid of a process gone
-            intent.putExtra(KEY_PROCESS_ID_TO_KILL, pidToKill)
-            intent.putExtra(KEY_PROCESS_KILL_TOKEN, InternalIntentToken.token(context, PURPOSE_KILL_PROCESS, pidToKill.toLong()))
             return intent
         }
     }
@@ -145,6 +136,8 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     private var tabsLoaded = false
     /** Url to open that arrived before the tabs were loaded */
     private var pendingIntent: Intent? = null
+    /** Another activity is taking the screen for the other mode */
+    private var switchingMode = false
 
     override val activity: AppCompatActivity get() = this
 
@@ -154,23 +147,13 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         val incognitoMode = config.incognitoMode
         Log.d(TAG, "onCreate incognitoMode: $incognitoMode")
         if (incognitoMode xor (this is IncognitoModeMainActivity)) {
-            switchProcess(incognitoMode, intent)
-            finish()
+            switchMode(incognitoMode, intent)
             return
         }
-        val pidToKill = intent?.getIntExtra(KEY_PROCESS_ID_TO_KILL, -1) ?: -1
-        if (pidToKill != -1 &&
-            InternalIntentToken.isValid(this, PURPOSE_KILL_PROCESS, pidToKill.toLong(),
-                intent?.getStringExtra(KEY_PROCESS_KILL_TOKEN))) {
-            Process.killProcess(pidToKill)
+        lifecycleScope.launch {
+            WebEngineFactory.awaitEngineReady()
+            WebEngineFactory.warmUp(this@MainActivity)
         }
-
-        if (incognitoMode) {
-            WebEngineFactory.prepareIncognitoProcess()
-        }
-        // In normal mode SimpleBrowser.onCreate() already started warmup (no-op here).
-        // In incognito mode it waited until prepareIncognitoProcess() isolated WebView data above.
-        WebEngineFactory.warmUp(this)
         AppSettingsStore.rememberStartupValues(config)
         settingsModel = ActiveModelsRepository.get(SettingsModel::class, this)
         controller = ActiveModelsRepository.get(BrowserController::class, this)
@@ -391,8 +374,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         Log.d(TAG, "onDestroy")
         //a long press of B held while the activity closes must not go back in it later
         backNavigationEventsAdapter.consumeCurrentPress()
-        //here properties can be uninitialized in case of wrong activity for incognito mode
-        //detection and force activity restart in onCreate()
+        //properties stay uninitialized when this activity only forwarded to the other mode
         if (::controller.isInitialized) {
             controller.onDetachActivity(tabViewHost)
         }
@@ -414,8 +396,18 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
     }
 
+    protected open fun onModeReady() {}
+
     private fun loadState() = lifecycleScope.launch(Dispatchers.Main) {
         Log.d(TAG, "loadState")
+        WebEngineFactory.awaitEngineReady()
+        if (config.incognitoMode && !WebEngineFactory.supportsIncognito()) {
+            //this WebView can not keep incognito data apart in the one process of the app
+            dropUnsupportedIncognito()
+            switchMode(false, intent)
+            return@launch
+        }
+        onModeReady()
         WebEngineFactory.initialize(this@MainActivity, shell.tabsContainer)
 
         shell.showBusy(true)
@@ -634,37 +626,59 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         toggleIncognitoMode(true)
     }
 
-    private fun toggleIncognitoMode(andSwitchProcess: Boolean) = lifecycleScope.launch(Dispatchers.Main) {
-        Log.d(TAG, "toggleIncognitoMode andSwitchProcess: $andSwitchProcess")
+    private fun toggleIncognitoMode(andSwitchMode: Boolean) = lifecycleScope.launch(Dispatchers.Main) {
+        Log.d(TAG, "toggleIncognitoMode andSwitchMode: $andSwitchMode")
         val becomingIncognitoMode = !config.incognitoMode
+        if (becomingIncognitoMode && !WebEngineFactory.supportsIncognito()) {
+            Utils.showToast(this@MainActivity, R.string.incognito_needs_newer_webview)
+            return@launch
+        }
         shell.showBusy(true)
         if (!becomingIncognitoMode) {
-            WebEngineFactory.clearIncognitoBrowsingData(this@MainActivity)
             controller.onCloseAllTabs().join()
             controller.currentTab.value = null
-            WebEngineFactory.deleteIncognitoData()
+            WebEngineFactory.clearIncognitoData(this@MainActivity)
+            WebEngineFactory.onBrowsingModeChanged()
         }
         shell.showBusy(false)
         config.incognitoMode = becomingIncognitoMode
-        if (andSwitchProcess) {
+        if (andSwitchMode) {
             if (becomingIncognitoMode) {
-                //the process is killed without pausing the activity
                 controller.onActivityPause()
             }
-            switchProcess(becomingIncognitoMode)
+            switchMode(becomingIncognitoMode)
         }
     }
 
-    /** [intentToForward]: the intent of this activity, when it came to the wrong process; null on a toggle */
-    private fun switchProcess(incognitoMode: Boolean, intentToForward: Intent? = null) {
-        Log.d(TAG, "switchProcess incognitoMode: $incognitoMode")
-        val app = applicationContext
-        val intent = switchProcessIntent(app, incognitoMode, intentToForward, Process.myPid())
+    /** Leaves a leftover incognito session that this WebView can no longer keep apart */
+    private fun dropUnsupportedIncognito() {
+        config.incognitoMode = false
+        val container = SimpleBrowser.container
+        container.tabWrites.enqueue {
+            val tabs = container.data.tabs.load(incognito = true)
+            container.data.tabs.deleteAll(incognito = true)
+            withContext(Dispatchers.IO) {
+                for (tab in tabs) container.tabFiles.removeFiles(tab.wvStateFileName, tab.thumbnailHash)
+            }
+        }
+    }
+
+    /** [intentToForward]: the intent of this activity, when it came to the wrong mode; null on a toggle */
+    private fun switchMode(incognitoMode: Boolean, intentToForward: Intent? = null) {
+        if (switchingMode) return
+        switchingMode = true
+        Log.d(TAG, "switchMode incognitoMode: $incognitoMode")
+        val intent = switchModeIntent(applicationContext, incognitoMode, intentToForward)
         SimpleBrowser.container.appScope.launch {
-            //tabs state saved on activity pause should not be lost
             SimpleBrowser.container.tabWrites.awaitPending()
-            app.startActivity(intent)
-            exitProcess(0)
+            ActiveModelsRepository.releaseAll()
+            WebEngineFactory.onBrowsingModeChanged()
+            if (!isDestroyed) {
+                startActivity(intent)
+            }
+            if (!isFinishing) {
+                finish()
+            }
         }
     }
 

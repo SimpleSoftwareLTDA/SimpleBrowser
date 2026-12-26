@@ -22,9 +22,8 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * A tile of the downloads channel of the home screen: opens the file as OK on its row does (installs an app),
- * or the downloads screen when the file is gone or no app opens it. Shows nothing itself. Runs in the
- * `:downloads` process (see the manifest), so it does not start the browser. Other apps can start it, so the
- * link carries a token signed with a secret of the app.
+ * or the downloads screen when the file is gone or no app opens it. Shows nothing itself. Other apps can
+ * start it, so the link carries a token signed with a secret of the app.
  */
 class ChannelLaunchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,8 +82,7 @@ class ChannelLaunchActivity : ComponentActivity() {
         }
 
         /**
-         * The secret of the links, made on first use, out of backups. A file and not a pref: the processes of
-         * the app keep their prefs in memory, and one of them could make a second secret.
+         * The secret of the links, made on first use, out of backups.
          */
         @Synchronized
         private fun secret(context: Context): ByteArray {
