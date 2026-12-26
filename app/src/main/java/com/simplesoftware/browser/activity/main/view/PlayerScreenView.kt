@@ -206,6 +206,8 @@ class PlayerScreenView @JvmOverloads constructor(
             startPosition = saved.position,
             ownFrameRate = matchFrameRate,
             playWhenReady = false,
+            //the position it stopped at, not the one saved for the video
+            resumeSaved = false,
         )
         saved.trackSelection?.let(player::setTrackSelection)
         //the speed of the suspended video, which may be the normal one while another speed is kept for new videos
