@@ -244,16 +244,14 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         val resolver = context.contentResolver
         val wanted = download.filename.ifEmpty { "download" }
-        val taken = namesInMediaStoreDownloads(resolver)
-        val name = reserveName(DOWNLOADS_DESTINATION, wanted) { candidate ->
+        val name = reserveFreshName(DOWNLOADS_DESTINATION, wanted, { namesInMediaStoreDownloads(resolver) }) { taken, candidate ->
             taken.contains(candidate.lowercase()) || fileInDownloads(candidate)
         }
         download.filename = name
-        var created = false
         try {
-            return createMediaStoreOutput(download, resolver, name).also { created = true }
+            return createMediaStoreOutput(download, resolver, name)
         } finally {
-            releaseName(DOWNLOADS_DESTINATION, name, created, download.filename)
+            releaseName(DOWNLOADS_DESTINATION, name)
         }
     }
     if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) {
@@ -300,20 +298,19 @@ private fun createMediaStoreOutput(download: Download, resolver: android.content
 private fun openDocumentOutput(download: Download, folder: Uri): OutputStream {
     val context = AppContext.get()
     val wanted = download.filename.ifEmpty { "download" }
-    val taken = DownloadFolder.fileNames(context, folder)
     val destination = "folder:$folder"
-    val name = reserveName(destination, wanted) { candidate -> taken != null && taken.contains(candidate.lowercase()) }
+    val name = reserveFreshName(destination, wanted, { DownloadFolder.fileNames(context, folder) }) { taken, candidate ->
+        taken != null && taken.contains(candidate.lowercase())
+    }
     download.filename = name
-    var created = false
     val uri: Uri
     try {
-        uri = DownloadFolder.createFile(context, folder, name, download.mimeType).also { created = true }
+        uri = DownloadFolder.createFile(context, folder, name, download.mimeType)
         download.filepath = uri.toString()
         //the provider renames the file if the name is taken
         DownloadFolder.displayName(context, uri)?.let { download.filename = it }
     } finally {
-        //after reading the name the provider gave, so a renamed file is known by its real name too
-        releaseName(destination, name, created, download.filename)
+        releaseName(destination, name)
     }
     val readWrite = try {
         context.contentResolver.openFileDescriptor(uri, "rw")
@@ -356,45 +353,52 @@ private val destinationLock = Any()
 private val reservedNames = HashMap<String, MutableSet<String>>()
 
 /**
- * The names of the files created in this process, lower case, by destination. A listing read before another
- * download created its file does not have that name, and its reservation is gone once the file is created:
- * these names keep such a stale listing from choosing the same name again.
+ * How many files were created in each destination. A listing read before another download created its file
+ * does not have that name, and the reservation of that download is gone once its file is created: a listing
+ * whose count changed before the name is reserved is read again.
  */
-private val createdNames = HashMap<String, MutableSet<String>>()
+private val createdCounts = HashMap<String, Int>()
 
 private const val DOWNLOADS_DESTINATION = "downloads"
 
 /**
- * A free name for [wanted] in [destination]: [wanted] if neither [taken] nor a reserved name has it, else the
- * first free `name (1).ext`, and so on. The name stays reserved until [releaseName].
+ * A free name for [wanted] in [destination], from a listing read by [list] that no creation outdated: [list]
+ * runs outside [destinationLock], and if another download created its file meanwhile, it runs again. [taken]
+ * tells whether the listing has a candidate. The name stays reserved until [releaseName].
  */
-private fun reserveName(destination: String, wanted: String, taken: (String) -> Boolean): String =
-    synchronized(destinationLock) {
-        val reserved = reservedNames.getOrPut(destination) { HashSet() }
-        val name = DownloadUtils.uniqueFileName(wanted) { candidate ->
-            val lower = candidate.lowercase()
-            taken(candidate) || reserved.contains(lower) || createdNames[destination]?.contains(lower) == true
+private fun <T> reserveFreshName(
+    destination: String,
+    wanted: String,
+    list: () -> T,
+    taken: (T, String) -> Boolean,
+): String {
+    while (true) {
+        val count = synchronized(destinationLock) { createdCounts[destination] ?: 0 }
+        val listed = list()
+        synchronized(destinationLock) {
+            if ((createdCounts[destination] ?: 0) == count) {
+                val reserved = reservedNames.getOrPut(destination) { HashSet() }
+                val name = DownloadUtils.uniqueFileName(wanted) { candidate ->
+                    taken(listed, candidate) || reserved.contains(candidate.lowercase())
+                }
+                reserved.add(name.lowercase())
+                return name
+            }
         }
-        reserved.add(name.lowercase())
-        name
     }
+}
 
 /**
- * The file of [name] is created ([created], and of [createdAs] if the provider renamed it), or failed: the
- * reservation ends, and a created name stays known ([createdNames])
+ * The file of [name] is created or failed: the reservation ends, and a creation makes the listings of
+ * [destination] that are being read outdated ([createdCounts])
  */
-private fun releaseName(destination: String, name: String, created: Boolean, createdAs: String? = null) =
-    synchronized(destinationLock) {
-        reservedNames[destination]?.let { reserved ->
-            reserved.remove(name.lowercase())
-            if (reserved.isEmpty()) reservedNames.remove(destination)
-        }
-        if (created) {
-            val names = createdNames.getOrPut(destination) { HashSet() }
-            names.add(name.lowercase())
-            createdAs?.let { names.add(it.lowercase()) }
-        }
+private fun releaseName(destination: String, name: String) = synchronized(destinationLock) {
+    reservedNames[destination]?.let { reserved ->
+        reserved.remove(name.lowercase())
+        if (reserved.isEmpty()) reservedNames.remove(destination)
     }
+    createdCounts[destination] = (createdCounts[destination] ?: 0) + 1
+}
 
 /**
  * Creates a new file in [directory]: [fileName], else `name (1).ext` and so on. The file is created here
