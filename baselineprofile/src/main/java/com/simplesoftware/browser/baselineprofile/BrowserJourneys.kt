@@ -43,7 +43,7 @@ internal object BrowserJourneys {
      * On TV, `rlActionBar` starts hidden (`View.GONE`) so UiAutomator does not report it until Back opens
      * the bar. On phone, `vPhoneBar` is visible whenever not in fullscreen.
      */
-    private fun MacrobenchmarkScope.isTvInterface(): Boolean = !exists("vPhoneBar")
+    private fun MacrobenchmarkScope.isTvInterface(): Boolean = exists("flWebViewContainer") && !exists("vPhoneBar")
 
     /** Cold start of MainActivity from the launcher, until the first frame and the browser UI are there. */
     fun MacrobenchmarkScope.coldStart() {
