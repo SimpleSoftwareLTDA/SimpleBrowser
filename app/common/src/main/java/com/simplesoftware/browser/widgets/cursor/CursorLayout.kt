@@ -2,6 +2,8 @@ package com.simplesoftware.browser.widgets.cursor
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.Build
 import android.util.AttributeSet
 import android.util.Log
 import android.view.KeyEvent
@@ -30,6 +32,7 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
         }
     lateinit var cursorDrawerDelegate: CursorDrawerDelegate
     private var isSoftInputRequested = false
+    private val visibleDisplayFrame = Rect()
 
     fun notifySoftInputRequested() {
         isSoftInputRequested = true
@@ -41,13 +44,17 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
 
     private fun isSoftwareKeyboardVisible(): Boolean {
         val insets = ViewCompat.getRootWindowInsets(rootView)
-        if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
-            return true
+        if (insets != null) {
+            if (insets.isVisible(WindowInsetsCompat.Type.ime())) {
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                return isSoftInputRequested
+            }
         }
-        val rect = android.graphics.Rect()
-        rootView.getWindowVisibleDisplayFrame(rect)
+        rootView.getWindowVisibleDisplayFrame(visibleDisplayFrame)
         val screenHeight = rootView.resources.displayMetrics.heightPixels
-        val heightDiff = screenHeight - rect.bottom
+        val heightDiff = screenHeight - visibleDisplayFrame.bottom
         if (heightDiff > screenHeight * 0.15f) {
             return true
         }
@@ -88,7 +95,9 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        Log.d("CursorLayout", "dispatchKeyEvent: $event")
+        if (AppContext.isDebugBuild()) {
+            Log.d("CursorLayout", "dispatchKeyEvent: $event")
+        }
 
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             isSoftInputRequested = false
@@ -104,7 +113,9 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        Log.d("CursorLayout", "dispatchGenericMotionEvent: $event")
+        if (AppContext.isDebugBuild()) {
+            Log.d("CursorLayout", "dispatchGenericMotionEvent: $event")
+        }
 
         if (willNotDraw()) return super.dispatchGenericMotionEvent(event)
 
@@ -122,8 +133,9 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
         super.dispatchGenericMotionEvent(event)
 
     /** WebView scrolls by the scroll factor of the system for one wheel click */
-    override val wheelScrollFactor: Float
-        get() = ViewConfigurationCompat.getScaledVerticalScrollFactor(ViewConfiguration.get(context), context)
+    override val wheelScrollFactor: Float by lazy(LazyThreadSafetyMode.NONE) {
+        ViewConfigurationCompat.getScaledVerticalScrollFactor(ViewConfiguration.get(context), context)
+    }
 
     override fun onDetachedFromWindow() {
         if (::cursorDrawerDelegate.isInitialized) {

@@ -5,7 +5,7 @@ import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
-import androidx.constraintlayout.widget.ConstraintLayout
+import android.view.ViewGroup
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.simplesoftware.browser.R
@@ -22,7 +22,7 @@ import com.simplesoftware.browser.utils.observable.ObservableList
 class TabsView @JvmOverloads constructor(
   context: Context,
   attrs: AttributeSet? = null
-) : ConstraintLayout(context, attrs) {
+) : ViewGroup(context, attrs) {
 
   private var vb = ViewTabsBinding.inflate(LayoutInflater.from(context), this)
 
@@ -56,6 +56,77 @@ class TabsView @JvmOverloads constructor(
     })
     vb.btnAdd.setOnClickListener{
       listener?.onAddNewTabSelected()
+    }
+  }
+
+  override fun generateLayoutParams(attrs: AttributeSet?): LayoutParams =
+    MarginLayoutParams(context, attrs)
+
+  override fun generateDefaultLayoutParams(): LayoutParams =
+    MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+
+  override fun generateLayoutParams(p: LayoutParams): LayoutParams =
+    if (p is MarginLayoutParams) MarginLayoutParams(p) else MarginLayoutParams(p)
+
+  override fun checkLayoutParams(p: LayoutParams?): Boolean = p is MarginLayoutParams
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    val horizPad = paddingLeft + paddingRight
+    val vertPad = paddingTop + paddingBottom
+
+    val btnAdd = vb.btnAdd
+    val btnLp = btnAdd.layoutParams as MarginLayoutParams
+    val btnGap = btnLp.marginStart + btnLp.marginEnd
+    val btnVertMargins = btnLp.topMargin + btnLp.bottomMargin
+    btnAdd.measure(
+      getChildMeasureSpec(widthMeasureSpec, horizPad + btnGap, btnLp.width),
+      getChildMeasureSpec(heightMeasureSpec, vertPad + btnVertMargins, btnLp.height)
+    )
+
+    val rvTabs = vb.rvTabs
+    val rvLp = rvTabs.layoutParams as MarginLayoutParams
+    val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+    val rvWidthSpec = if (widthMode == MeasureSpec.UNSPECIFIED) {
+      MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+    } else {
+      val available = (MeasureSpec.getSize(widthMeasureSpec) - horizPad - btnAdd.measuredWidth - btnGap)
+        .coerceAtLeast(0)
+      MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST)
+    }
+    val rvHeightSpec = getChildMeasureSpec(heightMeasureSpec, vertPad, rvLp.height)
+    rvTabs.measure(rvWidthSpec, rvHeightSpec)
+
+    val desiredWidth = horizPad + rvTabs.measuredWidth + btnGap + btnAdd.measuredWidth
+    val desiredHeight = vertPad + maxOf(rvTabs.measuredHeight, btnAdd.measuredHeight + btnVertMargins)
+    setMeasuredDimension(
+      resolveSize(desiredWidth, widthMeasureSpec),
+      resolveSize(desiredHeight, heightMeasureSpec)
+    )
+  }
+
+  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+    val rvTabs = vb.rvTabs
+    val btnAdd = vb.btnAdd
+    val btnLp = btnAdd.layoutParams as MarginLayoutParams
+    val rvW = rvTabs.measuredWidth
+    val rvH = rvTabs.measuredHeight
+    val btnW = btnAdd.measuredWidth
+    val btnH = btnAdd.measuredHeight
+    val top = paddingTop
+    val btnBottom = (b - t) - paddingBottom - btnLp.bottomMargin
+    val btnTop = btnBottom - btnH
+
+    if (layoutDirection == LAYOUT_DIRECTION_RTL) {
+      val rvRight = (r - l) - paddingRight
+      val rvLeft = rvRight - rvW
+      rvTabs.layout(rvLeft, top, rvRight, top + rvH)
+      val btnRight = rvLeft - btnLp.marginStart
+      btnAdd.layout(btnRight - btnW, btnTop, btnRight, btnBottom)
+    } else {
+      val rvLeft = paddingLeft
+      rvTabs.layout(rvLeft, top, rvLeft + rvW, top + rvH)
+      val btnLeft = rvLeft + rvW + btnLp.marginStart
+      btnAdd.layout(btnLeft, btnTop, btnLeft + btnW, btnBottom)
     }
   }
 

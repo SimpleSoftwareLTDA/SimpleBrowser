@@ -1,5 +1,6 @@
 package com.simplesoftware.browser.activity.main
 
+import android.animation.ValueAnimator
 import android.Manifest
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -262,7 +263,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
 
         override fun showTabMenu(tab: BrowserTab, view: View) {
-            tabOptionsHintAnchor = null
+            setTabOptionsHintAnchor(null)
             vb.llTabOptionsHint.visibility = View.GONE
             getOrCreateTabMenu().show(tab, view, controller.tabsStates.indexOf(tab), controller.tabsStates.size)
         }
@@ -321,17 +322,42 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** Tracks the requested overlay state so a deferred pre-draw animation cannot re-show after hide */
     private var menuWantedVisible = false
+    private val overlayInterpolator = DecelerateInterpolator()
 
     /** The focused tab of the strip that the "Tab options" hint is under (Down opens its menu) */
     private var tabOptionsHintAnchor: View? = null
+    private var tabOptionsHintListenerAttached = false
     private val tmpTabPosition = IntArray(2)
     private val tmpRootPosition = IntArray(2)
     private val tabHintOffsetX = activity.resources.getDimensionPixelSize(R.dimen.ds_tab_hint_offset_x)
     private val tabHintOffsetY = activity.resources.getDimensionPixelSize(R.dimen.ds_tab_hint_offset_y)
 
+    private fun setTabOptionsHintAnchor(anchor: View?) {
+        tabOptionsHintAnchor = anchor
+        syncTabOptionsHintListener()
+    }
+
+    private fun syncTabOptionsHintListener(attachedAllowed: Boolean = true) {
+        val shouldAttach = attachedAllowed && tabOptionsHintAnchor != null
+        if (shouldAttach == tabOptionsHintListenerAttached) return
+        val observer = vb.rlRoot.viewTreeObserver
+        if (!observer.isAlive) {
+            tabOptionsHintListenerAttached = false
+            return
+        }
+        if (shouldAttach) {
+            observer.addOnPreDrawListener(tabOptionsHintDrawListener)
+            tabOptionsHintListenerAttached = true
+        } else {
+            observer.removeOnPreDrawListener(tabOptionsHintDrawListener)
+            tabOptionsHintListenerAttached = false
+        }
+    }
+
     private val tabOptionsHintFocusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+        if (!vb.rlActionBar.isVisible && tabOptionsHintAnchor == null) return@OnGlobalFocusChangeListener
         val showHint = newFocus != null && newFocus.tag is BrowserTab && tabMenu?.isOpen != true && vb.rlActionBar.isVisible
-        tabOptionsHintAnchor = if (showHint) newFocus else null
+        setTabOptionsHintAnchor(if (showHint) newFocus else null)
         placeTabOptionsHint()
     }
 
@@ -345,7 +371,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         val hint = vb.llTabOptionsHint
         val anchor = tabOptionsHintAnchor
         if (anchor == null || !anchor.isAttachedToWindow || !anchor.hasFocus()) {
-            tabOptionsHintAnchor = null
+            setTabOptionsHintAnchor(null)
             hint.visibility = View.GONE
             return
         }
@@ -953,10 +979,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
             override fun onDestroy(owner: LifecycleOwner) {
                 syncPageCoveredListener(attachedAllowed = false)
+                syncTabOptionsHintListener(attachedAllowed = false)
                 val observer = vb.rlRoot.viewTreeObserver
                 if (observer.isAlive) {
                     observer.removeOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
-                    observer.removeOnPreDrawListener(tabOptionsHintDrawListener)
                 }
                 uiHandler.removeCallbacksAndMessages(null)
                 vb.rlActionBar.animate().cancel()
@@ -966,7 +992,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         })
         lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
         vb.rlRoot.viewTreeObserver.addOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
-        vb.rlRoot.viewTreeObserver.addOnPreDrawListener(tabOptionsHintDrawListener)
 
         //TV screens do not rotate, but large screens may ignore the requested orientation:
         //the thumbnail under the open menu has the height of the screen it was shown on
@@ -1280,6 +1305,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         add(voiceSearch)
     }
 
+    private fun areAnimatorsEnabled(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()
+
     /**
      * Opens the bar; [onShown] is called when it is in place (a panel opened under its button measures it there),
      * instead of giving the focus to the address. The current tab stays live under the bar; ivMiniatures
@@ -1296,6 +1324,20 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
         vb.rlActionBar.animate().cancel()
         vb.rlActionBar.visibility = View.VISIBLE
+
+        if (!areAnimatorsEnabled()) {
+            vb.rlActionBar.translationY = 0f
+            vb.rlActionBar.alpha = 1f
+            val finishShow = {
+                if (menuWantedVisible && vb.rlActionBar.isVisible) {
+                    fitThumbnailUnderMenu()
+                    if (onShown != null) onShown() else vb.vActionBar.catchFocus()
+                }
+            }
+            if (vb.rlActionBar.height > 0) finishShow() else vb.rlActionBar.doOnPreDraw { finishShow() }
+            return@traceSection
+        }
+
         vb.rlActionBar.alpha = 0f
 
         val startOverlayAnimation = {
@@ -1305,7 +1347,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                         .translationY(0f)
                         .alpha(1f)
                         .setDuration(300)
-                        .setInterpolator(DecelerateInterpolator())
+                        .setInterpolator(overlayInterpolator)
+                        .withLayer()
                         .withEndAction {
                             if (menuWantedVisible) {
                                 fitThumbnailUnderMenu()
@@ -1313,7 +1356,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                             }
                         }
                         .start()
-                positionUnderMenu(vb.ivMiniatures)
             }
         }
         if (vb.rlActionBar.height > 0) {
@@ -1368,18 +1410,20 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         bookmarksPanel?.hide()
         downloadsPanel?.hide()
         videosPanel?.hide()
-        tabOptionsHintAnchor = null
+        setTabOptionsHintAnchor(null)
         vb.llTabOptionsHint.visibility = View.GONE
         vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
         vb.ivMiniatures.visibility = View.INVISIBLE
-        vb.ivMiniatures.setImageResource(0)
+        if (vb.ivMiniatures.drawable != null) {
+            vb.ivMiniatures.setImageResource(0)
+        }
         returnToCurrentTab()
         vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
         vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
         focusCurrentContent()
 
         vb.rlActionBar.animate().cancel()
-        if (vb.rlActionBar.height == 0) {
+        if (vb.rlActionBar.height == 0 || !areAnimatorsEnabled()) {
             vb.rlActionBar.visibility = View.GONE
             return
         }
@@ -1387,7 +1431,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 .translationY(-vb.rlActionBar.height.toFloat())
                 .alpha(0f)
                 .setDuration(300)
-                .setInterpolator(DecelerateInterpolator())
+                .setInterpolator(overlayInterpolator)
+                .withLayer()
                 .withEndAction {
                     if (!menuWantedVisible) {
                         vb.rlActionBar.visibility = View.GONE

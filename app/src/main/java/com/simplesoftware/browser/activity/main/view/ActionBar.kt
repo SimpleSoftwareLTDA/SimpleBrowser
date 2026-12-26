@@ -36,6 +36,12 @@ class ActionBar @JvmOverloads constructor(
      */
     private var editing = false
     private var textBeforeEditing = ""
+    private var lastCanGoBack: Boolean? = null
+    private var lastCanGoForward: Boolean? = null
+    private var lastLoading: Boolean? = null
+    private var lastSiteHost: String? = null
+    private var lastSiteConnection: SiteConnection? = null
+    private var lastPageVideoCount: Int = -1
 
     interface Callback {
         fun closeWindow()
@@ -150,14 +156,24 @@ class ActionBar @JvmOverloads constructor(
      * of presses to each button never changes. Refresh becomes Stop while the page loads.
      */
     fun setNavigationState(canGoBack: Boolean, canGoForward: Boolean, loading: Boolean) {
-        vb.ibBack.imageAlpha = if (canGoBack) OPAQUE else DIMMED
-        vb.ibForward.imageAlpha = if (canGoForward) OPAQUE else DIMMED
-        vb.ibRefresh.setImageResource(if (loading) R.drawable.ic_stop else R.drawable.ic_refresh)
-        vb.ibRefresh.contentDescription = context.getString(if (loading) R.string.stop_loading else R.string.refresh_page)
+        if (lastCanGoBack != canGoBack) {
+            lastCanGoBack = canGoBack
+            vb.ibBack.imageAlpha = if (canGoBack) OPAQUE else DIMMED
+        }
+        if (lastCanGoForward != canGoForward) {
+            lastCanGoForward = canGoForward
+            vb.ibForward.imageAlpha = if (canGoForward) OPAQUE else DIMMED
+        }
+        if (lastLoading != loading) {
+            lastLoading = loading
+            vb.ibRefresh.setImageResource(if (loading) R.drawable.ic_stop else R.drawable.ic_refresh)
+            vb.ibRefresh.contentDescription = context.getString(if (loading) R.string.stop_loading else R.string.refresh_page)
+        }
     }
 
     /** The field shows the state of the address, whether the address or its text has the focus */
     private val focusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ ->
+        if (!isShown && !vb.llAddress.addressFocused) return@OnGlobalFocusChangeListener
         vb.llAddress.addressFocused = vb.flUrl.hasFocus()
     }
 
@@ -176,6 +192,8 @@ class ActionBar @JvmOverloads constructor(
      * focusable (the number of presses to each button never changes) but is dimmed
      */
     fun setPageVideoCount(count: Int) {
+        if (lastPageVideoCount == count) return
+        lastPageVideoCount = count
         vb.tvVideosBadge.visibility = if (count > 0) VISIBLE else GONE
         vb.tvVideosBadge.text = count.toString()
         vb.ibVideos.imageAlpha = if (count > 0) OPAQUE else DIMMED
@@ -204,6 +222,9 @@ class ActionBar @JvmOverloads constructor(
      * @param connection a page without a secure connection shows the warning sign instead of the sliders
      */
     fun setSiteState(host: String, connection: SiteConnection) {
+        if (lastSiteHost == host && lastSiteConnection == connection) return
+        lastSiteHost = host
+        lastSiteConnection = connection
         vb.ibSite.showSiteConnection(host, connection)
         vb.ibSite.imageAlpha = if (host.isNotEmpty()) OPAQUE else DIMMED
     }
