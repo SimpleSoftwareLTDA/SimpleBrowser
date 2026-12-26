@@ -32,6 +32,14 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
   goes back to the position it stopped at.
 - Each `NativePlayer` has its own MediaSession id (`SESSION_ID-<n>`), so two players open at the same time
   do not collide.
+- **Retry after errors:** `PlaybackRetryPolicy` decides. After an error that a new attempt can fix (a
+  timeout, a network failure, an unspecified I/O error, an HTTP 5xx, 408 or 429 answer, or a player behind
+  the live window) the player prepares the video again up to 3 times, after 2 s, 4 s and 8 s. A video on
+  demand goes on from where it stopped; a live stream, or a player behind the live window, starts at the
+  live edge. While an attempt waits, the state shows buffering and no error; OK tries again at once. Other
+  errors (decoder, parsing, DRM, other HTTP answers such as 404) show at once. The attempts count again
+  only after 10 s of playback without an error. `release()`, which also runs before a new video, cancels
+  the waiting attempt and the 10 s timer.
 
 ## MediaSession
 
@@ -118,3 +126,4 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
 - `PlayerScreenViewSessionTest`, `FrameRateSwitcherTest`, `PlaybackScreenOnTest`, `NativePlayerTest`.
 - `PlaybackPositionsTest`: the key of a video, what is saved, forgotten and resumed, and the cap of 100 videos.
 - `NativePlayerPositionsTest`: opening at the saved position, and checking it against the duration.
+- `PlaybackRetryPolicyTest` and `NativePlayerRetryTest`: which errors are tried again, the delays, and the attempts.

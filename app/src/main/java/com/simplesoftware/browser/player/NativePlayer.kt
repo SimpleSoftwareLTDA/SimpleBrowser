@@ -35,7 +35,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * The built-in player of the videos of pages ([PageVideo]), on ExoPlayer (Media3), without views: it requests
  * the video with the headers of the page (the Referer of its frame, the User-Agent and the cookies of the engine,
  * as [ExternalVideoPlayer] gives them to other apps) and tells its [state]. It lives on the main thread; [release]
- * it when its screen closes or stops.
+ * it when its screen closes or stops. After an error that a new attempt can fix it tries the video again
+ * ([PlaybackRetryPolicy]), and [State.error] stays null until it gives up.
  */
 @OptIn(markerClass = [UnstableApi::class])
 class NativePlayer(
@@ -72,6 +73,17 @@ class NativePlayer(
      */
     private var resumed = false
     private val handler = Handler(Looper.getMainLooper())
+    private val retryPolicy = PlaybackRetryPolicy()
+    /** The attempt waiting for its delay ([PlaybackRetryPolicy]), while one is scheduled */
+    private var pendingRetry: Runnable? = null
+    /** Tells that the video played for [PlaybackRetryPolicy.STABLE_PLAYBACK_MS] without an error */
+    private var stablePlayback: Runnable? = null
+    /** Where the video was when the last error happened, to go on from there (milliseconds) */
+    private var positionBeforeError = 0L
+    /** The next attempt goes to the live edge: a live stream, or the player fell behind its window */
+    private var liveEdgeAfterError = false
+    /** The user sought while an attempt was waiting: the attempt goes to that position, not to the error's */
+    private var soughtWhileRetryPending = false
     /** Saves the position every [PlaybackPositions.SAVE_INTERVAL_MS] while the video plays */
     private val periodicSave = object : Runnable {
         override fun run() {
@@ -171,6 +183,14 @@ class NativePlayer(
 
     fun togglePlayback() {
         val player = player ?: return
+        // An attempt is waiting: the user asks for it now
+        pendingRetry?.let {
+            cancelRetry()
+            it.run()
+            // OK asks to play: a video that failed while paused (restored paused, for example) goes on too
+            player.play()
+            return
+        }
         when {
             player.playbackState == Player.STATE_ENDED -> {
                 player.seekTo(0)
@@ -192,6 +212,7 @@ class NativePlayer(
 
     fun seekTo(position: Double) {
         val player = player ?: return
+        if (pendingRetry != null) soughtWhileRetryPending = true
         uncheckedResumeMs = null
         player.seekTo((position * 1000).toLong().coerceAtLeast(0))
     }
@@ -249,6 +270,9 @@ class NativePlayer(
 
     /** Stops the playback and frees the decoders; [state] becomes null */
     fun release() {
+        cancelRetry()
+        cancelStablePlayback()
+        retryPolicy.reset()
         savePosition()
         stopPeriodicSave()
         uncheckedResumeMs = null
@@ -267,6 +291,7 @@ class NativePlayer(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            onPlayingChanged(isPlaying)
             stopPeriodicSave()
             if (isPlaying) {
                 handler.postDelayed(periodicSave, PlaybackPositions.SAVE_INTERVAL_MS)
@@ -279,6 +304,8 @@ class NativePlayer(
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) savePosition()
         }
+
+        override fun onPlayerError(error: PlaybackException) = onPlaybackError(error)
     }
 
     private fun stopPeriodicSave() {
@@ -331,6 +358,74 @@ class NativePlayer(
         }
     }
 
+    /** Tries the video again later when [error] can go away and attempts are left; else shows the error */
+    internal fun onPlaybackError(error: PlaybackException) {
+        val player = player ?: return
+        cancelRetry()
+        cancelStablePlayback()
+        positionBeforeError = player.currentPosition.coerceAtLeast(0)
+        soughtWhileRetryPending = false
+        liveEdgeAfterError = player.isCurrentMediaItemLive ||
+            error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+        val delay = retryPolicy.delayAfter(error) ?: return
+        val retry = Runnable {
+            pendingRetry = null
+            retryPlayback()
+        }
+        pendingRetry = retry
+        handler.postDelayed(retry, delay)
+    }
+
+    /**
+     * Prepares the video again: a live stream from its live edge (its old position may be out of the window),
+     * a video on demand from where it stopped
+     */
+    private fun retryPlayback() {
+        val player = player ?: return
+        if (player.playerError == null) return
+        when {
+            //a seek made while the attempt waited stays, also for a live stream
+            soughtWhileRetryPending -> {}
+            liveEdgeAfterError -> player.seekToDefaultPosition()
+            else -> player.seekTo(positionBeforeError)
+        }
+        soughtWhileRetryPending = false
+        player.prepare()
+        update()
+    }
+
+    private fun cancelRetry() {
+        pendingRetry?.let(handler::removeCallbacks)
+        pendingRetry = null
+    }
+
+    /** Playback started: the attempts count again after [PlaybackRetryPolicy.STABLE_PLAYBACK_MS]; stopped before: not */
+    internal fun onPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) watchStablePlayback() else cancelStablePlayback()
+    }
+
+    private fun watchStablePlayback() {
+        if (player == null) return
+        if (stablePlayback != null) return
+        val stable = Runnable {
+            stablePlayback = null
+            retryPolicy.onStablePlayback()
+        }
+        stablePlayback = stable
+        handler.postDelayed(stable, PlaybackRetryPolicy.STABLE_PLAYBACK_MS)
+    }
+
+    private fun cancelStablePlayback() {
+        stablePlayback?.let(handler::removeCallbacks)
+        stablePlayback = null
+    }
+
+    /** An attempt is scheduled after an error: the screen shows the buffering, not the error */
+    internal val isRetryPending: Boolean get() = pendingRetry != null
+
+    /** Attempts after errors since the last stable playback, for the tests */
+    internal val retryAttempts: Int get() = retryPolicy.attempts
+
     private fun update() {
         val player = player ?: return
         val video = video ?: return
@@ -346,9 +441,9 @@ class NativePlayer(
                 rate = if (player.isPlaying) player.playbackParameters.speed.toDouble() else 0.0,
                 at = SystemClock.elapsedRealtime(),
             ),
-            buffering = player.playbackState == Player.STATE_BUFFERING,
+            buffering = isRetryPending || player.playbackState == Player.STATE_BUFFERING,
             ended = ended,
-            error = player.playerError,
+            error = if (isRetryPending) null else player.playerError,
             tracks = player.currentTracks,
             frameRate = player.videoFormat?.frameRate?.takeIf { it > 0 },
         )
