@@ -71,8 +71,7 @@ jobs:
           pattern = rf"^##\s+{re.escape(ver)}(?:\s+\([^\n]*\))?\s*\n(.*?)(?=^##\s+|\Z)"
           m = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
           notes = m.group(1).strip() if m else ""
-          if notes:
-              pathlib.Path("RELEASE_NOTES.md").write_text(notes + "\n", encoding="utf-8")
+          pathlib.Path("RELEASE_NOTES.md").write_text((notes + "\n") if notes else "", encoding="utf-8")
           EOF
 
       - name: Create release
@@ -86,6 +85,7 @@ jobs:
             app/build/outputs/apk/generic/release/*.apk
 
       - name: Sync latest_version.json
+        if: inputs.prerelease == 'release'
         shell: bash
         run: |
           VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)

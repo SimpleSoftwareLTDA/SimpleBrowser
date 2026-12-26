@@ -188,8 +188,9 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
   3. extracts the notes of that version from `CHANGELOG.md` into `RELEASE_NOTES.md`;
   4. publishes the GitHub release `v<version>` with `softprops/action-gh-release@v3`, using
      `RELEASE_NOTES.md` as the body;
-  5. regenerates `latest_version.json` from `versionCode`/`versionName` and the notes, then commits and
-     pushes it together with `RELEASE_NOTES.md`.
+  5. when the release type is `release`, regenerates `latest_version.json` from
+     `versionCode`/`versionName` and the notes, then commits and pushes it together with
+     `RELEASE_NOTES.md` (skipped for `pre-release`).
 - So `latest_version.json` and `RELEASE_NOTES.md` are written by the workflow, not by hand.
 - The app reads `latest_version.json` from `master` on GitHub, so changes to it go live once pushed.
 - The channel has a single `url` (the generic APK), `minAPI` 24 and no `urls`.
