@@ -37,7 +37,7 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
 
     /**
      * How the cursor talks to the page, a finger or a mouse. The engine sets it (a mouse for pages
-     * in the desktop view). Switching it ends the gesture in flight first.
+     * in a wide view: desktop or tablet). Switching it ends the gesture in flight first.
      */
     var pointerMode: PointerMode = PointerMode.TOUCH
         set(value) {

@@ -3,6 +3,7 @@ package com.simplesoftware.browser.data
 import androidx.room.Room
 import com.simplesoftware.browser.model.HostConfig
 import com.simplesoftware.browser.model.dao.HostsDao
+import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.singleton.AppDatabase
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -79,32 +80,34 @@ class HostConfigRepositoryTest {
     }
 
     @Test
-    fun desktopViewSettingsOfAllHostsAreLoaded() = runBlocking {
-        db.hostsDao().setDesktopView("a.com", true)
-        db.hostsDao().setDesktopView("b.com", false)
+    fun siteViewSettingsOfAllHostsAreLoaded() = runBlocking {
+        db.hostsDao().setSiteView("a.com", SiteView.DESKTOP.code)
+        db.hostsDao().setSiteView("b.com", SiteView.MOBILE.code)
+        db.hostsDao().setSiteView("d.com", SiteView.TABLET.code)
         db.hostsDao().setAdBlock("c.com", false)
-        assertNull(repository.desktopViewSetting("a.com"))
+        assertNull(repository.siteViewSetting("a.com"))
         repository.loadSiteSettings()
-        assertEquals(true, repository.desktopViewSetting("a.com"))
-        assertEquals(false, repository.desktopViewSetting("b.com"))
-        assertNull(repository.desktopViewSetting("c.com"))
+        assertEquals(SiteView.DESKTOP, repository.siteViewSetting("a.com"))
+        assertEquals(SiteView.MOBILE, repository.siteViewSetting("b.com"))
+        assertEquals(SiteView.TABLET, repository.siteViewSetting("d.com"))
+        assertNull(repository.siteViewSetting("c.com"))
         assertEquals(false, repository.adBlockSetting("c.com"))
     }
 
     @Test
-    fun desktopViewSettingIsStoredWithTheOtherSettings() = runBlocking {
+    fun siteViewSettingIsStoredWithTheOtherSettings() = runBlocking {
         repository.setAdBlock("a.com", false)
-        repository.setDesktopView("a.com", true)
-        assertEquals(true, repository.desktopViewSetting("a.com"))
+        repository.setSiteView("a.com", SiteView.DESKTOP)
+        assertEquals(SiteView.DESKTOP, repository.siteViewSetting("a.com"))
         val stored = db.hostsDao().findByHostName("a.com")!!
-        assertEquals(true, stored.desktopView)
+        assertEquals(SiteView.DESKTOP.code, stored.siteView)
         assertEquals(false, stored.adblock)
 
-        repository.setDesktopView("a.com", null)
-        assertNull(repository.desktopViewSetting("a.com"))
-        assertNull(db.hostsDao().findByHostName("a.com")!!.desktopView)
+        repository.setSiteView("a.com", null)
+        assertNull(repository.siteViewSetting("a.com"))
+        assertNull(db.hostsDao().findByHostName("a.com")!!.siteView)
         assertEquals(false, repository.adBlockSetting("a.com"))
-        assertEquals(emptyList<HostsDao.DesktopViewSetting>(), db.hostsDao().desktopViewSettings())
+        assertEquals(emptyList<HostsDao.SiteViewSetting>(), db.hostsDao().siteViewSettings())
     }
 
     @Test

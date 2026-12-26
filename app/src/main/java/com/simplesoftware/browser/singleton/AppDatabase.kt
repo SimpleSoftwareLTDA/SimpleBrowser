@@ -252,7 +252,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         private val MIGRATION_25_26 = object : Migration(25, 26) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                //the site view (desktop or mobile) becomes a setting of the host
+                //the site view becomes a setting of the host
                 db.execSQL("ALTER TABLE `hosts` ADD `desktop_view` INTEGER")
             }
         }
