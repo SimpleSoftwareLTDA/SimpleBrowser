@@ -79,6 +79,8 @@ class NativePlayer(
     private var positionBeforeError = 0L
     /** The next attempt goes to the live edge: a live stream, or the player fell behind its window */
     private var liveEdgeAfterError = false
+    /** The user sought while an attempt was waiting: the attempt goes to that position, not to the error's */
+    private var soughtWhileRetryPending = false
 
     /** The Media3 session of the open video, while the activity is resumed; null otherwise */
     val mediaSession: MediaSession? get() = session
@@ -154,6 +156,8 @@ class NativePlayer(
         pendingRetry?.let {
             cancelRetry()
             it.run()
+            // OK asks to play: a video that failed while paused (restored paused, for example) goes on too
+            player.play()
             return
         }
         when {
@@ -176,6 +180,7 @@ class NativePlayer(
 
     fun seekTo(position: Double) {
         val player = player ?: return
+        if (pendingRetry != null) soughtWhileRetryPending = true
         player.seekTo((position * 1000).toLong().coerceAtLeast(0))
     }
 
@@ -246,6 +251,7 @@ class NativePlayer(
         cancelRetry()
         cancelStablePlayback()
         positionBeforeError = player.currentPosition.coerceAtLeast(0)
+        soughtWhileRetryPending = false
         liveEdgeAfterError = player.isCurrentMediaItemLive ||
             error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
         val delay = retryPolicy.delayAfter(error) ?: return
@@ -264,7 +270,13 @@ class NativePlayer(
     private fun retryPlayback() {
         val player = player ?: return
         if (player.playerError == null) return
-        if (liveEdgeAfterError) player.seekToDefaultPosition() else player.seekTo(positionBeforeError)
+        when {
+            liveEdgeAfterError -> player.seekToDefaultPosition()
+            //a seek made while the attempt waited stays
+            soughtWhileRetryPending -> {}
+            else -> player.seekTo(positionBeforeError)
+        }
+        soughtWhileRetryPending = false
         player.prepare()
         update()
     }
