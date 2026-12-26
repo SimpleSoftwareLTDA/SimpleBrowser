@@ -75,6 +75,8 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
     private val jsInterface = AndroidJSInterface(this)
     /** The page whose renderer died while the tab was shown: the next view shows the page of the crash for it */
     private var lostPage: LostPage? = null
+    /** Whether [onPause] ran without a subsequent [onResume]; guards against false crash screens on OS kills. */
+    private var paused = false
 
     private class LostPage(val url: String, val crashed: Boolean)
 
@@ -243,10 +245,12 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
     }
 
     override fun onResume() {
+        paused = false
         webView?.onResume()
     }
 
     override fun onPause() {
+        paused = true
         webView?.onPause()
     }
 
@@ -426,10 +430,14 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                 callback?.onExitFullscreen()
             }
             dropView(destroyView = true)
-            //a background tab gets a new view, restored from its saved state, when it is shown;
-            //the current one shows the page of the crash in a new view now
+            // A background tab gets a new view, restored from its saved state, when it is shown.
             val callback = callback ?: return
             this@WebViewWebEngine.callback = null
+            // If Android killed the renderer while paused (memory pressure / app freezer), leave the view
+            // dropped so BrowserController.onActivityResume restores the tab instead of showing a crash page.
+            if (!didCrash && paused) {
+                return
+            }
             lostPage = LostPage(url, didCrash)
             callback.onEngineViewLost()
         }

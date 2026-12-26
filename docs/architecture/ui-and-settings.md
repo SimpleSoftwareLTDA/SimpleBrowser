@@ -306,9 +306,12 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   (`onSafeBrowsingHit`) is answered with `backToSafety`, so the load fails with `ERROR_UNSAFE_RESOURCE`
   and the page of a dangerous site shows the threat type.
 - When the renderer of WebView dies (`onRenderProcessGone`, which returns true: false ends the app), the
-  engine drops its view. The current tab tells the core (`TabEngineEvents.onEngineViewLost`), which attaches
-  a new view, and the engine shows the crashed page for the lost url in it (Reload loads it again). A
-  background tab gets a new view, restored from its saved state, when it is shown.
+  engine drops its view. If Android killed it while the engine was paused (`!didCrash && paused`, for example
+  under memory pressure or the app freezer), it leaves `lostPage` empty and skips `onEngineViewLost()`, so
+  `BrowserController.onActivityResume()` recreates and restores the tab cleanly via `changeTab()` instead of
+  showing a false crash screen. Otherwise, the current tab tells the core (`TabEngineEvents.onEngineViewLost`),
+  which attaches a new view, and the engine shows the crashed page for the lost url in it (Reload loads it
+  again). A background tab gets a new view, restored from its saved state, when it is shown.
 
 ## Settings
 

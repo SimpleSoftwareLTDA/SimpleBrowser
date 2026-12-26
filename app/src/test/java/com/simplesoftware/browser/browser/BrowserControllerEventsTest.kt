@@ -201,6 +201,43 @@ class BrowserControllerEventsTest {
     }
 
     @Test
+    fun currentTabWithViewDroppedWhilePausedIsRestoredOnResume() {
+        val tab = open("https://a.com/")
+        controller.onActivityPause()
+        // Simulate WebViewWebEngine dropping the view without onEngineViewLost when the OS kills the renderer.
+        tab.fakeEngine.engineView = null
+        tab.fakeEngine.callback = null
+        tab.fakeEngine.loadedUrls.clear()
+        tab.fakeEngine.log.clear()
+
+        controller.onActivityResume()
+
+        assertTrue(tab.fakeEngine.engineView != null)
+        assertSame(host.tabsContainer, tab.fakeEngine.parent)
+        assertEquals(listOf("restoreState", "attach"), tab.fakeEngine.log)
+        assertTrue(tab.fakeEngine.loadedUrls.isEmpty())
+    }
+
+    @Test
+    fun currentTabWithViewDroppedWhilePausedReloadsWhenNoSavedState() {
+        val tab = open("https://a.com/")
+        controller.onActivityPause()
+        tab.savedState = null
+        tab.wvStateFileName = null
+        tab.fakeEngine.engineView = null
+        tab.fakeEngine.callback = null
+        tab.fakeEngine.loadedUrls.clear()
+        tab.fakeEngine.log.clear()
+
+        controller.onActivityResume()
+
+        assertTrue(tab.fakeEngine.engineView != null)
+        assertSame(host.tabsContainer, tab.fakeEngine.parent)
+        assertTrue(tab.fakeEngine.log.contains("attach"))
+        assertEquals(listOf("https://a.com/"), tab.fakeEngine.loadedUrls)
+    }
+
+    @Test
     fun pageFinishUpdatesTheUrl() {
         val tab = open("https://a.com/")
         tab.fakeEngine.loadedUrls += "https://a.com/redirected"

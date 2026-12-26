@@ -306,7 +306,14 @@ class BrowserController : ActiveModel() {
         pausedTab = null
         pausedTabUrl = null
         activityStopped = false
-        currentTab.value?.webEngine?.onResume()
+        val tab = currentTab.value ?: return
+        if (tab.isWebEngineCreated && tab.webEngine.getView() == null) {
+            // The engine view was dropped while paused (for example, the OS killed the renderer):
+            // recreate and restore it cleanly instead of calling onResume() on a missing view.
+            changeTab(tab)
+        } else {
+            tab.webEngine.onResume()
+        }
     }
 
     fun onActivityPause() {
