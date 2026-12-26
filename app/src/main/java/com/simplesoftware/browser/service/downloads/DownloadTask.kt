@@ -3,6 +3,8 @@ package com.simplesoftware.browser.service.downloads
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.RequiresApi
+import android.os.Bundle
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
@@ -14,6 +16,7 @@ import com.simplesoftware.browser.net.ProxySettings
 import com.simplesoftware.browser.utils.DownloadFileActions
 import com.simplesoftware.browser.utils.DownloadFiles
 import com.simplesoftware.browser.utils.DownloadFolder
+import com.simplesoftware.browser.utils.DownloadUtils
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileInputStream
@@ -221,8 +224,10 @@ private class StorageException(cause: Throwable) : IOException(cause)
  * Creates the file of the download: a document in the [folder] the user chose, else a pending item of
  * MediaStore Downloads on Android 11+ (other apps see it when it is complete), a file with a free name in the
  * public Downloads directory before.
+ * A file that is already there is never replaced: the download gets a free name (`name (1).ext`, ...).
+ * Downloads run on threads of their own, so the names are chosen and the files created one at a time.
  */
-private fun openOutput(download: Download, folder: Uri?): OutputStream {
+private fun openOutput(download: Download, folder: Uri?): OutputStream = synchronized(destinationLock) {
     val context = AppContext.get()
     if (folder != null) {
         try {
@@ -236,8 +241,14 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         val resolver = context.contentResolver
+        val wanted = download.filename.ifEmpty { "download" }
+        val taken = namesInMediaStoreDownloads(resolver)
+        val name = DownloadUtils.uniqueFileName(wanted) { candidate ->
+            taken.contains(candidate.lowercase()) || fileInDownloads(candidate)
+        }
+        download.filename = name
         val values = ContentValues().apply {
-            if (download.filename.isNotEmpty()) put(MediaStore.Downloads.DISPLAY_NAME, download.filename)
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
             download.mimeType?.let { put(MediaStore.Downloads.MIME_TYPE, it) }
             put(MediaStore.Downloads.DOWNLOAD_URI, download.url)
             put(MediaStore.Downloads.REFERER_URI, download.refererHeader)
@@ -259,7 +270,7 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
     @Suppress("DEPRECATION")
     val directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
     if (!directory.exists() && !directory.mkdirs()) throw IOException("Can not create $directory")
-    val file = freeFile(directory, download.filename.ifEmpty { "download" })
+    val file = createFreeFile(directory, download.filename.ifEmpty { "download" })
     download.filename = file.name
     download.filepath = file.absolutePath
     return FileOutputStream(file)
@@ -271,7 +282,11 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
  */
 private fun openDocumentOutput(download: Download, folder: Uri): OutputStream {
     val context = AppContext.get()
-    val uri = DownloadFolder.createFile(context, folder, download.filename, download.mimeType)
+    val wanted = download.filename.ifEmpty { "download" }
+    val taken = DownloadFolder.fileNames(context, folder)
+    val name = if (taken == null) wanted else DownloadUtils.uniqueFileName(wanted) { taken.contains(it.lowercase()) }
+    download.filename = name
+    val uri = DownloadFolder.createFile(context, folder, name, download.mimeType)
     download.filepath = uri.toString()
     //the provider renames the file if the name is taken
     DownloadFolder.displayName(context, uri)?.let { download.filename = it }
@@ -309,16 +324,56 @@ private fun reopenOutput(download: Download, offset: Long): OutputStream {
 
 private fun fileExists(download: Download): Boolean = DownloadFiles.exists(AppContext.get(), download.filepath)
 
-/** `name.ext`, else `name_(1).ext` and so on */
-private fun freeFile(directory: File, fileName: String): File {
-    val extPos = fileName.lastIndexOf('.')
-    val prefix = if (extPos > 0) fileName.substring(0, extPos) else fileName
-    val ext = if (extPos > 0) fileName.substring(extPos) else ""
-    var file = File(directory, fileName)
-    var i = 0
-    while (file.exists()) {
-        i++
-        file = File(directory, "${prefix}_($i)$ext")
+/** Held while a new file of a download is named and created, so two downloads do not choose the same name */
+private val destinationLock = Any()
+
+/**
+ * Creates a new file in [directory]: [fileName], else `name (1).ext` and so on. The file is created here
+ * (`createNewFile` fails if it is there), so a file that appears meanwhile is not overwritten either.
+ */
+private fun createFreeFile(directory: File, fileName: String): File {
+    val names = directory.list() ?: emptyArray()
+    val taken = names.mapTo(HashSet()) { it.lowercase() }
+    var candidate = fileName
+    while (true) {
+        candidate = DownloadUtils.uniqueFileName(candidate) { taken.contains(it.lowercase()) }
+        val file = File(directory, candidate)
+        if (!file.exists()) {
+            try {
+                if (file.createNewFile()) return file
+            } catch (e: IOException) {
+                throw IOException("Can not create ${file.name}", e)
+            }
+            //not created, and not there: the directory can not be written
+            if (!file.exists()) throw IOException("Can not create ${file.name}")
+        }
+        taken.add(candidate.lowercase())
     }
-    return file
+}
+
+/** The names of the files of MediaStore Downloads, lower case; empty if they can not be read */
+@RequiresApi(Build.VERSION_CODES.R)
+private fun namesInMediaStoreDownloads(resolver: android.content.ContentResolver): Set<String> {
+    val names = HashSet<String>()
+    try {
+        //pending items too: a download that is still being written already has its name
+        val pendingToo = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+        }
+        resolver.query(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            arrayOf(MediaStore.Downloads.DISPLAY_NAME), pendingToo, null)?.use { cursor ->
+            while (cursor.moveToNext()) cursor.getString(0)?.let { names.add(it.lowercase()) }
+        }
+    } catch (e: Exception) {
+        Log.w(DownloadTask.TAG, "Can not list the downloads", e)
+    }
+    return names
+}
+
+/** Whether a file of this name is in the public Downloads directory (it may not be in MediaStore) */
+private fun fileInDownloads(name: String): Boolean = try {
+    @Suppress("DEPRECATION")
+    File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), name).exists()
+} catch (e: Exception) {
+    false
 }

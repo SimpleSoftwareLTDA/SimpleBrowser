@@ -26,150 +26,278 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 
 import java.io.ByteArrayOutputStream
-import java.io.UnsupportedEncodingException
+import java.nio.charset.Charset
 import java.util.regex.Pattern
 
 object DownloadUtils {
 
-    /**
-     * Format as defined in RFC 2616 and RFC 5987 / RFC 6266.
-     * Both attachment and inline disposition types are supported.
-     */
-    private val CONTENT_DISPOSITION_PATTERN = Pattern.compile("(?:attachment|inline)\\s*;\\s*filename\\s*=\\s*" +
-            "(\"((?:\\\\.|[^\"\\\\])*)\"|[^;]*)\\s*" +
-            "(?:;\\s*filename\\*\\s*=\\s*(utf-8|iso-8859-1)'[^']*'(\\S*))?",
-            Pattern.CASE_INSENSITIVE)
+    /** `=?charset?Q?text?= or =?charset?B?text?=`, RFC 2047 */
+    private val ENCODED_WORD_PATTERN = Pattern.compile("=\\?([^?\\s]+)\\?([bBqQ])\\?([^?\\s]*)\\?=")
 
     /**
-     * Definition as per RFC 5987, section 3.2.1. (value-chars)
+     * Extensions of server scripts and download handlers. A url that ends with one of them
+     * (`download.aspx`, `get.php`) does not name the file, so the type of the response does.
      */
-    private val ENCODED_SYMBOL_PATTERN = Pattern.compile("%[0-9a-f]{2}|[0-9a-z!#$&+-.^_`|~]", Pattern.CASE_INSENSITIVE)
+    private val HANDLER_EXTENSIONS = setOf("aspx", "asp", "ashx", "asmx", "php", "php3", "php4", "php5", "phtml",
+        "jsp", "jspx", "cgi", "cfm")
+
+    private const val BINARY_MIME_TYPE = "application/octet-stream"
 
     /**
      * Guess the name of the file that should be downloaded.
      *
-     * This method is largely identical to [android.webkit.URLUtil.guessFileName]
-     * which unfortunately does not implement RfC 5987.
+     * The name comes from the `Content-Disposition` header ([contentDispositionFileName]), else from the last
+     * segment of the path of the url. Its extension is kept: a name of the header always, a name of the url
+     * unless it is the extension of a server handler ([HANDLER_EXTENSIONS]) and the type of the response gives
+     * the real one. A name without an extension gets the one of [mimeType].
      */
     fun guessFileName(url: String,
                       contentDisposition: String?,
                       mimeType: String?): String {
-        var filename: String? = null
-        var extension: String? = null
+        val mime = mimeType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
+        val fromHeader = contentDisposition?.let { contentDispositionFileName(it) }
+            ?.substringAfterLast('/')?.substringAfterLast('\\')?.trim()?.takeIf { it.isNotEmpty() }
+        var filename = fromHeader ?: fileNameFromUrl(url)?.takeIf { it.isNotEmpty() } ?: "downloadfile"
 
-        if (contentDisposition != null) {
-            filename = parseContentDisposition(contentDisposition)
-            if (filename != null) {
-                val index = filename.lastIndexOf('/') + 1
-                if (index > 0) {
-                    filename = filename.substring(index)
-                }
+        val dot = filename.lastIndexOf('.')
+        val extension = if (dot > 0 && dot < filename.length - 1) filename.substring(dot + 1) else null
+        if (extension == null) {
+            return filename + (extensionOfMimeType(mime)?.let { ".$it" } ?: defaultExtension(mime))
+        }
+        if (fromHeader == null && extension.lowercase() in HANDLER_EXTENSIONS &&
+            mime != null && !mime.equals(BINARY_MIME_TYPE, ignoreCase = true)) {
+            val mimeExtension = extensionOfMimeType(mime)
+            if (mimeExtension != null && !mimeExtension.equals(extension, ignoreCase = true)) {
+                filename = filename.substring(0, dot + 1) + mimeExtension
             }
         }
-
-        if (filename == null) {
-            var decodedUrl: String? = Uri.decode(url)
-            if (decodedUrl != null) {
-                val queryIndex = decodedUrl.indexOf('?')
-                // If there is a query string strip it, same as desktop browsers
-                if (queryIndex > 0) {
-                    decodedUrl = decodedUrl.substring(0, queryIndex)
-                }
-                if (!decodedUrl.endsWith("/")) {
-                    val index = decodedUrl.lastIndexOf('/') + 1
-                    if (index > 0) {
-                        filename = decodedUrl.substring(index)
-                    }
-                }
-            }
-        }
-
-        if (filename == null) {
-            filename = "downloadfile"
-        }
-
-        val dotIndex = filename.indexOf('.')
-        if (dotIndex < 0) {
-            if (mimeType != null) {
-                extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-                if (extension != null) {
-                    extension = ".$extension"
-                }
-            }
-            if (extension == null) {
-                if (mimeType != null && mimeType.lowercase().startsWith("text/")) {
-                    if (mimeType.equals("text/html", ignoreCase = true)) {
-                        extension = ".html"
-                    } else {
-                        extension = ".txt"
-                    }
-                } else {
-                    extension = ".bin"
-                }
-            }
-        } else {
-            if (mimeType != null && "application/octet-stream" != mimeType) {
-                // Compare the last segment of the extension against the mime type.
-                // If there's a mismatch, discard the entire extension.
-                val lastDotIndex = filename.lastIndexOf('.')
-                val typeFromExt = MimeTypeMap.getSingleton().getMimeTypeFromExtension(
-                        filename.substring(lastDotIndex + 1))
-                if (typeFromExt != null && !typeFromExt.equals(mimeType, ignoreCase = true)) {
-                    extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-                    if (extension != null) {
-                        extension = ".$extension"
-                    }
-                }
-            }
-            if (extension == null) {
-                extension = filename.substring(dotIndex)
-            }
-            filename = filename.substring(0, dotIndex)
-        }
-
-        return filename + extension
+        return filename
     }
 
-    private fun parseContentDisposition(contentDisposition: String): String? {
-        try {
-            val m = CONTENT_DISPOSITION_PATTERN.matcher(contentDisposition)
+    /** The extension [MimeTypeMap] knows for [mime], null if it knows none */
+    private fun extensionOfMimeType(mime: String?): String? =
+        mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }?.takeIf { it.isNotEmpty() }
 
-            if (m.find()) {
-                val encodedFileName = m.group(4)
-                val encoding = m.group(3)
-
-                if (encodedFileName != null && encoding != null) {
-                    return decodeHeaderField(encodedFileName, encoding)
-                }
-
-                val quotedFileName = m.group(2)
-
-                return quotedFileName?.replace("\\\\(.)".toRegex(), "$1") ?: m.group(1)
-            }
-        } catch (ex: IllegalStateException) {
-            // Unparseable header: fall through and return null.
-        } catch (ex: UnsupportedEncodingException) {
-        }
-
-        return null
+    /** The extension of a file whose type gives none: text files get theirs, others `.bin` */
+    private fun defaultExtension(mime: String?): String = when {
+        mime != null && mime.lowercase().startsWith("text/") -> if (mime.equals("text/html", ignoreCase = true)) ".html" else ".txt"
+        else -> ".bin"
     }
 
-    @Throws(UnsupportedEncodingException::class)
-    private fun decodeHeaderField(field: String, encoding: String): String {
-        val m = ENCODED_SYMBOL_PATTERN.matcher(field)
-        val stream = ByteArrayOutputStream()
+    /**
+     * The last segment of the path of [url], decoded, null if the path ends with `/` or has no segment.
+     * Only the segment is decoded, so a `%2F` in it does not become a folder separator.
+     */
+    private fun fileNameFromUrl(url: String): String? {
+        val path = try {
+            Uri.parse(url).encodedPath
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        if (path.endsWith("/")) return null
+        val segment = path.substringAfterLast('/')
+        if (segment.isEmpty()) return null
+        return Uri.decode(segment)
+    }
 
-        while (m.find()) {
-            val symbol = m.group()
+    /**
+     * The file name of a `Content-Disposition` header (RFC 6266), null if it gives none. The parameters may
+     * come in any order and after others (`attachment; size=1; filename="a.pdf"`). `filename*` (RFC 5987,
+     * or RFC 2231 continuations) is preferred over `filename`, which may also be an RFC 2047 encoded word.
+     */
+    fun contentDispositionFileName(contentDisposition: String): String? {
+        val parameters = parametersOf(contentDisposition)
+        extendedFileName(parameters)?.let { return it }
+        val plain = parameters["filename"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return decodeEncodedWords(plain)
+    }
 
-            if (symbol.startsWith("%")) {
-                stream.write(Integer.parseInt(symbol.substring(1), 16))
+    /** The parameters of a header, by lower case name, quoted values unquoted and unescaped */
+    private fun parametersOf(header: String): Map<String, String> {
+        val parts = mutableListOf<String>()
+        val current = StringBuilder()
+        var quoted = false
+        var escaped = false
+        for (c in header) {
+            when {
+                escaped -> { current.append(c); escaped = false }
+                quoted && c == '\\' -> { current.append(c); escaped = true }
+                c == '"' -> { quoted = !quoted; current.append(c) }
+                c == ';' && !quoted -> { parts.add(current.toString()); current.setLength(0) }
+                else -> current.append(c)
+            }
+        }
+        parts.add(current.toString())
+        val parameters = LinkedHashMap<String, String>()
+        //the first part is the disposition type, unless the header starts with a parameter
+        val first = parts.firstOrNull()?.trim() ?: return parameters
+        val start = if (first.contains('=') && !first.substringBefore('=').trim().contains(' ')) 0 else 1
+        for (part in parts.drop(start)) {
+            val eq = part.indexOf('=')
+            if (eq <= 0) continue
+            val name = part.substring(0, eq).trim().lowercase()
+            var value = part.substring(eq + 1).trim()
+            if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+                value = unescapeQuoted(value.substring(1, value.length - 1))
+            }
+            if (name.isNotEmpty() && name !in parameters) parameters[name] = value
+        }
+        return parameters
+    }
+
+    private fun unescapeQuoted(value: String): String {
+        val result = StringBuilder()
+        var escaped = false
+        for (c in value) {
+            if (escaped) { result.append(c); escaped = false }
+            else if (c == '\\') escaped = true
+            else result.append(c)
+        }
+        if (escaped) result.append('\\')
+        return result.toString()
+    }
+
+    /** The name of `filename*`, or of the RFC 2231 continuations `filename*0*`, `filename*1*`, ... */
+    private fun extendedFileName(parameters: Map<String, String>): String? {
+        parameters["filename*"]?.let { value ->
+            decodeExtendedValue(value)?.second?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        if ("filename*0" !in parameters && "filename*0*" !in parameters) return null
+        val bytes = ByteArrayOutputStream()
+        var charset: String? = null
+        var index = 0
+        while (true) {
+            val extended = parameters["filename*$index*"]
+            val plain = parameters["filename*$index"]
+            val piece = extended ?: plain ?: break
+            if (index == 0 && extended != null) {
+                charset = charsetOfExtendedValue(extended)
+                appendPercentDecoded(encodedPartOfExtendedValue(extended), bytes)
+            } else if (extended != null) {
+                appendPercentDecoded(piece, bytes)
             } else {
-                stream.write(symbol[0].code)
+                bytes.write(piece.toByteArray(Charsets.ISO_8859_1))
+            }
+            index++
+        }
+        if (bytes.size() == 0) return null
+        return decodeBytes(bytes.toByteArray(), charset)?.takeIf { it.isNotBlank() }
+    }
+
+    /** The charset and the decoded text of an RFC 5987 value `charset'language'percent-encoded` */
+    private fun decodeExtendedValue(value: String): Pair<String?, String?>? {
+        val bytes = ByteArrayOutputStream()
+        appendPercentDecoded(encodedPartOfExtendedValue(value).trim(), bytes)
+        if (bytes.size() == 0) return null
+        val charset = charsetOfExtendedValue(value)
+        return charset to decodeBytes(bytes.toByteArray(), charset)
+    }
+
+    private fun charsetOfExtendedValue(value: String): String? {
+        val first = value.indexOf('\'')
+        val second = if (first >= 0) value.indexOf('\'', first + 1) else -1
+        if (first < 0 || second < 0) return null
+        return value.substring(0, first).trim().takeIf { it.isNotEmpty() }
+    }
+
+    /** The percent-encoded part of an RFC 5987 value; the whole value if it has no charset */
+    private fun encodedPartOfExtendedValue(value: String): String {
+        val first = value.indexOf('\'')
+        val second = if (first >= 0) value.indexOf('\'', first + 1) else -1
+        //no charset: some servers send the percent-encoded name alone
+        return if (first >= 0 && second >= 0) value.substring(second + 1) else value
+    }
+
+    private fun appendPercentDecoded(encoded: String, out: ByteArrayOutputStream) {
+        var i = 0
+        while (i < encoded.length) {
+            val c = encoded[i]
+            if (c == '%' && i + 2 < encoded.length) {
+                val hex = encoded.substring(i + 1, i + 3).toIntOrNull(16)
+                if (hex != null) {
+                    out.write(hex)
+                    i += 3
+                    continue
+                }
+            }
+            out.write(c.toString().toByteArray(Charsets.UTF_8))
+            i++
+        }
+    }
+
+    private fun decodeBytes(bytes: ByteArray, charset: String?): String? = try {
+        String(bytes, Charset.forName(charset ?: "UTF-8"))
+    } catch (e: Exception) {
+        String(bytes, Charsets.UTF_8)
+    }
+
+    /** Decodes the RFC 2047 encoded words of [text], the white space between two of them dropped */
+    private fun decodeEncodedWords(text: String): String {
+        if (!text.contains("=?")) return text
+        val matcher = ENCODED_WORD_PATTERN.matcher(text)
+        val result = StringBuilder()
+        var end = 0
+        var previousWasWord = false
+        while (matcher.find()) {
+            val between = text.substring(end, matcher.start())
+            val decoded = decodeEncodedWord(matcher.group(1)!!, matcher.group(2)!!, matcher.group(3)!!)
+            if (decoded == null) {
+                result.append(between).append(matcher.group())
+                previousWasWord = false
+            } else {
+                if (!(previousWasWord && between.isBlank())) result.append(between)
+                result.append(decoded)
+                previousWasWord = true
+            }
+            end = matcher.end()
+        }
+        result.append(text.substring(end))
+        return result.toString()
+    }
+
+    private fun decodeEncodedWord(charset: String, encoding: String, text: String): String? {
+        val bytes = ByteArrayOutputStream()
+        if (encoding.equals("B", ignoreCase = true)) {
+            val decoded = try {
+                android.util.Base64.decode(text, android.util.Base64.DEFAULT)
+            } catch (e: IllegalArgumentException) {
+                return null
+            }
+            bytes.write(decoded)
+        } else {
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                if (c == '_') {
+                    bytes.write(' '.code)
+                } else if (c == '=' && i + 2 < text.length) {
+                    val hex = text.substring(i + 1, i + 3).toIntOrNull(16) ?: return null
+                    bytes.write(hex)
+                    i += 2
+                } else {
+                    bytes.write(c.code)
+                }
+                i++
             }
         }
+        return decodeBytes(bytes.toByteArray(), charset)
+    }
 
-        return stream.toString(encoding)
+    /**
+     * [name] if [taken] says it is free, else the first free `name (1).ext`, `name (2).ext`, and so on.
+     * The extension is the part after the last dot.
+     */
+    fun uniqueFileName(name: String, taken: (String) -> Boolean): String {
+        if (!taken(name)) return name
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val extension = if (dot > 0) name.substring(dot) else ""
+        var i = 1
+        while (true) {
+            val candidate = "$stem ($i)$extension"
+            if (!taken(candidate)) return candidate
+            i++
+        }
     }
 
     private const val MAX_FILE_NAME_BYTES = 120
