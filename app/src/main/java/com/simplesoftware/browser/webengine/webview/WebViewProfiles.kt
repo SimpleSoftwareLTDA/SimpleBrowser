@@ -15,6 +15,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.utils.deleteDirectory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -69,27 +70,23 @@ internal object WebViewProfiles {
     @MainThread
     fun assign(webView: WebView, profile: String?) {
         if (profile == null || !isSupported) return
-        try {
-            ProfileStore.getInstance().getOrCreateProfile(profile)
-            WebViewCompat.setProfile(webView, profile)
-        } catch (e: Exception) {
-            Log.e(TAG, "Can not give a WebView the profile $profile", e)
-        }
+        ProfileStore.getInstance().getOrCreateProfile(profile)
+        WebViewCompat.setProfile(webView, profile)
     }
 
     fun cookieManager(profile: String? = profileNameOfShown()): CookieManager {
-        val store = profileStore(profile) ?: return CookieManager.getInstance()
-        return store.cookieManager
+        if (profile == null) return CookieManager.getInstance()
+        return requireProfile(profile).cookieManager
     }
 
     fun webStorage(profile: String? = profileNameOfShown()): WebStorage {
-        val store = profileStore(profile) ?: return WebStorage.getInstance()
-        return store.webStorage
+        if (profile == null) return WebStorage.getInstance()
+        return requireProfile(profile).webStorage
     }
 
     fun geolocationPermissions(profile: String? = profileNameOfShown()): GeolocationPermissions {
-        val store = profileStore(profile) ?: return GeolocationPermissions.getInstance()
-        return store.geolocationPermissions
+        if (profile == null) return GeolocationPermissions.getInstance()
+        return requireProfile(profile).geolocationPermissions
     }
 
     /** A view of [profile] that loads nothing, used to clear that profile's cache */
@@ -101,24 +98,54 @@ internal object WebViewProfiles {
     }
 
     private var prepared = false
+    /** An incognito session ended in this process: the next one must not reuse leftover profile data */
+    private var incognitoEndedInThisProcess = false
+    private var legacyCleanup: CompletableDeferred<Unit>? = null
+
+    /** Starts deleting leftover process-isolation directories off the main thread */
+    fun startLegacyCleanup(context: Context) {
+        if (legacyCleanup != null) return
+        val done = CompletableDeferred<Unit>()
+        legacyCleanup = done
+        Thread({
+            try {
+                deleteLegacyIncognitoDirectories(context)
+            } catch (e: Exception) {
+                Log.e(TAG, "Can not delete leftover incognito directories", e)
+            } finally {
+                done.complete(Unit)
+            }
+        }, "IncognitoLegacyCleanup").start()
+    }
+
+    suspend fun awaitLegacyCleanup() {
+        legacyCleanup?.await()
+    }
 
     /**
-     * Once per process, before any tab view: drops a leftover incognito profile when the browser is
-     * not in that mode. Safe to call when profiles are not supported.
+     * Before any tab view: drops a leftover incognito profile when the browser is not in that mode,
+     * and clears a profile left by an earlier incognito session of this process. Safe when profiles
+     * are not supported.
      */
     @MainThread
     suspend fun prepare() {
-        if (prepared) return
-        prepared = true
+        awaitLegacyCleanup()
         if (!isSupported) return
         if (AppContext.provideConfig().incognitoMode) {
+            if (incognitoEndedInThisProcess) {
+                clearIncognito(AppContext.get())
+                incognitoEndedInThisProcess = false
+            }
             try {
                 ProfileStore.getInstance().getOrCreateProfile(INCOGNITO)
             } catch (e: Exception) {
                 Log.e(TAG, "Can not open the incognito profile", e)
             }
+            prepared = true
             return
         }
+        if (prepared) return
+        prepared = true
         deleteIncognitoProfile()
     }
 
@@ -129,6 +156,7 @@ internal object WebViewProfiles {
     @MainThread
     suspend fun clearIncognito(context: Context) {
         if (!isSupported) return
+        incognitoEndedInThisProcess = true
         if (deleteIncognitoProfile()) return
         val profile = try {
             ProfileStore.getInstance().getProfile(INCOGNITO)
@@ -158,7 +186,9 @@ internal object WebViewProfiles {
     @VisibleForTesting
     fun resetForTests() {
         prepared = false
+        incognitoEndedInThisProcess = false
         supportedForTests = null
+        legacyCleanup = null
     }
 
     @MainThread
@@ -193,14 +223,9 @@ internal object WebViewProfiles {
         }
     }
 
-    private fun profileStore(profile: String?): Profile? {
-        if (profile == null || !isSupported) return null
-        return try {
-            ProfileStore.getInstance().getOrCreateProfile(profile)
-        } catch (e: Exception) {
-            Log.e(TAG, "Can not open the profile $profile", e)
-            null
-        }
+    private fun requireProfile(profile: String): Profile {
+        check(isSupported) { "WebView profiles are not supported" }
+        return ProfileStore.getInstance().getOrCreateProfile(profile)
     }
 
     private fun restoreMovedAside(root: File, name: String) {

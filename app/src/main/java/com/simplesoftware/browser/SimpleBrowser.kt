@@ -76,8 +76,9 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
 
         ProxySetup.start(AppContext.provideConfig())
 
-        //files only: leftover directories of the versions that ran incognito in a process of its own
-        WebViewProfiles.deleteLegacyIncognitoDirectories(this)
+        //files only: leftover directories of the versions that ran incognito in a process of its own.
+        //Must finish before WebView starts, without blocking process start.
+        WebViewProfiles.startLegacyCleanup(this)
 
         initWebEngineStuff()
         initAdBlocking()
@@ -96,8 +97,9 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
 
         registerActivityLifecycleCallbacks(this)
 
-        if (!AppContext.provideConfig().incognitoMode || WebEngineFactory.supportsIncognito()) {
-            WebEngineFactory.warmUp(this)
+        container.appScope.launch {
+            WebViewProfiles.awaitLegacyCleanup()
+            WebEngineFactory.warmUp(this@SimpleBrowser)
         }
     }
 
@@ -105,6 +107,7 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
         val config = AppContext.provideConfig()
         if (config.appVersionCodeMark == BuildConfig.VERSION_CODE) return
         Log.i(TAG, "App version code changed from ${config.appVersionCodeMark} to ${BuildConfig.VERSION_CODE}")
+        config.appVersionCodeMark = BuildConfig.VERSION_CODE
         container.appScope.launch(Dispatchers.IO) {
             UpdateChecker.clearTempFilesIfAny(this@SimpleBrowser)
         }

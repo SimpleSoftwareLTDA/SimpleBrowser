@@ -36,15 +36,18 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   is still loaded, so the data are wiped in place and the leftover profile is deleted at the next start
   (`WebViewProfiles.prepare`, from engine `initialize`).
 - Directories left by the versions that ran incognito in `:incognito` are deleted at process start
-  (files only).
+  (files only, off the main thread). WebView starts only after that cleanup finishes.
 - Without `MULTI_PROFILE` incognito is not offered: the toggle shows a message, and a session left on
-  from an older WebView returns to normal mode.
+  from an older WebView returns to normal mode and its tabs and files are deleted.
+- If a view can not be given the incognito profile, it is not created: it must not fall back to the
+  default profile.
 
 ### Asynchronous startup
 
-- `SimpleBrowser.onCreate` calls `WebEngineFactory.warmUp(this)` in the process of the app (also while
-  incognito mode is on, when the WebView supports profiles).
-- `MainActivity` calls `WebEngineFactory.warmUp(this)` as well (no-op if it already started).
+- `SimpleBrowser.onCreate` starts leftover incognito directory cleanup, then calls
+  `WebEngineFactory.warmUp(this)` once that cleanup finishes.
+- `MainActivity` waits for the same cleanup (`WebEngineFactory.awaitEngineReady`) before warm-up and
+  `initialize`.
 - The WebView engine's `warmUp` calls `WebViewStartup`, which starts WebView asynchronously once per
   process with `WebViewCompat.startUpWebView` on a background executor
   (`setShouldRunUiThreadStartUpTasks(false)`). Failures are logged and ignored.

@@ -63,6 +63,7 @@ import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 /**
@@ -145,7 +146,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
         if (config.incognitoMode && !WebEngineFactory.supportsIncognito()) {
             //this WebView can not keep incognito data apart in the one process of the app
-            config.incognitoMode = false
+            dropUnsupportedIncognito()
         }
         val incognitoMode = config.incognitoMode
         Log.d(TAG, "onCreate incognitoMode: $incognitoMode")
@@ -154,7 +155,10 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             finish()
             return
         }
-        WebEngineFactory.warmUp(this)
+        lifecycleScope.launch {
+            WebEngineFactory.awaitEngineReady()
+            WebEngineFactory.warmUp(this@MainActivity)
+        }
         AppSettingsStore.rememberStartupValues(config)
         settingsModel = ActiveModelsRepository.get(SettingsModel::class, this)
         controller = ActiveModelsRepository.get(BrowserController::class, this)
@@ -399,6 +403,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
     private fun loadState() = lifecycleScope.launch(Dispatchers.Main) {
         Log.d(TAG, "loadState")
+        WebEngineFactory.awaitEngineReady()
         WebEngineFactory.initialize(this@MainActivity, shell.tabsContainer)
 
         shell.showBusy(true)
@@ -639,6 +644,19 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             }
             switchMode(becomingIncognitoMode)
             finish()
+        }
+    }
+
+    /** Leaves a leftover incognito session that this WebView can no longer keep apart */
+    private fun dropUnsupportedIncognito() {
+        config.incognitoMode = false
+        val container = SimpleBrowser.container
+        container.appScope.launch {
+            val tabs = container.data.tabs.load(incognito = true)
+            container.data.tabs.deleteAll(incognito = true)
+            withContext(Dispatchers.IO) {
+                for (tab in tabs) container.tabFiles.removeFiles(tab.wvStateFileName, tab.thumbnailHash)
+            }
         }
     }
 

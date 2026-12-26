@@ -599,6 +599,10 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                     WebViewStartup.default.start(context)
                 }
 
+                override suspend fun awaitEngineReady() {
+                    WebViewProfiles.awaitLegacyCleanup()
+                }
+
                 override suspend fun clearIncognitoData(context: Context) {
                     WebViewProfiles.clearIncognito(context)
                 }

@@ -409,7 +409,18 @@ class SyncServerTest {
     @Test
     fun aTvThatIsNotThereIsUnreachable() = runBlocking {
         val tv = pair()
+        val port = tv.port
         server.stop()
+        waitFor {
+            try {
+                java.net.Socket().use { socket ->
+                    socket.connect(java.net.InetSocketAddress("127.0.0.1", port), 100)
+                    false
+                }
+            } catch (_: Exception) {
+                true
+            }
+        }
         assertEquals(SyncClient.UNREACHABLE, code { client.session(tv) {} })
     }
 }

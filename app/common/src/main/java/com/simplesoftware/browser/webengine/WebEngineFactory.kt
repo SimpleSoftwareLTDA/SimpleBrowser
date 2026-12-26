@@ -42,6 +42,9 @@ interface WebEngineProviderCallback {
     /** Starts engine initialization asynchronously when safe */
     fun warmUp(context: Context) {}
 
+    /** Waits until the engine may load WebView (legacy incognito files are gone) */
+    suspend fun awaitEngineReady() {}
+
     /** Leaving the incognito mode, after its tabs are closed: deletes the data of their pages */
     suspend fun clearIncognitoData(context: Context) {}
 
@@ -119,6 +122,10 @@ object WebEngineFactory {
 
     fun warmUp(context: Context) {
         selectedProvider()?.callback?.warmUp(context)
+    }
+
+    suspend fun awaitEngineReady() {
+        selectedProvider()?.callback?.awaitEngineReady()
     }
 
     suspend fun clearIncognitoData(context: Context) {
