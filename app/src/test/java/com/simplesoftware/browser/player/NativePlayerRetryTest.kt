@@ -260,6 +260,27 @@ class NativePlayerRetryTest {
     }
 
     @Test
+    fun okWhileAnAttemptWaitsPlaysAVideoThatFailedWhilePaused() {
+        player.open(unreachableVideo(), cookies = null, playWhenReady = false)
+        awaitPlayerError()
+        assertTrue(player.isRetryPending)
+        assertFalse(exo.playWhenReady)
+        player.togglePlayback()
+        assertFalse(player.isRetryPending)
+        assertTrue(exo.playWhenReady)
+    }
+
+    @Test
+    fun aSeekWhileAnAttemptWaitsIsKept() {
+        openFailingVideo(startPosition = 30.0)
+        assertTrue(player.isRetryPending)
+        player.seekTo(10.0)
+        assertEquals(10_000, exo.currentPosition)
+        player.togglePlayback()
+        assertEquals(10_000, exo.currentPosition)
+    }
+
+    @Test
     fun errorsOnAPlayerWithoutVideoDoNothing() {
         player.onPlaybackError(PlaybackException("network", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
         assertFalse(player.isRetryPending)

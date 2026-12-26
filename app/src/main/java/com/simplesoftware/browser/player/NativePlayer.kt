@@ -271,9 +271,9 @@ class NativePlayer(
         val player = player ?: return
         if (player.playerError == null) return
         when {
-            liveEdgeAfterError -> player.seekToDefaultPosition()
-            //a seek made while the attempt waited stays
+            //a seek made while the attempt waited stays, also for a live stream
             soughtWhileRetryPending -> {}
+            liveEdgeAfterError -> player.seekToDefaultPosition()
             else -> player.seekTo(positionBeforeError)
         }
         soughtWhileRetryPending = false
