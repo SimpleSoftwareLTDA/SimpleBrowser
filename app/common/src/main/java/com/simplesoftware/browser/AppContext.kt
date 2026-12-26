@@ -2,6 +2,7 @@ package com.simplesoftware.browser
 
 import android.app.Application
 import android.content.Context
+import android.content.pm.ApplicationInfo
 
 class AppContext {
     companion object {
@@ -19,6 +20,11 @@ class AppContext {
 
         fun provideConfig(): Config {
             return config ?: throw IllegalStateException("AppContext is not initialized")
+        }
+
+        fun isDebugBuild(): Boolean {
+            val app = instance ?: return false
+            return (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         }
     }
 }

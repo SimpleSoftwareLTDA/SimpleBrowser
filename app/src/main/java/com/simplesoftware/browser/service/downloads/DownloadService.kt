@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import com.simplesoftware.browser.BuildConfig
 import android.os.Message
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
@@ -192,7 +193,7 @@ class DownloadService : Service() {
                 download.cookies = cookies
                 download.refererHeader = referer
                 if (install) download.operationAfterDownload = Download.OperationAfterDownload.INSTALL
-                Log.d(TAG, "Start to download ${download.url}")
+                if (BuildConfig.DEBUG) Log.d(TAG, "Start to download ${download.url}")
                 task = if (stream != null) StreamDownloadTask(download, stream, taskListener, folder)
                     else HttpDownloadTask(download, taskListener, folder, proxy = proxy)
                 tasks[id] = task
@@ -227,7 +228,7 @@ class DownloadService : Service() {
                 repository.setStatus(id, Download.Status.IN_PROGRESS)
                 download.cookies = cookies
                 download.refererHeader = referer
-                Log.d(TAG, "Resume to download ${download.url} from ${download.bytesReceived}")
+                if (BuildConfig.DEBUG) Log.d(TAG, "Resume to download ${download.url} from ${download.bytesReceived}")
                 val task = HttpDownloadTask(download, taskListener, folder, resume = true, proxy = proxy)
                 tasks[id] = task
                 started = true

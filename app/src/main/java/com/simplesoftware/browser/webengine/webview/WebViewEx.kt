@@ -8,6 +8,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import com.simplesoftware.browser.BuildConfig
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.PointF
@@ -368,7 +369,7 @@ open class WebViewEx(
             }
 
             override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                if (com.simplesoftware.browser.BuildConfig.DEBUG || config.webEngineDebug) {
+                if (BuildConfig.DEBUG || config.webEngineDebug) {
                     val msg = "(" + consoleMessage.sourceId() + "[" + consoleMessage.lineNumber() + "]): " + consoleMessage.message()
                     when (consoleMessage.messageLevel()) {
                         ConsoleMessage.MessageLevel.ERROR -> Log.e(WEB_VIEW_TAG, msg)
@@ -409,7 +410,7 @@ open class WebViewEx(
 
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                Log.d(TAG, "shouldOverrideUrlLoading url: ${request.url}")
+                if (BuildConfig.DEBUG) Log.d(TAG, "shouldOverrideUrlLoading url: ${request.url}")
                 val url = request.url.toString()
                 if (callback.shouldOverrideUrlLoading(url)) return true
                 //the page of another site may need another view; the User-Agent of a navigation is chosen
@@ -440,12 +441,16 @@ open class WebViewEx(
                         val response = HomePageHelper.getWebResourceResponseFromAssets(view.context, assetsPath)
                         if (response != null) {
                             if (!Config.HOME_REMOTE_SERVE) {
-                                Log.d(TAG, "shouldInterceptRequest url: ${request.url} -> $assetsPath")
+                                if (BuildConfig.DEBUG) Log.d(TAG, "shouldInterceptRequest url: ${request.url} -> $assetsPath")
                                 return response
                             }
-                            Log.d(TAG, "shouldInterceptRequest url: ${request.url} remote-first, skipping local $assetsPath")
+                            if (BuildConfig.DEBUG) Log.d(TAG, "shouldInterceptRequest url: ${request.url} remote-first, skipping local $assetsPath")
                         } else {
-                            Log.w(TAG, "shouldInterceptRequest url: ${request.url} -> not found in assets")
+                            if (BuildConfig.DEBUG) {
+                                Log.w(TAG, "shouldInterceptRequest url: ${request.url} -> not found in assets")
+                            } else {
+                                Log.w(TAG, "shouldInterceptRequest: home asset not found: $assetsPath")
+                            }
                         }
                         return super.shouldInterceptRequest(view, request)
                     }
@@ -467,7 +472,7 @@ open class WebViewEx(
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                Log.d(TAG, "onPageStarted url: $url")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onPageStarted url: $url")
                 if (pendingErrorPage?.url != url) pendingErrorPage = null
                 currentOriginalUrl = url.toUri()
                 requestPageUrl = currentOriginalUrl
@@ -478,7 +483,7 @@ open class WebViewEx(
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
-                Log.d(TAG, "onPageFinished url: $url")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onPageFinished url: $url")
                 val errorPage = pendingErrorPage
                 if (errorPage != null) {
                     pendingErrorPage = null
@@ -496,7 +501,7 @@ open class WebViewEx(
                 super.onReceivedError(view, request, error)
                 if (!request.isForMainFrame) return
                 val url = request.url.toString()
-                Log.d(TAG, "onReceivedError url: $url code: ${error.errorCode} ${error.description}")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onReceivedError url: $url code: ${error.errorCode} ${error.description}")
                 //the certificate warning is shown instead
                 if (lastSSLError?.url == url) return
                 val kind = WebViewLoadErrors.kind(error.errorCode)
@@ -523,7 +528,11 @@ open class WebViewEx(
             @RequiresApi(Build.VERSION_CODES.O_MR1)
             override fun onSafeBrowsingHit(view: WebView, request: WebResourceRequest, threatType: Int,
                                            callback: SafeBrowsingResponse) {
-                Log.w(TAG, "onSafeBrowsingHit url: ${request.url} threat: $threatType main frame: ${request.isForMainFrame}")
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "onSafeBrowsingHit url: ${request.url} threat: $threatType main frame: ${request.isForMainFrame}")
+                } else {
+                    Log.w(TAG, "onSafeBrowsingHit threat: $threatType main frame: ${request.isForMainFrame}")
+                }
                 if (request.isForMainFrame) {
                     //instead of the warning of WebView: the load fails with ERROR_UNSAFE_RESOURCE, and
                     //onReceivedError shows the page of a dangerous site
@@ -539,7 +548,11 @@ open class WebViewEx(
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-                Log.e(TAG, "onReceivedSslError url: ${error.url}")
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "onReceivedSslError url: ${error.url}")
+                } else {
+                    Log.e(TAG, "onReceivedSslError primaryError: ${error.primaryError}")
+                }
                 if (trustSsl && certificatesEqual(lastSSLError?.certificate, error.certificate)) {
                     trustSsl = false
                     lastSSLError = null
@@ -603,7 +616,7 @@ open class WebViewEx(
         webChromeClient = webChromeClient_
 
         setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
-            Log.i(TAG, "DownloadListener.onDownloadStart url: $url")
+            if (BuildConfig.DEBUG) Log.i(TAG, "DownloadListener.onDownloadStart url: $url")
             //the navigation became a download: the page stays
             requestPageUrl = currentOriginalUrl
             if (url.startsWith("blob:")) {

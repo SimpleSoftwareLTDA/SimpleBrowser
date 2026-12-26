@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.model.Download
 
 /** What other apps do with the files of downloads (see [DownloadFiles] for what their path holds) */
@@ -62,7 +63,11 @@ object DownloadFileActions {
         } catch (e: ActivityNotFoundException) {
             false
         } catch (e: SecurityException) {
-            Log.w(TAG, "Can not start $intent", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Can not start $intent", e)
+            } else {
+                Log.w(TAG, "Can not start ${intent.action}", e)
+            }
             false
         }
     }

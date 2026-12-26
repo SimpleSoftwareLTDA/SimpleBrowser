@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import com.simplesoftware.browser.AppContext
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.net.ProxySettings
@@ -104,10 +105,18 @@ abstract class DownloadTask(val download: Download, private val listener: Listen
             Log.e(TAG, "Can not write ${download.filename}", e)
             error = Download.Error.STORAGE
         } catch (e: IOException) {
-            Log.w(TAG, "Download of ${download.url} failed", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Download of ${download.url} failed", e)
+            } else {
+                Log.w(TAG, "Download ${download.id} failed", e)
+            }
             error = Download.Error.CONNECTION
         } catch (e: Exception) {
-            Log.e(TAG, "Download of ${download.url} failed", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "Download of ${download.url} failed", e)
+            } else {
+                Log.e(TAG, "Download ${download.id} failed", e)
+            }
             error = e.message ?: e.javaClass.simpleName
         } finally {
             try {

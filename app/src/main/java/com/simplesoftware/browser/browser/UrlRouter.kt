@@ -3,6 +3,7 @@ package com.simplesoftware.browser.browser
 import android.util.Log
 import android.webkit.URLUtil
 import androidx.core.net.toUri
+import com.simplesoftware.browser.BuildConfig
 
 /**
  * Decides what to do with a url the page (or the app) is about to load.
@@ -37,7 +38,7 @@ object UrlRouter {
         }
 
         if (uri.scheme == null) {
-            Log.d(TAG, "route: no scheme: $url")
+            if (BuildConfig.DEBUG) Log.d(TAG, "route: no scheme: $url")
             return UrlRoute.BLOCK
         }
 
@@ -48,16 +49,16 @@ object UrlRouter {
         if (URLUtil.isNetworkUrl(url) || uri.scheme.equals("javascript", true) ||
                 uri.scheme.equals("data", true) || uri.scheme.equals("about", true) ||
                 uri.scheme.equals("blob", true)) {
-            Log.d(TAG, "route: network url: $url")
+            if (BuildConfig.DEBUG) Log.d(TAG, "route: network url: $url")
             return UrlRoute.LOAD
         }
 
         if (uri.scheme.equals("intent", true)) {
-            Log.d(TAG, "route: intent url: $url")
+            if (BuildConfig.DEBUG) Log.d(TAG, "route: intent url: $url")
             return UrlRoute.OPEN_INTENT_URI
         }
 
-        Log.d(TAG, "route: non-network url: $url")
+        if (BuildConfig.DEBUG) Log.d(TAG, "route: non-network url: $url")
         return UrlRoute.OPEN_IN_EXTERNAL_APP
     }
 }

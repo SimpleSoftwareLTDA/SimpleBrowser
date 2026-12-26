@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.simplesoftware.browser.BuildConfig
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -110,7 +111,7 @@ class TabUiHost(
     override fun getActivity(): Activity = activity
 
     override fun onDownloadRequested(request: DownloadRequest) {
-        Log.i(TAG, "onDownloadRequested url: ${request.url}")
+        if (BuildConfig.DEBUG) Log.i(TAG, "onDownloadRequested url: ${request.url}")
         downloadLauncher.download(request)
     }
 

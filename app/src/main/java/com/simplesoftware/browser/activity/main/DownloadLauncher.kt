@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.simplesoftware.browser.AppContext
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.browser.DownloadItem
 import com.simplesoftware.browser.browser.decodeBase64Data
@@ -221,7 +222,11 @@ class DownloadLauncher(
         return try {
             ByteArrayInputStream(decodeBase64Data(blobData))
         } catch (e: IllegalArgumentException) {
-            Log.e(TAG, "Wrong blob data of ${download.url}", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "Wrong blob data of ${download.url}", e)
+            } else {
+                Log.e(TAG, "Wrong blob data of download ${download.id}", e)
+            }
             ByteArrayInputStream(ByteArray(0))
         }
     }

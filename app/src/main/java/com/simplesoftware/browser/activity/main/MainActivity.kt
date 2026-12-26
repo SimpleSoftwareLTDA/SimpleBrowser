@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.simplesoftware.browser.BuildConfig
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -446,7 +447,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     }
 
     private fun handleIntent(intent: Intent): Unit = traceSection("MainActivity.handleIntent") {
-        Log.d(TAG, "handleIntent: " + intent.data?.buildUpon()?.fragment(null)?.build())
+        if (BuildConfig.DEBUG) Log.d(TAG, "handleIntent: " + intent.data?.buildUpon()?.fragment(null)?.build())
         val url = intent.data.toString()
         if (SyncLink.isSyncUrl(url) && shell.handleSyncLink(SyncLink.parse(url))) {
             if (controller.currentTab.value == null) controller.selectStartTab()
