@@ -45,7 +45,7 @@ internal object EngineFile {
 
     fun tableSection(table: Int, array: Int) = 100 + table * 10 + array
 
-    private const val STREAM_BUFFER_SIZE = 64 * 1024
+    private const val STREAM_BUFFER_SIZE = 256 * 1024
 
     class Header(
         val fingerprint: Long,
@@ -137,6 +137,8 @@ internal object EngineFile {
         val bodySizeOnDisk = fileLength - HEADER_SIZE
         val scratch = ByteArray(STREAM_BUFFER_SIZE)
         val scratchBuffer = ByteBuffer.wrap(scratch).order(ByteOrder.LITTLE_ENDIAN)
+        val scratchInts = scratchBuffer.asIntBuffer()
+        val scratchLongs = scratchBuffer.asLongBuffer()
         val crc = CRC32()
         FileInputStream(file).use { input ->
             readFully(input, scratch, 0, HEADER_SIZE, null, "truncated header")
@@ -174,8 +176,8 @@ internal object EngineFile {
                             val chunkInts = minOf(count - offset, scratch.size / 4)
                             val chunkBytes = chunkInts * 4
                             readFully(input, scratch, 0, chunkBytes, crc, "section $id size")
-                            scratchBuffer.clear()
-                            scratchBuffer.asIntBuffer().get(array, offset, chunkInts)
+                            scratchInts.clear()
+                            scratchInts.get(array, offset, chunkInts)
                             offset += chunkInts
                         }
                     }
@@ -185,8 +187,8 @@ internal object EngineFile {
                             val chunkLongs = minOf(count - offset, scratch.size / 8)
                             val chunkBytes = chunkLongs * 8
                             readFully(input, scratch, 0, chunkBytes, crc, "section $id size")
-                            scratchBuffer.clear()
-                            scratchBuffer.asLongBuffer().get(array, offset, chunkLongs)
+                            scratchLongs.clear()
+                            scratchLongs.get(array, offset, chunkLongs)
                             offset += chunkLongs
                         }
                     }
