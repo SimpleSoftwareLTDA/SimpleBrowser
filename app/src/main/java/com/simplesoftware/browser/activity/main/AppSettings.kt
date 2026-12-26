@@ -391,8 +391,7 @@ class SettingsShellCallback(
     }
 
     override fun restart() {
-        SimpleBrowser.restartMainActivityAfterFinish()
-        activity.finish()
+        SimpleBrowser.restartBrowser(activity)
     }
 }
 

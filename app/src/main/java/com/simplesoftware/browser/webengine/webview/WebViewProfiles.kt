@@ -100,6 +100,7 @@ internal object WebViewProfiles {
     private var prepared = false
     /** An incognito session ended in this process: the next one must not reuse leftover profile data */
     private var incognitoEndedInThisProcess = false
+    @Volatile
     private var legacyCleanup: CompletableDeferred<Unit>? = null
 
     /** Starts deleting leftover process-isolation directories off the main thread */

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -35,11 +34,22 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
             get() = instance.container
 
         /**
-         * Starts [MainActivity] again when it is destroyed next time, after the pending tab writes.
-         * Used when a setting needs a fresh activity (the interface mode).
+         * Restarts [MainActivity] after pending tab writes and model release while [activity] is
+         * still active, avoiding background activity launch restrictions.
          */
-        fun restartMainActivityAfterFinish() {
-            instance.needRestartMainActivityAfterFinish = true
+        fun restartBrowser(activity: Activity) {
+            instance.container.appScope.launch {
+                instance.container.tabWrites.awaitPending()
+                ActiveModelsRepository.releaseAll()
+                if (!activity.isDestroyed) {
+                    Log.i(TAG, "restartBrowser: starting main activity")
+                    val intent = MainActivity.switchModeIntent(activity, AppContext.provideConfig().incognitoMode, null)
+                    activity.startActivity(intent)
+                }
+                if (!activity.isFinishing) {
+                    activity.finish()
+                }
+            }
         }
 
         const val CHANNEL_ID_DOWNLOADS: String = "downloads"
@@ -50,7 +60,6 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
     lateinit var container: AppContainer
         private set
 
-    private var needRestartMainActivityAfterFinish = false
     override fun onCreate() {
         Log.i(TAG, "onCreate")
         super.onCreate()
@@ -163,15 +172,5 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
 
     override fun onActivityDestroyed(activity: Activity) {
         Log.i(TAG, "onActivityDestroyed: " + activity.javaClass.simpleName)
-        if (needRestartMainActivityAfterFinish && activity is MainActivity) {
-            needRestartMainActivityAfterFinish = false
-            container.appScope.launch {
-                container.tabWrites.awaitPending()
-                Log.i(TAG, "onActivityDestroyed: restarting main activity")
-                val intent = Intent(this@SimpleBrowser, MainActivity::class.java)
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                startActivity(intent)
-            }
-        }
     }
 }

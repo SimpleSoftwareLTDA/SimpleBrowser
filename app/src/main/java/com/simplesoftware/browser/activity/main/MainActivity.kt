@@ -144,15 +144,10 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (config.incognitoMode && !WebEngineFactory.supportsIncognito()) {
-            //this WebView can not keep incognito data apart in the one process of the app
-            dropUnsupportedIncognito()
-        }
         val incognitoMode = config.incognitoMode
         Log.d(TAG, "onCreate incognitoMode: $incognitoMode")
         if (incognitoMode xor (this is IncognitoModeMainActivity)) {
             switchMode(incognitoMode, intent)
-            finish()
             return
         }
         lifecycleScope.launch {
@@ -401,9 +396,18 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
     }
 
+    protected open fun onModeReady() {}
+
     private fun loadState() = lifecycleScope.launch(Dispatchers.Main) {
         Log.d(TAG, "loadState")
         WebEngineFactory.awaitEngineReady()
+        if (config.incognitoMode && !WebEngineFactory.supportsIncognito()) {
+            //this WebView can not keep incognito data apart in the one process of the app
+            dropUnsupportedIncognito()
+            switchMode(false, intent)
+            return@launch
+        }
+        onModeReady()
         WebEngineFactory.initialize(this@MainActivity, shell.tabsContainer)
 
         shell.showBusy(true)
@@ -643,7 +647,6 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
                 controller.onActivityPause()
             }
             switchMode(becomingIncognitoMode)
-            finish()
         }
     }
 
@@ -651,7 +654,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     private fun dropUnsupportedIncognito() {
         config.incognitoMode = false
         val container = SimpleBrowser.container
-        container.appScope.launch {
+        container.tabWrites.enqueue {
             val tabs = container.data.tabs.load(incognito = true)
             container.data.tabs.deleteAll(incognito = true)
             withContext(Dispatchers.IO) {
@@ -665,13 +668,17 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         if (switchingMode) return
         switchingMode = true
         Log.d(TAG, "switchMode incognitoMode: $incognitoMode")
-        val app = applicationContext
-        val intent = switchModeIntent(app, incognitoMode, intentToForward)
+        val intent = switchModeIntent(applicationContext, incognitoMode, intentToForward)
         SimpleBrowser.container.appScope.launch {
             SimpleBrowser.container.tabWrites.awaitPending()
             ActiveModelsRepository.releaseAll()
             WebEngineFactory.onBrowsingModeChanged()
-            app.startActivity(intent)
+            if (!isDestroyed) {
+                startActivity(intent)
+            }
+            if (!isFinishing) {
+                finish()
+            }
         }
     }
 

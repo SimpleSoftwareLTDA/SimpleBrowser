@@ -15,8 +15,10 @@ class IncognitoModeMainActivity: MainActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Log.d(TAG, "onCreate")
         super.onCreate(savedInstanceState)
-        if (isFinishing) return
-        if (!config.incognitoModeHintSuppress) {
+    }
+
+    override fun onModeReady() {
+        if (!isFinishing && !isDestroyed && !config.incognitoModeHintSuppress) {
             showIncognitoModeHintDialog()
         }
     }
