@@ -111,7 +111,7 @@ object DownloadFolder {
             names
         }
     } catch (e: Exception) {
-        Log.w(TAG, "Can not list $tree", e)
+        Log.w(TAG, "Can not list the download folder", e)
         null
     }
 

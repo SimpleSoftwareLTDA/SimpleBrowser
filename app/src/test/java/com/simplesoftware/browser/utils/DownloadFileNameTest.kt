@@ -81,6 +81,18 @@ class DownloadFileNameTest {
     }
 
     @Test
+    fun malformedExtendedFileNameFallsBackToThePlainOne() {
+        //one apostrophe only: not an RFC 5987 value, the plain filename is used
+        assertEquals("good.pdf", guess("https://site.com/a", "attachment; filename=\"good.pdf\"; filename*=UTF-8'bad.pdf"))
+    }
+
+    @Test
+    fun encodedWordWithLanguage() {
+        //RFC 2231: =?charset*language?Q?...?=
+        assertEquals("vídeo.mp4", guess("https://site.com/a", "attachment; filename=\"=?ISO-8859-1*en?Q?v=EDdeo.mp4?=\""))
+    }
+
+    @Test
     fun foldersInTheHeaderNameAreDropped() {
         assertEquals("passwd.bin", guess("https://site.com/a", "attachment; filename*=UTF-8''..%2F..%2Fetc%2Fpasswd"))
         assertEquals("x.apk", guess("https://site.com/a", "attachment; filename=\"../../x.apk\""))
@@ -105,6 +117,17 @@ class DownloadFileNameTest {
     }
 
     // URL and MIME type
+
+    @Test
+    fun trailingDotDoesNotMakeADoubleDot() {
+        assertEquals("report.pdf", guess("https://site.com/a", "attachment; filename=\"report.\"", "application/pdf"))
+    }
+
+    @Test
+    fun upperCaseTypeGivesItsExtension() {
+        assertEquals("report.pdf", guess("https://site.com/report", "attachment; filename=\"report\"", "Application/PDF"))
+        assertEquals("get.pdf", guess("https://site.com/get.php", null, "Application/PDF"))
+    }
 
     @Test
     fun urlNameIsUsedWithoutHeader() {

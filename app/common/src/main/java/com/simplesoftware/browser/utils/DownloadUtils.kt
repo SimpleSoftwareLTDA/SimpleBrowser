@@ -59,6 +59,9 @@ object DownloadUtils {
             ?.substringAfterLast('/')?.substringAfterLast('\\')?.trim()?.takeIf { it.isNotEmpty() }
         var filename = fromHeader ?: fileNameFromUrl(url)?.takeIf { it.isNotEmpty() } ?: "downloadfile"
 
+        //a trailing dot is no extension: it is dropped, so the extension of the type does not make a double dot
+        filename = filename.trimEnd('.')
+        if (filename.isEmpty()) filename = "downloadfile"
         val dot = filename.lastIndexOf('.')
         val extension = if (dot > 0 && dot < filename.length - 1) filename.substring(dot + 1) else null
         if (extension == null) {
@@ -76,7 +79,7 @@ object DownloadUtils {
 
     /** The extension [MimeTypeMap] knows for [mime], null if it knows none */
     private fun extensionOfMimeType(mime: String?): String? =
-        mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }?.takeIf { it.isNotEmpty() }
+        mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it.lowercase()) }?.takeIf { it.isNotEmpty() }
 
     /** The extension of a file whose type gives none: text files get theirs, others `.bin` */
     private fun defaultExtension(mime: String?): String = when {
@@ -172,7 +175,7 @@ object DownloadUtils {
             val piece = extended ?: plain ?: break
             if (index == 0 && extended != null) {
                 charset = charsetOfExtendedValue(extended)
-                appendPercentDecoded(encodedPartOfExtendedValue(extended), bytes)
+                appendPercentDecoded(encodedPartOfExtendedValue(extended) ?: return null, bytes)
             } else if (extended != null) {
                 appendPercentDecoded(piece, bytes)
             } else {
@@ -186,8 +189,9 @@ object DownloadUtils {
 
     /** The charset and the decoded text of an RFC 5987 value `charset'language'percent-encoded` */
     private fun decodeExtendedValue(value: String): Pair<String?, String?>? {
+        val encoded = encodedPartOfExtendedValue(value) ?: return null
         val bytes = ByteArrayOutputStream()
-        appendPercentDecoded(encodedPartOfExtendedValue(value).trim(), bytes)
+        appendPercentDecoded(encoded.trim(), bytes)
         if (bytes.size() == 0) return null
         val charset = charsetOfExtendedValue(value)
         return charset to decodeBytes(bytes.toByteArray(), charset)
@@ -200,12 +204,18 @@ object DownloadUtils {
         return value.substring(0, first).trim().takeIf { it.isNotEmpty() }
     }
 
-    /** The percent-encoded part of an RFC 5987 value; the whole value if it has no charset */
-    private fun encodedPartOfExtendedValue(value: String): String {
+    /**
+     * The percent-encoded part of an RFC 5987 value; the whole value if it has no apostrophe (some servers send
+     * the percent-encoded name alone). Null if it has only one apostrophe: the value is malformed.
+     */
+    private fun encodedPartOfExtendedValue(value: String): String? {
         val first = value.indexOf('\'')
         val second = if (first >= 0) value.indexOf('\'', first + 1) else -1
-        //no charset: some servers send the percent-encoded name alone
-        return if (first >= 0 && second >= 0) value.substring(second + 1) else value
+        return when {
+            first >= 0 && second >= 0 -> value.substring(second + 1)
+            first < 0 -> value
+            else -> null
+        }
     }
 
     private fun appendPercentDecoded(encoded: String, out: ByteArrayOutputStream) {
@@ -240,7 +250,7 @@ object DownloadUtils {
         var previousWasWord = false
         while (matcher.find()) {
             val between = text.substring(end, matcher.start())
-            val decoded = decodeEncodedWord(matcher.group(1)!!, matcher.group(2)!!, matcher.group(3)!!)
+            val decoded = decodeEncodedWord(matcher.group(1)!!.substringBefore('*'), matcher.group(2)!!, matcher.group(3)!!)
             if (decoded == null) {
                 result.append(between).append(matcher.group())
                 previousWasWord = false
