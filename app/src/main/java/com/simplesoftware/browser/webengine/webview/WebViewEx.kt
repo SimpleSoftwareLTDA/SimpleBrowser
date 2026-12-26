@@ -796,11 +796,17 @@ open class WebViewEx(
      * navigation history before [destroy] is called.
      */
     fun teardown(clearHistory: Boolean) {
+        permRequestDialog?.dismiss()
+        permRequestDialog = null
+        geoPermissionsCallback = null
+        geoPermissionOrigin = null
+        pickFileCallback = null
         teardownWebView(
             webView = this,
             clearHistory = clearHistory,
             clearCallbacks = { uiHandler.removeCallbacksAndMessages(null) },
             detachElementHiding = elementHiding::detach,
+            detachMediaControls = mediaControls::detach,
         )
     }
 }
@@ -832,11 +838,13 @@ internal fun teardownWebView(
     clearHistory: Boolean,
     clearCallbacks: () -> Unit,
     detachElementHiding: () -> Unit,
+    detachMediaControls: () -> Unit = {},
 ) {
     clearCallbacks()
     webView.stopLoading()
     webView.removeJavascriptInterface("SimpleBrowser")
     detachElementHiding()
+    detachMediaControls()
     if (clearHistory) {
         webView.clearHistory()
     }

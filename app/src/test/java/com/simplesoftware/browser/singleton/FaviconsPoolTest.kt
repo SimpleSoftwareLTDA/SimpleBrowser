@@ -8,6 +8,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -253,6 +254,9 @@ class FaviconsPoolTest {
         assertEquals(FaviconsPool.LOW_RAM_CACHE_SIZE_BYTES, FaviconsPool.maxCacheSizeBytes(isLowRam = true))
         assertEquals(FaviconsPool.DEFAULT_CACHE_SIZE_BYTES, FaviconsPool.maxCacheSizeBytes(isLowRam = false))
         assertTrue(FaviconsPool.maxCacheSizeBytes(isLowRam = true) < FaviconsPool.maxCacheSizeBytes(isLowRam = false))
+        assertTrue(FaviconsPool.isLowRamMemory(isLowRamFlag = false, totalMemBytes = 1_957_140L * 1024L))
+        assertTrue(FaviconsPool.isLowRamMemory(isLowRamFlag = true, totalMemBytes = 4L * 1024 * 1024 * 1024))
+        assertFalse(FaviconsPool.isLowRamMemory(isLowRamFlag = false, totalMemBytes = FaviconsPool.LOW_RAM_TOTAL_MEM_BYTES + 1))
     }
 
     @Test

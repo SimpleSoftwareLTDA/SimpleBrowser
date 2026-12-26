@@ -2,6 +2,7 @@ package com.simplesoftware.browser.adblock.engine
 
 import com.simplesoftware.browser.adblock.AdblockFormatException
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -43,6 +44,15 @@ internal object EngineFile {
     fun cosmeticSection(array: Int) = 200 + array
 
     fun tableSection(table: Int, array: Int) = 100 + table * 10 + array
+
+    private const val STREAM_BUFFER_SIZE = 256 * 1024
+
+    class Header(
+        val fingerprint: Long,
+        val createdAt: Long,
+        val bodyLength: Int,
+        val expectedCrc: Int,
+    )
 
     class Content(val fingerprint: Long, val createdAt: Long, val sections: Map<Int, Any>)
 
@@ -95,9 +105,17 @@ internal object EngineFile {
         }
     }
 
-    fun read(bytes: ByteArray): Content {
-        if (bytes.size < HEADER_SIZE) throw AdblockFormatException("truncated header")
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    fun readHeader(file: File): Header {
+        val headerBytes = ByteArray(HEADER_SIZE)
+        FileInputStream(file).use { input ->
+            readFully(input, headerBytes, 0, HEADER_SIZE, null, "truncated header")
+        }
+        return parseHeader(headerBytes)
+    }
+
+    private fun parseHeader(headerBytes: ByteArray): Header {
+        if (headerBytes.size < HEADER_SIZE) throw AdblockFormatException("truncated header")
+        val buffer = ByteBuffer.wrap(headerBytes, 0, HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN)
         if (buffer.getInt() != MAGIC) throw AdblockFormatException("not an engine file")
         val version = buffer.getInt()
         if (version != FORMAT_VERSION) throw AdblockFormatException("format version $version, not $FORMAT_VERSION")
@@ -105,10 +123,115 @@ internal object EngineFile {
         val createdAt = buffer.getLong()
         val bodyLength = buffer.getInt()
         val expectedCrc = buffer.getInt()
-        if (bodyLength != bytes.size - HEADER_SIZE) throw AdblockFormatException("truncated or extended body")
+        if (bodyLength < 0) throw AdblockFormatException("truncated or extended body")
+        return Header(fingerprint, createdAt, bodyLength, expectedCrc)
+    }
+
+    /**
+     * Reads an engine file incrementally with a fixed scratch buffer and streaming CRC32, avoiding a
+     * full-file temporary ByteArray copy during startup.
+     */
+    fun read(file: File): Content {
+        val fileLength = file.length()
+        if (fileLength < HEADER_SIZE) throw AdblockFormatException("truncated header")
+        val bodySizeOnDisk = fileLength - HEADER_SIZE
+        val scratch = ByteArray(STREAM_BUFFER_SIZE)
+        val scratchBuffer = ByteBuffer.wrap(scratch).order(ByteOrder.LITTLE_ENDIAN)
+        val scratchInts = scratchBuffer.asIntBuffer()
+        val scratchLongs = scratchBuffer.asLongBuffer()
         val crc = CRC32()
-        crc.update(bytes, HEADER_SIZE, bodyLength)
-        if (crc.value.toInt() != expectedCrc) throw AdblockFormatException("damaged body (CRC)")
+        FileInputStream(file).use { input ->
+            readFully(input, scratch, 0, HEADER_SIZE, null, "truncated header")
+            val header = parseHeader(scratch)
+            if (header.bodyLength.toLong() != bodySizeOnDisk) {
+                throw AdblockFormatException("truncated or extended body")
+            }
+
+            var remaining = header.bodyLength.toLong()
+            val sections = HashMap<Int, Any>()
+            while (remaining > 0) {
+                if (remaining < 16) throw AdblockFormatException("truncated section header")
+                readFully(input, scratch, 0, 16, crc, "truncated section header")
+                remaining -= 16
+                scratchBuffer.clear()
+                val id = scratchBuffer.getInt()
+                val kind = scratchBuffer.getInt()
+                val count = scratchBuffer.getInt()
+                scratchBuffer.getInt()
+                val elementSize = when (kind) {
+                    KIND_BYTES -> 1
+                    KIND_INTS -> 4
+                    KIND_LONGS -> 8
+                    else -> throw AdblockFormatException("section $id of kind $kind")
+                }
+                val dataBytes = count.toLong() * elementSize
+                if (count < 0 || dataBytes > remaining) throw AdblockFormatException("section $id size")
+                sections[id] = when (kind) {
+                    KIND_BYTES -> ByteArray(count).also { array ->
+                        readFully(input, array, 0, count, crc, "section $id size")
+                    }
+                    KIND_INTS -> IntArray(count).also { array ->
+                        var offset = 0
+                        while (offset < count) {
+                            val chunkInts = minOf(count - offset, scratch.size / 4)
+                            val chunkBytes = chunkInts * 4
+                            readFully(input, scratch, 0, chunkBytes, crc, "section $id size")
+                            scratchInts.clear()
+                            scratchInts.get(array, offset, chunkInts)
+                            offset += chunkInts
+                        }
+                    }
+                    else -> LongArray(count).also { array ->
+                        var offset = 0
+                        while (offset < count) {
+                            val chunkLongs = minOf(count - offset, scratch.size / 8)
+                            val chunkBytes = chunkLongs * 8
+                            readFully(input, scratch, 0, chunkBytes, crc, "section $id size")
+                            scratchLongs.clear()
+                            scratchLongs.get(array, offset, chunkLongs)
+                            offset += chunkLongs
+                        }
+                    }
+                }
+                remaining -= dataBytes
+                val padding = ((8 - (dataBytes % 8)) % 8).toInt()
+                if (padding > remaining) throw AdblockFormatException("section $id padding")
+                if (padding > 0) {
+                    readFully(input, scratch, 0, padding, crc, "section $id padding")
+                    remaining -= padding
+                }
+            }
+            if (crc.value.toInt() != header.expectedCrc) throw AdblockFormatException("damaged body (CRC)")
+            return Content(header.fingerprint, header.createdAt, sections)
+        }
+    }
+
+    private fun readFully(
+        input: FileInputStream,
+        dest: ByteArray,
+        offset: Int,
+        length: Int,
+        crc: CRC32?,
+        eofMessage: String,
+    ) {
+        var pos = offset
+        val end = offset + length
+        while (pos < end) {
+            val read = input.read(dest, pos, end - pos)
+            if (read < 0) throw AdblockFormatException(eofMessage)
+            pos += read
+        }
+        crc?.update(dest, offset, length)
+    }
+
+    fun read(bytes: ByteArray): Content {
+        val header = parseHeader(bytes)
+        if (header.bodyLength != bytes.size - HEADER_SIZE) throw AdblockFormatException("truncated or extended body")
+        val crc = CRC32()
+        crc.update(bytes, HEADER_SIZE, header.bodyLength)
+        if (crc.value.toInt() != header.expectedCrc) throw AdblockFormatException("damaged body (CRC)")
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.position(HEADER_SIZE)
 
         val sections = HashMap<Int, Any>()
         while (buffer.remaining() > 0) {
@@ -136,7 +259,7 @@ internal object EngineFile {
             if (padding > buffer.remaining()) throw AdblockFormatException("section $id padding")
             buffer.position(buffer.position() + padding)
         }
-        return Content(fingerprint, createdAt, sections)
+        return Content(header.fingerprint, header.createdAt, sections)
     }
 
     private fun byteSize(array: Any): Long = when (array) {

@@ -1,5 +1,6 @@
 package com.simplesoftware.browser.activity.main
 
+import android.animation.ValueAnimator
 import android.Manifest
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -34,11 +35,15 @@ import com.simplesoftware.browser.R
 import com.simplesoftware.browser.activity.main.view.ActionBar
 import com.simplesoftware.browser.activity.main.view.BookmarksPanelView
 import com.simplesoftware.browser.activity.main.view.ClearDownloadsDialog
+import com.simplesoftware.browser.activity.main.view.CursorMenuView
+import com.simplesoftware.browser.activity.main.view.DownloadsPanelView
 import com.simplesoftware.browser.activity.main.view.DownloadsScreenView
 import com.simplesoftware.browser.activity.main.view.HistoryScreenView
 import com.simplesoftware.browser.activity.main.view.HomeScreenView
+import com.simplesoftware.browser.activity.main.view.PageVideoHintView
 import com.simplesoftware.browser.activity.main.view.PopupMenuView
 import com.simplesoftware.browser.activity.main.view.SettingsScreenView
+import com.simplesoftware.browser.activity.main.view.SitePanelView
 import com.simplesoftware.browser.activity.main.view.SiteSettingsView
 import com.simplesoftware.browser.activity.main.view.TabMenuView
 import com.simplesoftware.browser.activity.main.view.TvSyncScreenView
@@ -105,34 +110,100 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     override val tabsContainer: ViewGroup get() = vb.flWebViewContainer
     override val screenOrientation: Int get() = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
+    private var pageVideoHintView: PageVideoHintView? = null
+    private var tabMenu: TabMenuView? = null
+    private var sitePanel: SitePanelView? = null
+    private var bookmarksPanel: BookmarksPanelView? = null
+    private var downloadsPanel: DownloadsPanelView? = null
+    private var videosPanel: VideosPanelView? = null
+    private var popupMenu: PopupMenuView? = null
+    private var cursorMenu: CursorMenuView? = null
     private var downloadsScreen: DownloadsScreenView? = null
     private var historyScreen: HistoryScreenView? = null
     private var settingsScreen: SettingsScreenView? = null
     private var syncScreen: TvSyncScreenView? = null
     private var playerScreen: PlayerScreenView? = null
 
+    private var lastTabState: CurrentTabState? = null
+    private var latestPageVideos: List<PageVideo> = emptyList()
+    private var latestPlayingVideoUrl: String? = null
+
     private var backDispatcher: OnBackPressedDispatcher? = null
     private var fullscreenBackCallback: OnBackPressedCallback? = null
     private var voiceSearchBackCallback: OnBackPressedCallback? = null
     private val registeredBackCallbacks = mutableListOf<OnBackPressedCallback>()
 
+    private fun getOrCreatePageVideoHint(): PageVideoHintView =
+        pageVideoHintView ?: (vb.stubPageVideoHint.inflate() as PageVideoHintView).also { view ->
+            pageVideoHintView = view
+        }
+
+    private fun getOrCreatePopupMenu(): PopupMenuView =
+        popupMenu ?: (vb.stubPopupMenu.inflate() as PopupMenuView).also { view ->
+            popupMenu = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateTabMenu(): TabMenuView =
+        tabMenu ?: (vb.stubTabMenu.inflate() as TabMenuView).also { view ->
+            view.callback = tabMenuCallback
+            tabMenu = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateSitePanel(): SitePanelView =
+        sitePanel ?: (vb.stubSitePanel.inflate() as SitePanelView).also { view ->
+            view.callback = sitePanelCallback
+            sitePanel = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateBookmarksPanel(): BookmarksPanelView =
+        bookmarksPanel ?: (vb.stubBookmarksPanel.inflate() as BookmarksPanelView).also { view ->
+            view.attach(lifecycleScope, getOrCreatePopupMenu(), bookmarksCallback)
+            bookmarksPanel = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateDownloadsPanel(): DownloadsPanelView =
+        downloadsPanel ?: (vb.stubDownloadsPanel.inflate() as DownloadsPanelView).also { view ->
+            view.attach(lifecycleScope, getOrCreatePopupMenu(), downloadsCallback) { showAllDownloads(it) }
+            downloadsPanel = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateVideosPanel(): VideosPanelView =
+        videosPanel ?: (vb.stubVideosPanel.inflate() as VideosPanelView).also { view ->
+            view.attach(getOrCreatePopupMenu(), videosCallback)
+            view.render(latestPageVideos)
+            view.setPlaying(latestPlayingVideoUrl)
+            videosPanel = view
+            reregisterBackCallbacks()
+        }
+
+    private fun getOrCreateCursorMenu(): CursorMenuView =
+        cursorMenu ?: (vb.stubCursorMenu.inflate() as CursorMenuView).also { view ->
+            cursorMenu = view
+            reregisterBackCallbacks()
+        }
+
     private fun getOrCreateDownloadsScreen(): DownloadsScreenView =
         downloadsScreen ?: (vb.stubDownloadsScreen.inflate() as DownloadsScreenView).also { view ->
-            view.attach(lifecycleScope, vb.vPopupMenu, downloadsCallback, ::onDownloadsScreenClosed)
+            view.attach(lifecycleScope, getOrCreatePopupMenu(), downloadsCallback, ::onDownloadsScreenClosed)
             downloadsScreen = view
             reregisterBackCallbacks()
         }
 
     private fun getOrCreateHistoryScreen(): HistoryScreenView =
         historyScreen ?: (vb.stubHistoryScreen.inflate() as HistoryScreenView).also { view ->
-            view.attach(lifecycleScope, vb.vPopupMenu, historyCallback, ::onHistoryScreenClosed)
+            view.attach(lifecycleScope, getOrCreatePopupMenu(), historyCallback, ::onHistoryScreenClosed)
             historyScreen = view
             reregisterBackCallbacks()
         }
 
     private fun getOrCreateSettingsScreen(): SettingsScreenView =
         settingsScreen ?: (vb.stubSettingsScreen.inflate() as SettingsScreenView).also { view ->
-            view.attach(lifecycleScope, vb.vPopupMenu, settingsCallback, ::onSettingsClosed)
+            view.attach(lifecycleScope, getOrCreatePopupMenu(), settingsCallback, ::onSettingsClosed)
             settingsScreen = view
             reregisterBackCallbacks()
         }
@@ -192,9 +263,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
 
         override fun showTabMenu(tab: BrowserTab, view: View) {
-            tabOptionsHintAnchor = null
+            setTabOptionsHintAnchor(null)
             vb.llTabOptionsHint.visibility = View.GONE
-            vb.vTabMenu.show(tab, view, controller.tabsStates.indexOf(tab), controller.tabsStates.size)
+            getOrCreateTabMenu().show(tab, view, controller.tabsStates.indexOf(tab), controller.tabsStates.size)
         }
     }
 
@@ -251,17 +322,42 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** Tracks the requested overlay state so a deferred pre-draw animation cannot re-show after hide */
     private var menuWantedVisible = false
+    private val overlayInterpolator = DecelerateInterpolator()
 
     /** The focused tab of the strip that the "Tab options" hint is under (Down opens its menu) */
     private var tabOptionsHintAnchor: View? = null
+    private var tabOptionsHintListenerAttached = false
     private val tmpTabPosition = IntArray(2)
     private val tmpRootPosition = IntArray(2)
     private val tabHintOffsetX = activity.resources.getDimensionPixelSize(R.dimen.ds_tab_hint_offset_x)
     private val tabHintOffsetY = activity.resources.getDimensionPixelSize(R.dimen.ds_tab_hint_offset_y)
 
+    private fun setTabOptionsHintAnchor(anchor: View?) {
+        tabOptionsHintAnchor = anchor
+        syncTabOptionsHintListener()
+    }
+
+    private fun syncTabOptionsHintListener(attachedAllowed: Boolean = true) {
+        val shouldAttach = attachedAllowed && tabOptionsHintAnchor != null
+        if (shouldAttach == tabOptionsHintListenerAttached) return
+        val observer = vb.rlRoot.viewTreeObserver
+        if (!observer.isAlive) {
+            tabOptionsHintListenerAttached = false
+            return
+        }
+        if (shouldAttach) {
+            observer.addOnPreDrawListener(tabOptionsHintDrawListener)
+            tabOptionsHintListenerAttached = true
+        } else {
+            observer.removeOnPreDrawListener(tabOptionsHintDrawListener)
+            tabOptionsHintListenerAttached = false
+        }
+    }
+
     private val tabOptionsHintFocusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
-        val showHint = newFocus != null && newFocus.tag is BrowserTab && !vb.vTabMenu.isOpen && vb.rlActionBar.isVisible
-        tabOptionsHintAnchor = if (showHint) newFocus else null
+        if (!vb.rlActionBar.isVisible && tabOptionsHintAnchor == null) return@OnGlobalFocusChangeListener
+        val showHint = newFocus != null && newFocus.tag is BrowserTab && tabMenu?.isOpen != true && vb.rlActionBar.isVisible
+        setTabOptionsHintAnchor(if (showHint) newFocus else null)
         placeTabOptionsHint()
     }
 
@@ -275,7 +371,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         val hint = vb.llTabOptionsHint
         val anchor = tabOptionsHintAnchor
         if (anchor == null || !anchor.isAttachedToWindow || !anchor.hasFocus()) {
-            tabOptionsHintAnchor = null
+            setTabOptionsHintAnchor(null)
             hint.visibility = View.GONE
             return
         }
@@ -308,7 +404,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** The Videos button of the bar */
     override fun showPageVideos() {
-        vb.vVideosPanel.show(vb.vActionBar.videosButton, vb.vActionBar.functionsGroup)
+        getOrCreateVideosPanel().show(vb.vActionBar.videosButton, vb.vActionBar.functionsGroup)
     }
 
     private val videosCallback = object : VideosPanelView.Callback {
@@ -342,7 +438,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
      * fullscreen and pauses its media (the player plays it instead)
      */
     private fun openBuiltInPlayer(video: PageVideo, startPosition: Double) {
-        vb.vVideosPanel.hide()
+        videosPanel?.hide()
         hideMenuOverlay()
         val engine = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine
         engine?.mediaPlayback?.pausePlayback()
@@ -364,11 +460,11 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** The Downloads button of the bar */
     override fun showDownloads() {
-        vb.vDownloadsPanel.show(vb.vActionBar.downloadsButton, vb.vActionBar.functionsGroup)
+        getOrCreateDownloadsPanel().show(vb.vActionBar.downloadsButton, vb.vActionBar.functionsGroup)
     }
 
     override fun showAllDownloads(focusId: Long?) {
-        vb.vDownloadsPanel.hide()
+        downloadsPanel?.hide()
         getOrCreateDownloadsScreen().show(focusId)
     }
 
@@ -407,7 +503,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private fun showHistory() {
-        vb.vPopupMenu.hide()
+        popupMenu?.hide()
         getOrCreateHistoryScreen().show()
     }
 
@@ -452,13 +548,13 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             PopupMenuView.Item(R.drawable.ic_phone, activity.getString(R.string.sync_phone_sync)) { showPhoneSync() },
             PopupMenuView.Item(R.drawable.ic_settings, activity.getString(R.string.settings)) { showSettings() }
         )
-        vb.vPopupMenu.show(vb.vActionBar.moreButton, items, alignEnd = true, endAlignTo = vb.vActionBar.functionsGroup,
+        getOrCreatePopupMenu().show(vb.vActionBar.moreButton, items, alignEnd = true, endAlignTo = vb.vActionBar.functionsGroup,
             gap = activity.resources.getDimensionPixelSize(R.dimen.ds_site_panel_gap),
             width = R.dimen.ds_size_tab_menu_width, activateAnchor = true)
     }
 
     override fun showFavorites() {
-        vb.vBookmarksPanel.show(vb.vActionBar.favoritesButton, vb.vActionBar.functionsGroup)
+        getOrCreateBookmarksPanel().show(vb.vActionBar.favoritesButton, vb.vActionBar.functionsGroup)
     }
 
     private val bookmarksCallback = object : BookmarksNavigator.ShellCallback {
@@ -496,7 +592,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     override fun showSettings(category: SettingsNavigator.Category?) {
-        vb.vPopupMenu.hide()
+        popupMenu?.hide()
         getOrCreateSettingsScreen().show(category)
     }
 
@@ -603,7 +699,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** The row of the Videos panel of the video that plays in the page says so */
     private fun updatePlayingVideo() {
-        vb.vVideosPanel.setPlaying(mediaVideo?.takeIf { media?.playing == true }?.url)
+        val playingUrl = mediaVideo?.takeIf { media?.playing == true }?.url
+        latestPlayingVideoUrl = playingUrl
+        videosPanel?.setPlaying(playingUrl)
     }
 
     /** The hint plate about a found video that plays in the page */
@@ -611,22 +709,19 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         override val hintsAllowed: Boolean
             get() = AppContext.provideConfig().pageVideoHint
 
-        override fun showHint() = vb.vPageVideoHint.appear()
+        override fun showHint() = getOrCreatePageVideoHint().appear()
 
-        override fun hideHint(fade: Boolean) = vb.vPageVideoHint.disappear(fade)
+        override fun hideHint(fade: Boolean) {
+            pageVideoHintView?.disappear(fade)
+        }
 
         /** Back on the plate: the bar opens with the Videos panel, the focus on the video (Back, OK plays it) */
         override fun openVideos(video: PageVideo) {
             showMenuOverlay {
-                vb.vVideosPanel.show(vb.vActionBar.videosButton, vb.vActionBar.functionsGroup, focusUrl = video.url)
+                getOrCreateVideosPanel().show(vb.vActionBar.videosButton, vb.vActionBar.functionsGroup, focusUrl = video.url)
             }
         }
     })
-
-    private val coveringOverlays = arrayOf<View>(
-        vb.vSitePanel, vb.vTabMenu, vb.vPopupMenu, vb.vBookmarksPanel, vb.vDownloadsPanel, vb.vVideosPanel,
-        vb.vCursorMenu, vb.progressBarGeneric
-    )
 
     private var pageCoveredListenerAttached = false
 
@@ -635,10 +730,15 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         if (fullscreen || vb.rlActionBar.isVisible || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             return true
         }
-        for (i in coveringOverlays.indices) {
-            if (coveringOverlays[i].isVisible) return true
-        }
-        return downloadsScreen?.isVisible == true ||
+        return vb.progressBarGeneric.isVisible ||
+            sitePanel?.isVisible == true ||
+            tabMenu?.isVisible == true ||
+            popupMenu?.isVisible == true ||
+            bookmarksPanel?.isVisible == true ||
+            downloadsPanel?.isVisible == true ||
+            videosPanel?.isVisible == true ||
+            cursorMenu?.isVisible == true ||
+            downloadsScreen?.isVisible == true ||
             historyScreen?.isVisible == true ||
             syncScreen?.isVisible == true ||
             settingsScreen?.isVisible == true ||
@@ -819,7 +919,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     override fun showSitePanel() {
         //a page without a host has no site settings
         if (controller.currentTabState.value.host.isEmpty()) return
-        vb.vSitePanel.show(vb.vActionBar.siteButton)
+        val panel = getOrCreateSitePanel()
+        lastTabState?.let(panel::render)
+        panel.show(vb.vActionBar.siteButton)
     }
 
     private val sitePanelCallback = object : SiteSettingsView.Callback {
@@ -848,11 +950,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.vTabs.listener = tabsListener
 
         vb.vActionBar.callback = this
-        vb.vSitePanel.callback = sitePanelCallback
-        vb.vTabMenu.callback = tabMenuCallback
-        vb.vBookmarksPanel.attach(lifecycleScope, vb.vPopupMenu, bookmarksCallback)
-        vb.vDownloadsPanel.attach(lifecycleScope, vb.vPopupMenu, downloadsCallback) { showAllDownloads(it) }
-        vb.vVideosPanel.attach(vb.vPopupMenu, videosCallback)
         vb.vHomeScreen.attach(activity, controller, settingsModel, compact = false, callback = object : HomeScreenView.Callback {
             override fun openUrl(url: String) = host.navigate(url)
             override fun openInNewTab(url: String) {
@@ -882,13 +979,19 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
             override fun onDestroy(owner: LifecycleOwner) {
                 syncPageCoveredListener(attachedAllowed = false)
+                syncTabOptionsHintListener(attachedAllowed = false)
+                val observer = vb.rlRoot.viewTreeObserver
+                if (observer.isAlive) {
+                    observer.removeOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
+                }
+                uiHandler.removeCallbacksAndMessages(null)
+                vb.rlActionBar.animate().cancel()
                 syncServer.destroy()
                 playerScreen?.close()
             }
         })
         lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
         vb.rlRoot.viewTreeObserver.addOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
-        vb.rlRoot.viewTreeObserver.addOnPreDrawListener(tabOptionsHintDrawListener)
 
         //TV screens do not rotate, but large screens may ignore the requested orientation:
         //the thumbnail under the open menu has the height of the screen it was shown on
@@ -969,7 +1072,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         baseUri: String?, linkUri: String?, srcUri: String?,
         title: String?, altText: String?, textContent: String?, x: Int, y: Int
     ) {
-        vb.vCursorMenu.show(tab, uiHost, cursorDrawer, baseUri, linkUri, srcUri, title, altText, textContent, x, y)
+        getOrCreateCursorMenu().show(tab, uiHost, cursorDrawer, baseUri, linkUri, srcUri, title, altText, textContent, x, y)
     }
 
     private var renderedTabIdentity: Int? = null
@@ -1004,10 +1107,11 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     override fun render(state: CurrentTabState) {
+        lastTabState = state
         vb.vActionBar.setNavigationState(state.canGoBack, state.canGoForward, state.loading)
 
         vb.vActionBar.setSiteState(state.host, state.connection)
-        vb.vSitePanel.render(state)
+        sitePanel?.takeIf { it.isOpen }?.render(state)
         updateContentVisibility(state.isHomePage)
 
         val tabChanged = state.tabIdentity != renderedTabIdentity
@@ -1075,8 +1179,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** The videos of the shown page other apps can play: the badge of the bar and the panel */
     private fun onPageVideosChanged(videos: List<PageVideo>) {
+        latestPageVideos = videos
         vb.vActionBar.setPageVideoCount(videos.size)
-        vb.vVideosPanel.render(videos)
+        videosPanel?.render(videos)
     }
 
     private fun onCursorModesChanged(modes: CursorModes) {
@@ -1178,19 +1283,19 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         add(menuBackCallback)
         //Back on the hint plate opens the bar at the Videos panel; it shows only while nothing else is open
         add(pageVideoHint.backCallback)
-        add(vb.vSitePanel.backCallback)
-        add(vb.vTabMenu.backCallback)
-        add(vb.vBookmarksPanel.backCallback)
+        sitePanel?.backCallback?.let(::add)
+        tabMenu?.backCallback?.let(::add)
+        bookmarksPanel?.backCallback?.let(::add)
         downloadsScreen?.backCallback?.let(::add)
         historyScreen?.backCallback?.let(::add)
         syncScreen?.backCallback?.let(::add)
         settingsScreen?.backCallback?.let(::add)
-        add(vb.vDownloadsPanel.backCallback)
-        add(vb.vVideosPanel.backCallback)
-        add(vb.vPopupMenu.backCallback)
+        downloadsPanel?.backCallback?.let(::add)
+        videosPanel?.backCallback?.let(::add)
+        popupMenu?.backCallback?.let(::add)
         add(fullscreen)
         add(videoMode.backCallback)
-        add(vb.vCursorMenu.backCallback)
+        cursorMenu?.backCallback?.let(::add)
         add(cursorModesBackCallback)
         //the built-in player over everything: Back closes it, whatever the cursor of the page under it does
         playerScreen?.backCallback?.let(::add)
@@ -1199,6 +1304,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         //highest priority: Back cancels the voice input in progress
         add(voiceSearch)
     }
+
+    private fun areAnimatorsEnabled(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()
 
     /**
      * Opens the bar; [onShown] is called when it is in place (a panel opened under its button measures it there),
@@ -1216,6 +1324,20 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
         vb.rlActionBar.animate().cancel()
         vb.rlActionBar.visibility = View.VISIBLE
+
+        if (!areAnimatorsEnabled()) {
+            vb.rlActionBar.translationY = 0f
+            vb.rlActionBar.alpha = 1f
+            val finishShow = {
+                if (menuWantedVisible && vb.rlActionBar.isVisible) {
+                    fitThumbnailUnderMenu()
+                    if (onShown != null) onShown() else vb.vActionBar.catchFocus()
+                }
+            }
+            if (vb.rlActionBar.height > 0) finishShow() else vb.rlActionBar.doOnPreDraw { finishShow() }
+            return@traceSection
+        }
+
         vb.rlActionBar.alpha = 0f
 
         val startOverlayAnimation = {
@@ -1225,7 +1347,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                         .translationY(0f)
                         .alpha(1f)
                         .setDuration(300)
-                        .setInterpolator(DecelerateInterpolator())
+                        .setInterpolator(overlayInterpolator)
+                        .withLayer()
                         .withEndAction {
                             if (menuWantedVisible) {
                                 fitThumbnailUnderMenu()
@@ -1233,7 +1356,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                             }
                         }
                         .start()
-                positionUnderMenu(vb.ivMiniatures)
             }
         }
         if (vb.rlActionBar.height > 0) {
@@ -1282,24 +1404,26 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
         menuWantedVisible = false
         uiHandler.removeCallbacks(displayThumbnailRunnable)
-        vb.vSitePanel.hide()
-        vb.vTabMenu.hide()
-        vb.vPopupMenu.hide()
-        vb.vBookmarksPanel.hide()
-        vb.vDownloadsPanel.hide()
-        vb.vVideosPanel.hide()
-        tabOptionsHintAnchor = null
+        sitePanel?.hide()
+        tabMenu?.hide()
+        popupMenu?.hide()
+        bookmarksPanel?.hide()
+        downloadsPanel?.hide()
+        videosPanel?.hide()
+        setTabOptionsHintAnchor(null)
         vb.llTabOptionsHint.visibility = View.GONE
         vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
         vb.ivMiniatures.visibility = View.INVISIBLE
-        vb.ivMiniatures.setImageResource(0)
+        if (vb.ivMiniatures.drawable != null) {
+            vb.ivMiniatures.setImageResource(0)
+        }
         returnToCurrentTab()
         vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
         vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
         focusCurrentContent()
 
         vb.rlActionBar.animate().cancel()
-        if (vb.rlActionBar.height == 0) {
+        if (vb.rlActionBar.height == 0 || !areAnimatorsEnabled()) {
             vb.rlActionBar.visibility = View.GONE
             return
         }
@@ -1307,7 +1431,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 .translationY(-vb.rlActionBar.height.toFloat())
                 .alpha(0f)
                 .setDuration(300)
-                .setInterpolator(DecelerateInterpolator())
+                .setInterpolator(overlayInterpolator)
+                .withLayer()
                 .withEndAction {
                     if (!menuWantedVisible) {
                         vb.rlActionBar.visibility = View.GONE

@@ -1,6 +1,7 @@
 package com.simplesoftware.browser.activity.main.view.tabs
 
 import android.graphics.Outline
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -175,7 +176,9 @@ class TabsAdapter(private val tabsView: TabsView) : RecyclerView.Adapter<TabView
             if (cached != null) {
                 cancelFaviconJob()
                 boundFaviconUrl = url
-                vb.ivFavicon.setImageBitmap(cached)
+                if ((vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap !== cached) {
+                    vb.ivFavicon.setImageBitmap(cached)
+                }
                 return
             }
 

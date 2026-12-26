@@ -461,6 +461,8 @@ class NativePlayer(
         internal const val LOW_RAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 4_000
         internal const val LOW_RAM_TARGET_BUFFER_BYTES = 24 * 1024 * 1024
         internal const val LOW_RAM_BACK_BUFFER_MS = 0
+        /** Devices with <= 2 GiB total RAM (common on Android TVs without ro.config.low_ram) use bounded buffers. */
+        internal const val LOW_RAM_TOTAL_MEM_BYTES = 2L * 1024 * 1024 * 1024
 
         private val AUDIO_ATTRIBUTES = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -473,8 +475,16 @@ class NativePlayer(
             return PlaybackPositions.open(context)
         }
 
-        internal fun isLowRamDevice(context: Context): Boolean =
-            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+        internal fun isLowRamMemory(isLowRamFlag: Boolean, totalMemBytes: Long): Boolean =
+            isLowRamFlag || (totalMemBytes in 1..LOW_RAM_TOTAL_MEM_BYTES)
+
+        internal fun isLowRamDevice(context: Context): Boolean {
+            val am = (context.applicationContext ?: context).getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return false
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            return isLowRamMemory(am.isLowRamDevice, memInfo.totalMem)
+        }
 
         internal fun createLoadControl(lowRam: Boolean): DefaultLoadControl {
             val builder = DefaultLoadControl.Builder()

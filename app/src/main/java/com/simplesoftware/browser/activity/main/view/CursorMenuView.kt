@@ -35,6 +35,7 @@ class CursorMenuView @JvmOverloads constructor(
     private var handler = Handler(Looper.getMainLooper())
     private var lastShowTime = 0L
     private var openAnimator: ValueAnimator? = null
+    private var closeAnimator: ValueAnimator? = null
 
     /** Closes the menu on Back while it is shown */
     val backCallback = object : OnBackPressedCallback(false) {
@@ -143,6 +144,8 @@ class CursorMenuView @JvmOverloads constructor(
         val centerX = vb.root.width * 0.5f
         val centerY = vb.root.height * 0.5f
         openAnimator?.cancel()
+        closeAnimator?.cancel()
+        closeAnimator = null
         openAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 500
             interpolator = OvershootInterpolator()
@@ -164,6 +167,10 @@ class CursorMenuView @JvmOverloads constructor(
     private fun closeWithoutAnimation() {
         Log.d("CursorMenuView", "closeWithoutAnimation")
         openAnimator?.cancel()
+        openAnimator = null
+        closeAnimator?.cancel()
+        closeAnimator = null
+        handler.removeCallbacksAndMessages(null)
         menuContext = null
         backCallback.isEnabled = false
         visibility = GONE
@@ -176,9 +183,13 @@ class CursorMenuView @JvmOverloads constructor(
     fun close(animation: CloseAnimation = CloseAnimation.FADE_OUT) {
         Log.d("CursorMenuView", "close")
         openAnimator?.cancel()
+        openAnimator = null
+        closeAnimator?.cancel()
+        handler.removeCallbacksAndMessages(null)
         menuContext = null
         backCallback.isEnabled = false
         val animator = ObjectAnimator.ofFloat(vb.root, "alpha", 1f, 0f)
+        closeAnimator = animator
         animator.duration = 250
         animator.interpolator = AccelerateInterpolator()
         animator.addUpdateListener { valueAnimator ->
@@ -212,6 +223,16 @@ class CursorMenuView @JvmOverloads constructor(
             }
         }
         animator.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        openAnimator?.cancel()
+        openAnimator = null
+        closeAnimator?.cancel()
+        closeAnimator = null
+        handler.removeCallbacksAndMessages(null)
+        menuContext = null
+        super.onDetachedFromWindow()
     }
 
     enum class CloseAnimation {

@@ -137,36 +137,37 @@
     </LinearLayout>
 
     <!-- the hint about a found video that plays in the page: at the top end, where the Videos button of the bar is -->
-    <com.simplesoftware.browser.activity.main.view.PageVideoHintView
-        android:id="@+id/vPageVideoHint"
+    <ViewStub
+        android:id="@+id/stubPageVideoHint"
+        android:inflatedId="@+id/vPageVideoHint"
+        android:layout="@layout/stub_tv_page_video_hint"
         android:layout_width="wrap_content"
         android:layout_height="@dimen/ds_size_toast_height"
         android:layout_gravity="top|end"
         android:layout_marginTop="@dimen/ds_space_screen_top"
-        android:layout_marginEnd="@dimen/ds_space_screen_x"
-        android:elevation="6dp" />
+        android:layout_marginEnd="@dimen/ds_space_screen_x" />
 
     <!-- above the bar (their elevation is higher) -->
-    <com.simplesoftware.browser.activity.main.view.TabMenuView
-        android:id="@+id/vTabMenu"
+    <ViewStub
+        android:id="@+id/stubTabMenu"
+        android:inflatedId="@+id/vTabMenu"
+        android:layout="@layout/stub_tv_tab_menu"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
-    <com.simplesoftware.browser.activity.main.view.SitePanelView
-        android:id="@+id/vSitePanel"
+    <ViewStub
+        android:id="@+id/stubSitePanel"
+        android:inflatedId="@+id/vSitePanel"
+        android:layout="@layout/stub_tv_site_panel"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
-    <com.simplesoftware.browser.activity.main.view.BookmarksPanelView
-        android:id="@+id/vBookmarksPanel"
+    <ViewStub
+        android:id="@+id/stubBookmarksPanel"
+        android:inflatedId="@+id/vBookmarksPanel"
+        android:layout="@layout/stub_tv_bookmarks_panel"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
     <!-- all downloads, over the whole window and the bar; its menus and the downloads panel go above it -->
     <ViewStub
@@ -200,20 +201,20 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <com.simplesoftware.browser.activity.main.view.DownloadsPanelView
-        android:id="@+id/vDownloadsPanel"
+    <ViewStub
+        android:id="@+id/stubDownloadsPanel"
+        android:inflatedId="@+id/vDownloadsPanel"
+        android:layout="@layout/stub_tv_downloads_panel"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
     <!-- the videos of the page other apps can play, under the Videos button of the bar -->
-    <com.simplesoftware.browser.activity.main.view.VideosPanelView
-        android:id="@+id/vVideosPanel"
+    <ViewStub
+        android:id="@+id/stubVideosPanel"
+        android:inflatedId="@+id/vVideosPanel"
+        android:layout="@layout/stub_tv_videos_panel"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="7dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
     <!-- the built-in player, over the whole window and the bar -->
     <ViewStub
@@ -224,21 +225,19 @@
         android:layout_height="match_parent" />
 
     <!-- the menus of the bookmarks and downloads panels, above them -->
-    <com.simplesoftware.browser.activity.main.view.PopupMenuView
-        android:id="@+id/vPopupMenu"
+    <ViewStub
+        android:id="@+id/stubPopupMenu"
+        android:inflatedId="@+id/vPopupMenu"
+        android:layout="@layout/stub_tv_popup_menu"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp"
-        android:outlineProvider="none" />
+        android:layout_height="match_parent" />
 
-    <com.simplesoftware.browser.activity.main.view.CursorMenuView
-        android:id="@+id/vCursorMenu"
+    <ViewStub
+        android:id="@+id/stubCursorMenu"
+        android:inflatedId="@+id/vCursorMenu"
+        android:layout="@layout/stub_tv_cursor_menu"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="invisible"
-        android:clipChildren="false"
-        android:clipToPadding="false"
-        />
+        android:layout_height="match_parent" />
 
     <ProgressBar
         android:id="@+id/progressBarGeneric"

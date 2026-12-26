@@ -68,6 +68,16 @@ class CursorAppearAnimatorTest {
             assertFalse(third.isRunning)
             assertNull(animatorOf(delegate))
             assertEquals(1f, radiusMultiplierOf(delegate), 0f)
+
+            delegate.animateAppearing()
+            val fourth = animatorOf(delegate)
+            assertNotNull(fourth)
+            assertTrue(fourth!!.isRunning)
+
+            delegate.onDetachedFromWindow()
+            assertFalse(fourth.isRunning)
+            assertNull(animatorOf(delegate))
+            assertEquals(1f, radiusMultiplierOf(delegate), 0f)
         } finally {
             controller.close()
         }

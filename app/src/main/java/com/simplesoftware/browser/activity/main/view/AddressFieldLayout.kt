@@ -22,8 +22,12 @@ class AddressFieldLayout @JvmOverloads constructor(
     override fun onCreateDrawableState(extraSpace: Int): IntArray {
         val state = super.onCreateDrawableState(extraSpace + 1)
         if (addressFocused) {
-            mergeDrawableStates(state, intArrayOf(android.R.attr.state_focused))
+            mergeDrawableStates(state, STATE_FOCUSED)
         }
         return state
+    }
+
+    companion object {
+        private val STATE_FOCUSED = intArrayOf(android.R.attr.state_focused)
     }
 }

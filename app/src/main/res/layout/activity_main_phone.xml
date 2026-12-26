@@ -64,30 +64,34 @@ bookmarks and the downloads over the whole window.
             android:visibility="gone" />
     </RelativeLayout>
 
-    <com.simplesoftware.browser.activity.main.view.PhoneMenuSheet
-        android:id="@+id/vMenuSheet"
+    <ViewStub
+        android:id="@+id/stubMenuSheet"
+        android:inflatedId="@+id/vMenuSheet"
+        android:layout="@layout/stub_phone_menu_sheet"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp" />
+        android:layout_height="match_parent" />
 
     <!-- the settings of the current site, from the site button of the bar or the menu sheet -->
-    <com.simplesoftware.browser.activity.main.view.PhoneSiteSheet
-        android:id="@+id/vSiteSheet"
+    <ViewStub
+        android:id="@+id/stubSiteSheet"
+        android:inflatedId="@+id/vSiteSheet"
+        android:layout="@layout/stub_phone_site_sheet"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp" />
+        android:layout_height="match_parent" />
 
-    <com.simplesoftware.browser.activity.main.view.PhoneTabSwitcher
-        android:id="@+id/vTabSwitcher"
+    <ViewStub
+        android:id="@+id/stubTabSwitcher"
+        android:inflatedId="@+id/vTabSwitcher"
+        android:layout="@layout/stub_phone_tab_switcher"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp" />
+        android:layout_height="match_parent" />
 
-    <com.simplesoftware.browser.activity.main.view.PhoneBookmarksView
-        android:id="@+id/vBookmarks"
+    <ViewStub
+        android:id="@+id/stubBookmarks"
+        android:inflatedId="@+id/vBookmarks"
+        android:layout="@layout/stub_phone_bookmarks"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="8dp" />
+        android:layout_height="match_parent" />
 
     <ViewStub
         android:id="@+id/stubDownloads"
@@ -120,9 +124,10 @@ bookmarks and the downloads over the whole window.
         android:layout_height="match_parent" />
 
     <!-- the actions of a bookmark, a download or a history item, and the options of a setting, above them -->
-    <com.simplesoftware.browser.activity.main.view.PhoneActionsSheet
-        android:id="@+id/vActionsSheet"
+    <ViewStub
+        android:id="@+id/stubActionsSheet"
+        android:inflatedId="@+id/vActionsSheet"
+        android:layout="@layout/stub_phone_actions_sheet"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="9dp" />
+        android:layout_height="match_parent" />
 </FrameLayout>

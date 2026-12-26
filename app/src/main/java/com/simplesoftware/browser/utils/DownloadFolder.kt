@@ -160,7 +160,7 @@ object DownloadFolder {
         }
         val root = documentId.substringBefore(':')
         var path = documentId.substringAfter(':', "")
-        val storageManager = context.getSystemService(Context.STORAGE_SERVICE) as StorageManager
+        val storageManager = (context.applicationContext ?: context).getSystemService(Context.STORAGE_SERVICE) as StorageManager
         val volume = when (root) {
             PRIMARY_VOLUME, HOME_ROOT -> storageManager.storageVolumes.firstOrNull { it.isPrimary }
             else -> storageManager.storageVolumes.firstOrNull { it.uuid.equals(root, ignoreCase = true) }

@@ -80,8 +80,9 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
         }
         container = AppContainer(this)
 
-        AppContext.init(this, Config(getSharedPreferences(MAIN_PREFS_NAME, MODE_PRIVATE),
-            getSharedPreferences(Config.CREDENTIALS_PREFS_NAME, MODE_PRIVATE)))
+        AppContext.init(this, Config(getSharedPreferences(MAIN_PREFS_NAME, MODE_PRIVATE)) {
+            getSharedPreferences(Config.CREDENTIALS_PREFS_NAME, MODE_PRIVATE)
+        })
 
         ProxySetup.start(AppContext.provideConfig())
 

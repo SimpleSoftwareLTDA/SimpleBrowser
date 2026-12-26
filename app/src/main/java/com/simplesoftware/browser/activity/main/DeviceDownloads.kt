@@ -74,7 +74,7 @@ class DeviceDownloads(private val activity: Activity) : DownloadsNavigator.Devic
     }
 
     override fun copyLink(url: String) {
-        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clipboard = activity.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(url, url))
     }
 

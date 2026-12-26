@@ -118,6 +118,18 @@ internal class WebViewMediaControls(private val webView: WebView, private val on
         if (!allFrames) webView.evaluateJavascript(script(webView.context), null)
     }
 
+    /** Detaches the web message listener and drops frame reply proxies before the WebView is destroyed. */
+    fun detach() {
+        frames.clear()
+        sources.clear()
+        videos.clear()
+        mediaVideo = null
+        state = null
+        if (allFrames) {
+            WebViewCompat.removeWebMessageListener(webView, CHANNEL)
+        }
+    }
+
     companion object {
         private const val TAG = "WebViewMediaControls"
         /** The object the script finds in every frame */

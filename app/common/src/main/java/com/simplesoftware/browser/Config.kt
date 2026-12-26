@@ -11,7 +11,14 @@ import com.simplesoftware.browser.webengine.SiteView
  * The settings of the app. [credentialsPrefs] keeps the secrets (the login of the proxy): its file is left out
  * of backups.
  */
-class Config(val prefs: SharedPreferences, private val credentialsPrefs: SharedPreferences = prefs) {
+class Config(
+    val prefs: SharedPreferences,
+    credentialsPrefsProvider: () -> SharedPreferences = { prefs }
+) {
+    constructor(prefs: SharedPreferences, credentialsPrefs: SharedPreferences) : this(prefs, { credentialsPrefs })
+
+    private val credentialsPrefs: SharedPreferences by lazy(credentialsPrefsProvider)
+    private val defaultAutoCheckUpdates: Boolean by lazy { Utils.isInstalledByAPK(AppContext.get()) }
     companion object {
         const val SEARCH_ENGINE_URL_PREF_KEY = "search_engine_url"
         const val SEARCH_ENGINE_AS_HOME_PAGE_KEY = "search_engine_as_home_page"
@@ -350,7 +357,8 @@ class Config(val prefs: SharedPreferences, private val credentialsPrefs: SharedP
      * a login.
      */
     val proxy: ProxySettings?
-        get() = ProxySettings.of(proxyEnabled, proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword)
+        get() = if (!proxyEnabled) null else
+            ProxySettings.of(true, proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword)
 
     /**
      * The folder the user chose for downloads (a tree uri of the Storage Access Framework), null for the public
@@ -413,7 +421,11 @@ class Config(val prefs: SharedPreferences, private val credentialsPrefs: SharedP
         }
 
     var autoCheckUpdates: Boolean
-        get() = prefs.getBoolean(AUTO_CHECK_UPDATES_KEY, Utils.isInstalledByAPK(AppContext.get()))
+        get() = if (prefs.contains(AUTO_CHECK_UPDATES_KEY)) {
+            prefs.getBoolean(AUTO_CHECK_UPDATES_KEY, false)
+        } else {
+            defaultAutoCheckUpdates
+        }
         set(value) {
             prefs.edit().putBoolean(AUTO_CHECK_UPDATES_KEY, value).apply()
         }

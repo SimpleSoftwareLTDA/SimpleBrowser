@@ -158,6 +158,16 @@ class NativePlayerTest {
     }
 
     @Test
+    fun twoGbTotalRamIsTreatedAsLowRamEvenWithoutLowRamFlag() {
+        val tclTvBytes = 1_957_140L * 1024L
+        assertEquals(true, NativePlayer.isLowRamMemory(isLowRamFlag = true, totalMemBytes = 4L * 1024 * 1024 * 1024))
+        assertEquals(true, NativePlayer.isLowRamMemory(isLowRamFlag = false, totalMemBytes = tclTvBytes))
+        assertEquals(true, NativePlayer.isLowRamMemory(isLowRamFlag = false, totalMemBytes = NativePlayer.LOW_RAM_TOTAL_MEM_BYTES))
+        assertEquals(false, NativePlayer.isLowRamMemory(isLowRamFlag = false, totalMemBytes = NativePlayer.LOW_RAM_TOTAL_MEM_BYTES + 1))
+        assertEquals(false, NativePlayer.isLowRamMemory(isLowRamFlag = false, totalMemBytes = 0L))
+    }
+
+    @Test
     fun openWithPlayWhenReadyFalseStaysPaused() {
         val player = NativePlayer(RuntimeEnvironment.getApplication(), lowRam = true)
         try {

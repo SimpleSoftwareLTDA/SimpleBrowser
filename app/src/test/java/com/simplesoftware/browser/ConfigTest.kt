@@ -67,6 +67,28 @@ class ConfigTest {
     }
 
     @Test
+    fun credentialsPrefsAreOpenedLazilyWhenProxyIsEnabled() {
+        var opened = 0
+        val mainPrefs = AppContext.get().getSharedPreferences("config_lazy_main", 0)
+        mainPrefs.edit().clear().commit()
+        val credPrefs = AppContext.get().getSharedPreferences("config_lazy_creds", 0)
+        credPrefs.edit().clear().commit()
+        val cfg = Config(mainPrefs) {
+            opened++
+            credPrefs
+        }
+
+        assertNull(cfg.proxy)
+        assertEquals(0, opened)
+
+        cfg.proxyEnabled = true
+        cfg.proxyHost = "proxy.example.com"
+        cfg.proxyPort = 3128
+        assertEquals(ProxySettings(ProxySettings.Type.HTTP, "proxy.example.com", 3128), cfg.proxy)
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun proxyGoesToTheDownloadsProcessInABundle() {
         val proxy = ProxySettings(ProxySettings.Type.HTTP, "proxy.example.com", 3128, "user", "secret")
         assertEquals(proxy, ProxySettings.fromBundle(proxy.toBundle()))

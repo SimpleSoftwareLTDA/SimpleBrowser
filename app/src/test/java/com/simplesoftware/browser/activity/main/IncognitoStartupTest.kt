@@ -140,6 +140,9 @@ class IncognitoStartupTest {
         val activity = controller.get()
         shadowOf(Looper.getMainLooper()).idle()
 
+        // While the async redirect waits for pending tab writes, Android may advance lifecycle callbacks.
+        controller.start().resume().pause().stop()
+
         assertTrue(switchStarted)
         assertFalse("Activity should stay alive while pending tab writes finish", activity.isFinishing)
         assertNull(shadowOf(activity).nextStartedActivity)
