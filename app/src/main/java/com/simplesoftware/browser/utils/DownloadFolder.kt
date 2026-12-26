@@ -98,6 +98,23 @@ object DownloadFolder {
             ?: throw IOException("Can not create $fileName in $tree")
     }
 
+    /**
+     * The names of the files and folders in the folder, lower case, null if they can not be read. A provider
+     * may rename a new file whose name is taken, but not every provider does. Blocking
+     */
+    fun fileNames(context: Context, tree: Uri): Set<String>? = try {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null, null, null)?.use { cursor ->
+            val names = HashSet<String>()
+            while (cursor.moveToNext()) cursor.getString(0)?.let { names.add(it.lowercase()) }
+            names
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Can not list the download folder", e)
+        null
+    }
+
     /** The name of a document, null if it can not be read. Blocking */
     fun displayName(context: Context, document: Uri): String? = try {
         context.contentResolver.query(document, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),

@@ -51,6 +51,18 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   (`BrowserShell.Host.downloadCommands`).
 - Incognito downloads keep no `referer` (the page they came from).
 
+## Names
+
+- The name of a download is chosen by `DownloadUtils.guessFileName`, then made safe by `DownloadUtils.safeFileName`.
+- It comes from the `Content-Disposition` header, else from the last segment of the path of the url. The header
+  parameters are read in any order: `filename*` (RFC 5987, also RFC 2231 continuations) before `filename`,
+  quoted or not, and RFC 2047 encoded words in `filename` are decoded.
+- The extension of a name of the header is kept even when the type of the response says another one. The
+  extension of a name of the url is kept too, unless it is one of a server handler (`download.aspx`,
+  `get.php`) and the type gives the real one. A name without an extension gets the one of the type.
+- For a download the service requests itself, the response replaces the name only when it has a
+  `Content-Disposition` header (`HttpDownloads`).
+
 ## Where files go
 
 - Files go to the public Downloads directory, or to a folder the user chose (Settings, Advanced) with the
@@ -63,6 +75,13 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - A lost grant does not come back, so the launcher also resets the setting. The service falls back too when it
   cannot create the document.
 - The storage permission of Android 10 and older is asked only for Downloads.
+- A new file never replaces one that is already there: if its name is taken, it gets the first free
+  `name (1).ext`, `name (2).ext`, and so on (`DownloadUtils.uniqueFileName`). The names already there are the
+  files of the Downloads directory (and MediaStore Downloads on Android 11+), or the children of the chosen
+  folder. Before Android 11 the file is created with `createNewFile`, which fails if it appeared meanwhile.
+  Downloads run on threads of their own, so new files are named and created one at a time.
+- A download that is resumed or started again in its file reopens that file (`download.filepath`) and keeps
+  its name.
 - A document is created with the type of its extension (providers add the extension of the type to other
   names) and loses resuming when its provider gives no seekable file.
 - `Download.filepath` is one of three kinds, told by the path and not by the version of Android
