@@ -182,16 +182,22 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 - Prepare a release by bumping `versionCode`/`versionName` in `app/build.gradle.kts` and adding a
   `## <version>` section to `CHANGELOG.md`.
 - Releases use the manual `.github/workflows/release.yml` workflow (`workflow_dispatch` with a `version`
-  and a release type, `release` or `pre-release`). It:
-  1. builds and signs the release: `./gradlew assembleGenericRelease`;
-  2. renames the APK to `simple-browser-<version>-generic.apk`;
-  3. extracts the notes of that version from `CHANGELOG.md` into `RELEASE_NOTES.md`;
-  4. publishes the GitHub release `v<version>` with `softprops/action-gh-release@v3`, using
-     `RELEASE_NOTES.md` as the body;
-  5. when the release type is `release`, regenerates `latest_version.json` from
-     `versionCode`/`versionName` and the notes, then commits and pushes it together with
-     `RELEASE_NOTES.md` (skipped for `pre-release`).
-- So `latest_version.json` and `RELEASE_NOTES.md` are written by the workflow, not by hand.
+  and a release type, `release` or `pre-release`), which runs from `master` with concurrency protection. It:
+  1. validates `version` format, checks it matches `versionName` in `app/build.gradle.kts`, checks that the
+     tag `v<version>` does not exist, rejects pre-release strings on `release`, and requires a non-empty
+     `## <version>` section in `CHANGELOG.md` (written transiently to `${RUNNER_TEMP}/RELEASE_NOTES.md`);
+  2. runs unit tests and lint (`:adblock:testDebugUnitTest`, `:app:common:testDebugUnitTest`,
+     `:app:testGenericDebugUnitTest`, `:app:lintGenericDebug`);
+  3. decodes the keystore to `${RUNNER_TEMP}/keystore.jks` (always removed afterwards), builds and signs
+     `./gradlew :app:assembleGenericRelease`, and verifies the signature with `apksigner verify`;
+  4. renames `app-generic-release.apk` to `simple-browser-<version>-generic.apk` and generates
+     `simple-browser-<version>-generic.apk.sha256`;
+  5. publishes the GitHub release `v<version>` with `softprops/action-gh-release@v3`
+     (`fail_on_unmatched_files: true`), uploading the APK and `.sha256`;
+  6. when the release type is `release`, regenerates `latest_version.json` from
+     `versionCode`/`versionName` and the extracted notes, then commits and pushes it to `master` with
+     rebase-and-retry (skipped for `pre-release`).
+- So `latest_version.json` is written by the workflow, not by hand, and `RELEASE_NOTES.md` is not committed.
 - The app reads `latest_version.json` from `master` on GitHub, so changes to it go live once pushed.
 - The channel has a single `url` (the generic APK), `minAPI` 24 and no `urls`.
 - Store changelogs for releases live in `metadata/en-US/changelogs/` (F-Droid style).

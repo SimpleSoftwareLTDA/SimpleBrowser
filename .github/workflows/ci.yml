@@ -26,17 +26,27 @@ jobs:
           distribution: 'temurin'
           cache: 'gradle'
 
+      - name: Cache Android SDK
+        id: android-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/android-sdk
+          key: android-sdk-${{ runner.os }}-clt11076708-p37.1-bt36.0.0
+
       - name: Setup Android SDK
         shell: bash
         run: |
-          export ANDROID_HOME="${RUNNER_TEMP}/android-sdk"
-          export ANDROID_SDK_ROOT="${ANDROID_HOME}"
-          mkdir -p "${ANDROID_HOME}/cmdline-tools/latest"
-          curl -fsSL -o clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -q -o clt.zip -d "${ANDROID_HOME}/cmdline-tools"
-          mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools/"* "${ANDROID_HOME}/cmdline-tools/latest/"
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" "platform-tools" >/dev/null
+          set -euo pipefail
+          ANDROID_HOME="${RUNNER_TEMP}/android-sdk"
+          if [ "${{ steps.android-sdk-cache.outputs.cache-hit }}" != "true" ]; then
+            mkdir -p "${ANDROID_HOME}/cmdline-tools/latest"
+            curl -fsSL -o "${RUNNER_TEMP}/clt.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q -o "${RUNNER_TEMP}/clt.zip" -d "${ANDROID_HOME}/cmdline-tools"
+            mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools/"* "${ANDROID_HOME}/cmdline-tools/latest/"
+            rm -f "${RUNNER_TEMP}/clt.zip"
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" "platform-tools" >/dev/null
+          fi
           echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "$GITHUB_ENV"
 
