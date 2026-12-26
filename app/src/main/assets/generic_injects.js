@@ -77,3 +77,92 @@ if (!window.tvBroImeListener) {
         }, 100);
     }, true);
 }
+
+// Embedded video iframes: let the player go fullscreen. A player inside an iframe can only enter fullscreen
+// when the iframe allows it, with the allowfullscreen attribute or with fullscreen in its allow list.
+(function() {
+    if (window.simpleBrowserVideoIframeFullscreen) return;
+    window.simpleBrowserVideoIframeFullscreen = true;
+
+    var VIDEO_HOSTS = [
+        "youtube.com", "youtube-nocookie.com", "youtu.be", "vimeo.com", "dailymotion.com", "dai.ly",
+        "twitch.tv", "vk.com", "vkvideo.ru", "rutube.ru", "ok.ru", "coub.com", "kinescope.io",
+        "streamable.com", "wistia.com", "wistia.net", "loom.com", "bilibili.com"
+    ];
+    var PLAYER_PATH = /(^|\/)(embed|embeds|player|video|videos)(\/|$)/i;
+
+    function hostIsVideoSite(host) {
+        host = host.toLowerCase();
+        for (var i = 0; i < VIDEO_HOSTS.length; i++) {
+            var known = VIDEO_HOSTS[i];
+            if (host === known || host.slice(-(known.length + 1)) === "." + known) return true;
+        }
+        return false;
+    }
+
+    function isVideoIframe(frame) {
+        var src = frame.getAttribute("src") || "";
+        // a lazy loaded iframe keeps a placeholder in src and the real address in data-src
+        if (!src || src === "about:blank" || src.slice(0, 5).toLowerCase() === "data:") {
+            src = frame.getAttribute("data-src") || "";
+        }
+        if (!src || src === "about:blank") return false;
+        var url;
+        try {
+            url = new URL(src, document.baseURI);
+        } catch (e) {
+            return false;
+        }
+        return hostIsVideoSite(url.hostname) || PLAYER_PATH.test(url.pathname);
+    }
+
+    function featureName(directive) {
+        return directive.replace(/^\s+|\s+$/g, "").split(/\s+/)[0].toLowerCase();
+    }
+
+    function allowVideoFullscreen(frame) {
+        if (!isVideoIframe(frame)) return;
+        if (!frame.hasAttribute("allowfullscreen")) frame.setAttribute("allowfullscreen", "");
+        var allow = frame.getAttribute("allow") || "";
+        var directives = [];
+        var names = {};
+        var parts = allow.split(";");
+        for (var i = 0; i < parts.length; i++) {
+            var directive = parts[i].replace(/^\s+|\s+$/g, "");
+            if (!directive) continue;
+            directives.push(directive);
+            names[featureName(directive)] = true;
+        }
+        var missing = [];
+        if (!names["fullscreen"]) missing.push("fullscreen");
+        if (!names["autoplay"]) missing.push("autoplay");
+        // rewrite only when something is missing, so a patched iframe is left as it is
+        if (missing.length) frame.setAttribute("allow", directives.concat(missing).join("; "));
+    }
+
+    function applyTo(node) {
+        // the document itself (nodeType 9) is scanned for the iframes already in the page
+        if (!node || (node.nodeType !== 1 && node.nodeType !== 9)) return;
+        if (node.tagName === "IFRAME") allowVideoFullscreen(node);
+        if (!node.querySelectorAll) return;
+        var frames = node.querySelectorAll("iframe");
+        for (var i = 0; i < frames.length; i++) allowVideoFullscreen(frames[i]);
+    }
+
+    applyTo(document);
+
+    if (typeof MutationObserver !== "undefined") {
+        // only src and data-src changes are watched besides inserted nodes: the attributes written above
+        // never trigger this observer again
+        new MutationObserver(function(records) {
+            for (var i = 0; i < records.length; i++) {
+                var record = records[i];
+                if (record.type === "attributes") {
+                    if (record.target.tagName === "IFRAME") allowVideoFullscreen(record.target);
+                    continue;
+                }
+                for (var j = 0; j < record.addedNodes.length; j++) applyTo(record.addedNodes[j]);
+            }
+        }).observe(document, {childList: true, subtree: true, attributes: true, attributeFilter: ["src", "data-src"]});
+    }
+})();
