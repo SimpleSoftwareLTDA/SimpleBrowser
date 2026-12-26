@@ -209,7 +209,7 @@ class PlayerScreenView @JvmOverloads constructor(
         )
         saved.trackSelection?.let(player::setTrackSelection)
         //the speed of the suspended video, which may be the normal one while another speed is kept for new videos
-        if (saved.speed != player.speed) player.setSpeed(saved.speed)
+        if (saved.speed != player.speed) player.restoreSpeed(saved.speed)
         if (saved.looping) player.looping = true
         vb.vPlayer.player = player.exoPlayer
         stateJob?.cancel()

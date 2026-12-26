@@ -87,6 +87,18 @@ class NativePlayerSpeedPreferenceTest {
     }
 
     @Test
+    fun restoringTheSpeedOfASuspendedVideoDoesNotChangeTheKeptSpeed() {
+        player.open(localVideo("a.mp4"), cookies = null)
+        player.setSpeed(1.5f)
+        //as PlayerScreenView restores a video suspended at the normal speed
+        player.restoreSpeed(1f)
+        assertEquals(1f, player.speed)
+        assertEquals(1.5f, config.playerPlaybackSpeed)
+        player.open(localVideo("b.mp4"), cookies = null)
+        assertEquals(1.5f, player.speed)
+    }
+
+    @Test
     fun aSpeedChosenWithoutAnOpenVideoIsNotKept() {
         player.setSpeed(2f)
         assertNull(config.playerPlaybackSpeed)

@@ -200,6 +200,14 @@ class NativePlayer(
         if (speed in PlayerTracks.SPEEDS) AppContext.provideConfig().playerPlaybackSpeed = speed
     }
 
+    /**
+     * Sets the speed of the open video only, without keeping it for the next videos: for a video restored after
+     * the activity stopped ([PlayerScreenView] restores the speed it had)
+     */
+    fun restoreSpeed(speed: Float) {
+        player?.setPlaybackSpeed(speed)
+    }
+
     /** The video starts again from the beginning when it ends; off for each video [open]ed */
     var looping: Boolean
         get() = player?.repeatMode == Player.REPEAT_MODE_ONE
