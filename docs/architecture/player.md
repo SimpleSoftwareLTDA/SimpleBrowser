@@ -22,6 +22,13 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
   `setHandleAudioBecomingNoisy(true)`).
 - **Low-RAM devices:** on `ActivityManager.isLowRamDevice` it uses a bounded `DefaultLoadControl`
   (10 s min, 20 s max, 2 s for playback, 4 s after rebuffer, about 24 MB target buffer, no back buffer).
+- **Playback position:** `PlaybackPositions` keeps where each video stopped in the `playback_positions`
+  preferences: saved every 5 s while it plays and when it pauses, stops or is released, only from 5 s on, and
+  removed when it ends or reaches 95% of its duration; live streams are not saved. A video opened from the
+  beginning goes on from its saved position (checked against the duration once it is known). A video is known
+  by the host of its page and the title of its frame, else by the address of the page or of the video; only the
+  100 videos used last are kept. The incognito process keeps none. A player restored after the activity stopped
+  goes back to the position it stopped at.
 - Each `NativePlayer` has its own MediaSession id (`SESSION_ID-<n>`), so two players open at the same time
   do not collide.
 

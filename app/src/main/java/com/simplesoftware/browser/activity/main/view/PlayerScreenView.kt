@@ -206,6 +206,8 @@ class PlayerScreenView @JvmOverloads constructor(
             startPosition = saved.position,
             ownFrameRate = matchFrameRate,
             playWhenReady = false,
+            //the position it stopped at, not the one saved for the video
+            resumeSaved = false,
         )
         saved.trackSelection?.let(player::setTrackSelection)
         if (saved.speed != 1f) player.setSpeed(saved.speed)
