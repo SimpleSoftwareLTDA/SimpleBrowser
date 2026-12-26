@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
+import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.utils.ExternalVideoPlayer
 import com.simplesoftware.browser.webengine.MediaState
 import com.simplesoftware.browser.webengine.PageVideo
@@ -108,6 +109,9 @@ class NativePlayer(
         player.addListener(listener)
         val item = MediaItem.Builder().setUri(video.url).setMimeType(mimeType(video.kind)).build()
         player.setMediaItem(item, (startPosition * 1000).toLong().coerceAtLeast(0))
+        //the speed the user chose last, for this video and the next ones
+        val speed = PlayerTracks.supportedSpeed(AppContext.provideConfig().playerPlaybackSpeed)
+        if (speed != PlayerTracks.NORMAL_SPEED) player.setPlaybackSpeed(speed)
         player.playWhenReady = playWhenReady
         player.prepare()
         startSession()
@@ -189,7 +193,18 @@ class NativePlayer(
         player.trackSelectionParameters = parameters.build()
     }
 
+    /** Sets the speed of the open video and keeps it ([PlayerTracks.SPEEDS]) for the videos opened afterwards */
     fun setSpeed(speed: Float) {
+        val player = player ?: return
+        player.setPlaybackSpeed(speed)
+        if (speed in PlayerTracks.SPEEDS) AppContext.provideConfig().playerPlaybackSpeed = speed
+    }
+
+    /**
+     * Sets the speed of the open video only, without keeping it for the next videos: for a video restored after
+     * the activity stopped ([PlayerScreenView] restores the speed it had)
+     */
+    fun restoreSpeed(speed: Float) {
         player?.setPlaybackSpeed(speed)
     }
 

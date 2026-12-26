@@ -44,7 +44,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
     (`PlayerScreenView.dispatchPlayerKey()` takes Up before the `VideoModeController` and calls
     `VideoModeController.peek()`).
 - The menu (`PlayerTracks`, in a `PopupMenuView` of the player) has:
-  - the quality, the audio track, the subtitles and the speed;
+  - the quality, the audio track, the subtitles and the speed (the speed chosen last is kept in
+    `Config.playerPlaybackSpeed` and applied when the next video opens, `NativePlayer.open`; a missing or
+    unsupported value means the normal speed, `PlayerTracks.supportedSpeed`);
   - the aspect ratio of the video (`PlayerScreenView.AspectRatio`: Fit, Fill or Zoom, applied to the
     `resizeMode` of the `PlayerView`, Fit for each video);
   - the repeat of the video (`NativePlayer.looping`, off for each video, not for live streams).
