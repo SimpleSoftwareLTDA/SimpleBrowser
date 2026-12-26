@@ -133,7 +133,8 @@ class NativePlayer(
             val resumeMs = PlaybackPositions.resumePosition(positions.load(video), durationMs)
             if (resumeMs != null) {
                 startMs = resumeMs
-                if (durationMs == null) uncheckedResumeMs = resumeMs
+                //checked against the duration of the player once it is known, even if the page gave one
+                uncheckedResumeMs = resumeMs
             }
         }
         player.setMediaItem(item, startMs)
@@ -245,7 +246,10 @@ class NativePlayer(
     }
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = update()
+        override fun onEvents(player: Player, events: Player.Events) {
+            checkRestoredPosition()
+            update()
+        }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             stopPeriodicSave()
@@ -283,6 +287,16 @@ class NativePlayer(
             PlaybackPositions.Update.REMOVE -> positions.remove(video)
             PlaybackPositions.Update.KEEP -> {}
         }
+    }
+
+    /** Checks a restored position as soon as the duration of the player is known, not only at the next save */
+    private fun checkRestoredPosition() {
+        if (uncheckedResumeMs == null) return
+        val player = player ?: return
+        val live = player.isCurrentMediaItemLive
+        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 && !live }
+        if (durationMs == null && !live) return
+        checkResume(player, player.currentPosition, durationMs, live)
     }
 
     /** A restored position past the end or in the watched part of the video starts it again from the beginning */

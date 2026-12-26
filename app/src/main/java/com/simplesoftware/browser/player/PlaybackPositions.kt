@@ -11,9 +11,11 @@ import org.json.JSONArray
  * again. The positions live in a [SharedPreferences] file of their own, one entry per video, and only the
  * [MAX_ENTRIES] videos used last are kept.
  *
- * A video is known by the host of its page and the title of its frame, which stay the same when the address of
- * the stream changes (signed or expiring addresses of a CDN). When the host or the title is missing, the address
- * of the page, else the address of the video, is used instead.
+ * A video is known by the host of its page, the address of its frame without the fragment, the title of its
+ * frame and the path of its address without the query, which stay the same when the address of the stream
+ * changes only in its query (signed or expiring addresses of a CDN). The address of the frame and the path
+ * tell apart two videos of the same frame, or of different pages with the same title. When the host or the
+ * title is missing, the address of the page, else the address of the video, is used instead.
  */
 class PlaybackPositions(private val prefs: SharedPreferences) {
     /** What to do with the saved position of a video at [positionMs] */
@@ -78,11 +80,24 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
             val host = hostOf(pageUrl) ?: hostOf(video.url)
             val title = video.title?.trim()?.takeIf { it.isNotEmpty() }
             return when {
-                host != null && title != null -> "host-title:$host|$title"
+                host != null && title != null ->
+                    "host-title:$host|${pageUrl?.let(::pageOf) ?: ""}|$title|${pathOf(video.url)}"
                 pageUrl != null -> "page:$pageUrl"
                 else -> "media:${video.url}"
             }
         }
+
+        /** The address of the frame without its fragment, its scheme and host in lower case */
+        private fun pageOf(pageUrl: String): String {
+            val page = pageUrl.substringBefore('#')
+            val schemeEnd = page.indexOf("://")
+            if (schemeEnd < 0) return page
+            val authorityEnd = page.indexOf('/', schemeEnd + 3).takeIf { it >= 0 } ?: page.length
+            return page.substring(0, authorityEnd).lowercase() + page.substring(authorityEnd)
+        }
+
+        /** The address of the video without its query and fragment: the part a signed address keeps */
+        private fun pathOf(url: String): String = url.substringBefore('#').substringBefore('?')
 
         /**
          * Live streams are not saved. A video that ended, or reached [WATCHED_FRACTION] of its duration, is

@@ -34,17 +34,31 @@ class PlaybackPositionsTest {
     // Keys
 
     @Test
-    fun keyIsTheHostOfThePageAndTheTitle() {
-        assertEquals("host-title:www.example.com|Episode 1", PlaybackPositions.keyOf(video()))
-        //the address of the stream may change (signed CDN addresses), the key does not
-        assertEquals(PlaybackPositions.keyOf(video()), PlaybackPositions.keyOf(video(url = "https://other-cdn.example.org/x.m3u8?sig=2")))
+    fun keyIsTheHostOfThePageTheFrameTheTitleAndThePathOfTheVideo() {
+        assertEquals(
+            "host-title:www.example.com|https://www.example.com/watch/1|Episode 1|https://cdn.example.net/v/abc.mp4",
+            PlaybackPositions.keyOf(video()),
+        )
+        //the query of the stream may change (signed CDN addresses), the key does not; nor does the fragment
+        assertEquals(PlaybackPositions.keyOf(video()), PlaybackPositions.keyOf(video(url = "https://cdn.example.net/v/abc.mp4?sig=2&e=3")))
+        assertEquals(PlaybackPositions.keyOf(video()), PlaybackPositions.keyOf(video(url = "https://cdn.example.net/v/abc.mp4#t=10")))
+        //the fragment of the frame does not count
+        assertEquals(PlaybackPositions.keyOf(video()), PlaybackPositions.keyOf(video(pageUrl = "https://www.example.com/watch/1#comments")))
         //the host is case-insensitive, the title is trimmed
         assertEquals(PlaybackPositions.keyOf(video()), PlaybackPositions.keyOf(video(title = " Episode 1 ", pageUrl = "https://WWW.Example.com/watch/1")))
     }
 
     @Test
+    fun videosOfTheSameFrameOrWithTheSameTitleHaveDifferentKeys() {
+        //two videos of the same frame share its title
+        assertTrue(PlaybackPositions.keyOf(video()) != PlaybackPositions.keyOf(video(url = "https://cdn.example.net/v/other.mp4")))
+        //two pages of the same host with the same title, and the same path of the video
+        assertTrue(PlaybackPositions.keyOf(video()) != PlaybackPositions.keyOf(video(pageUrl = "https://www.example.com/watch/2")))
+    }
+
+    @Test
     fun keyUsesTheHostOfTheVideoWithoutAPage() {
-        assertEquals("host-title:cdn.example.net|Episode 1", PlaybackPositions.keyOf(video(pageUrl = null)))
+        assertEquals("host-title:cdn.example.net||Episode 1|https://cdn.example.net/v/abc.mp4", PlaybackPositions.keyOf(video(pageUrl = null)))
     }
 
     @Test
