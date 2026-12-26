@@ -1,4 +1,6 @@
-- Improved the built-in Android TV video player: audio focus handling, keeping the screen on only during active playback, a live autoplay setting, Media3 `MediaSession` integration for remote and media keys, D-pad Up to show the seek bar without pausing, and an Aspect Ratio selector (`Fit`, `Fill`, `Zoom`) in the player menu with 16 translations.
-- Optimized memory and performance: fixed WebView teardown and cache leaks, tuned the TV player lifecycle and low-RAM buffers, improved memory trimming, optimized ad-block updates, startup database ordering, home favicons, element hiding, and TV pre-draw, started the WebView asynchronously, and lazy-inflated heavy screens.
-- Restored the upstream license text and added license and third-party notices in About.
-- Expanded the deterministic unit test suite (861 tests), resolved all Android Lint errors, and removed dead `HardwareCodecs` code.
+- Added Baseline Profile and Startup Profile generation and bundled the generated profiles in `app/src/main/generated/baselineProfiles/`.
+- Flattened the TV layout, optimized tab strip binding, deferred saves through `SerialWriteQueue`, and added Perfetto trace sections.
+- Optimized memory and bitmaps in `ChannelPosters`, `ChannelSources`, and `FaviconsPool`; removed deprecated `MODE_MULTI_PROCESS`; cancelled the cursor `ValueAnimator`; and marked `WebViewEx.currentOriginalUrl` `@Volatile`.
+- Fixed Kotlin, coroutine, lifecycle, runtime safety, and local network hostname handling (PR #30).
+- Fixed WebView, cursor, and intent stability issues: desktop User-Agent metadata on Fire OS, mixed content compatibility mode, detached cursor long-press, multi-file uploads, malformed external intents, and thumbnail capture on detached tabs (PR #53).
+- Removed dead commented-out code, updated comments, and expanded the unit test suite.
