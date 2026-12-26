@@ -3,6 +3,7 @@ package com.simplesoftware.browser.data
 import android.util.LruCache
 import com.simplesoftware.browser.model.HostConfig
 import com.simplesoftware.browser.model.dao.HostsDao
+import com.simplesoftware.browser.webengine.SiteView
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -21,7 +22,7 @@ class HostConfigRepository(private val dao: HostsDao) {
      * threads when requests start, before a config of the page's host could be loaded, so all are in memory.
      */
     private val adBlockSettings = ConcurrentHashMap<String, Boolean>()
-    private val desktopViewSettings = ConcurrentHashMap<String, Boolean>()
+    private val siteViewSettings = ConcurrentHashMap<String, SiteView>()
     @Volatile
     private var siteSettingsLoaded = false
 
@@ -45,12 +46,15 @@ class HostConfigRepository(private val dao: HostsDao) {
         reload(host)
     }
 
-    /** Loads [adBlockSetting]s and [desktopViewSetting]s, once */
+    /** Loads [adBlockSetting]s and [siteViewSetting]s, once */
     suspend fun loadSiteSettings() {
         if (siteSettingsLoaded) return
         //settings changed while loading are newer
         dao.adBlockSettings().forEach { adBlockSettings.putIfAbsent(it.hostName, it.adblock) }
-        dao.desktopViewSettings().forEach { desktopViewSettings.putIfAbsent(it.hostName, it.desktopView) }
+        dao.siteViewSettings().forEach { setting ->
+            //a view of a newer version is no setting
+            SiteView.ofCode(setting.siteView)?.let { siteViewSettings.putIfAbsent(setting.hostName, it) }
+        }
         siteSettingsLoaded = true
     }
 
@@ -71,18 +75,18 @@ class HostConfigRepository(private val dao: HostsDao) {
     }
 
     /**
-     * The site view setting of the host (true: desktop); null if it has none (or [loadSiteSettings] was
-     * not done yet). Can be called from any thread.
+     * The site view setting of the host; null if it has none (or [loadSiteSettings] was not done yet).
+     * Can be called from any thread.
      */
-    fun desktopViewSetting(host: String): Boolean? = desktopViewSettings[host]
+    fun siteViewSetting(host: String): SiteView? = siteViewSettings[host]
 
     /**
-     * Sets the site view of the host, null to follow the default. [desktopViewSetting] gives the new value
+     * Sets the site view of the host, null to follow the default. [siteViewSetting] gives the new value
      * right away, before the write is done.
      */
-    suspend fun setDesktopView(host: String, desktopView: Boolean?) {
-        if (desktopView == null) desktopViewSettings.remove(host) else desktopViewSettings[host] = desktopView
-        dao.setDesktopView(host, desktopView)
+    suspend fun setSiteView(host: String, siteView: SiteView?) {
+        if (siteView == null) siteViewSettings.remove(host) else siteViewSettings[host] = siteView
+        dao.setSiteView(host, siteView?.code)
         reload(host)
     }
 

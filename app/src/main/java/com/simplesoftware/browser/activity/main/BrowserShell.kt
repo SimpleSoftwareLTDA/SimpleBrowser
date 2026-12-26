@@ -142,7 +142,7 @@ interface BrowserShell {
         fun toggleSiteAdBlock()
         /** Lets the user choose the popup blocking level of the current site */
         fun choosePopupBlockLevel()
-        /** Lets the user choose the site view (desktop or mobile) of the current site; the page reloads */
+        /** Lets the user choose the site view of the current site; the page reloads */
         fun chooseSiteView()
         /** Asks whether to clear the cookies, stored data and cache of the current site; the page reloads */
         fun clearSiteData()

@@ -24,7 +24,7 @@ import com.simplesoftware.browser.common.R as CommonR
 /**
  * The settings of the site of the current page: its host and the state of its connection, ad blocking
  * (On/Off with the ads blocked on the page), the popup blocking level (with the pop-ups blocked), the site
- * view (desktop or mobile) and, apart at the bottom, Clear site data. Its variant (the `siteSettingsVariant`
+ * view (desktop, tablet or mobile) and, apart at the bottom, Clear site data. Its variant (the `siteSettingsVariant`
  * attribute) says where it is: the TV site panel, the phone site sheet (the same parts in sections, at
  * touch sizes), or the site section of the phone menu sheet (a header that opens the site sheet, rows
  * without icons, no Clear site data).
@@ -37,7 +37,7 @@ class SiteSettingsView @JvmOverloads constructor(
         fun toggleAdBlock()
         /** Opens the popup blocking levels */
         fun choosePopupBlockLevel()
-        /** Opens the choice of the site view, desktop or mobile; the page reloads */
+        /** Opens the choice of the site view; the page reloads */
         fun chooseSiteView()
         /** Asks whether to clear the data of the site; the page reloads */
         fun clearSiteData()
@@ -98,7 +98,7 @@ class SiteSettingsView @JvmOverloads constructor(
         val siteView = if (state.siteViewAvailable) VISIBLE else GONE
         vb.vSiteViewSeparator.visibility = siteView
         vb.llSiteView.visibility = siteView
-        vb.tvSiteViewValue.text = resources.getStringArray(R.array.site_views)[siteViewPosition(state.desktopView)]
+        vb.tvSiteViewValue.text = resources.getStringArray(R.array.site_views)[siteViewPosition(state.siteView)]
         vb.tvSiteViewCaption.setText(if (state.siteViewIsDefault) R.string.site_view_default else R.string.site_view_of_site)
         val clearData = if (state.siteDataClearable && variant != Variant.MENU) VISIBLE else GONE
         //the site sheet sets it apart in a section of its own instead

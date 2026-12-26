@@ -10,6 +10,7 @@ import com.simplesoftware.browser.webengine.WebEngine
 import com.simplesoftware.browser.webengine.WebEngineProvider
 import com.simplesoftware.browser.webengine.WebEngineProviderCallback
 import com.simplesoftware.browser.webengine.WebEngineCallbacks
+import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.webengine.SiteViewSupport
 
 /**
@@ -36,7 +37,7 @@ class FakeWebEngine(val tab: BrowserTab) : WebEngine, SiteViewSupport {
     var parent: ViewGroup? = null
     var engineView: View? = null
     var canGoBackValue = false
-    override var desktopView = false
+    override var view = SiteView.MOBILE
     override var userAgentOverride: String? = null
 
     override val url: String? get() = loadedUrls.lastOrNull()

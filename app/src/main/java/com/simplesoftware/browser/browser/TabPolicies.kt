@@ -3,6 +3,7 @@ package com.simplesoftware.browser.browser
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.webengine.EnginePolicies
+import com.simplesoftware.browser.webengine.SiteView
 
 /**
  * Content blocking decisions for the engine of one tab (requests are checked by the global
@@ -26,5 +27,5 @@ class TabPolicies(
         return PopupBlockPolicy.shouldBlockNewWindow(hostConfig?.popupBlockLevel, dialog, userGesture)
     }
 
-    override fun isDesktopView(url: String): Boolean = controller.isDesktopView(url)
+    override fun siteViewOf(url: String): SiteView = controller.siteViewOf(url)
 }

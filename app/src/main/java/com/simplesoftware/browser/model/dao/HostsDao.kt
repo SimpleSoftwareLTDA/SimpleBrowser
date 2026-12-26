@@ -15,9 +15,10 @@ interface HostsDao {
     )
 
     /** The site view setting of a host that has one */
-    data class DesktopViewSetting(
+    data class SiteViewSetting(
         @ColumnInfo(name = "host_name") val hostName: String,
-        @ColumnInfo(name = "desktop_view") val desktopView: Boolean
+        /** [com.simplesoftware.browser.webengine.SiteView.code] */
+        @ColumnInfo(name = "desktop_view") val siteView: Int
     )
 
     @Query("SELECT * FROM hosts WHERE host_name = :name")
@@ -27,7 +28,7 @@ interface HostsDao {
     suspend fun adBlockSettings(): List<AdBlockSetting>
 
     @Query("SELECT host_name, desktop_view FROM hosts WHERE desktop_view IS NOT NULL")
-    suspend fun desktopViewSettings(): List<DesktopViewSetting>
+    suspend fun siteViewSettings(): List<SiteViewSetting>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(item: HostConfig): Long
@@ -41,8 +42,8 @@ interface HostsDao {
     @Query("UPDATE hosts SET adblock = :adblock WHERE host_name = :host")
     suspend fun updateAdBlock(host: String, adblock: Boolean?)
 
-    @Query("UPDATE hosts SET desktop_view = :desktopView WHERE host_name = :host")
-    suspend fun updateDesktopView(host: String, desktopView: Boolean?)
+    @Query("UPDATE hosts SET desktop_view = :siteView WHERE host_name = :host")
+    suspend fun updateSiteView(host: String, siteView: Int?)
 
     @Transaction
     suspend fun setPopupBlockLevel(host: String, level: Int?) {
@@ -63,8 +64,8 @@ interface HostsDao {
     }
 
     @Transaction
-    suspend fun setDesktopView(host: String, desktopView: Boolean?) {
+    suspend fun setSiteView(host: String, siteView: Int?) {
         insertIfAbsent(HostConfig(host))
-        updateDesktopView(host, desktopView)
+        updateSiteView(host, siteView)
     }
 }

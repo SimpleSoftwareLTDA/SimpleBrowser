@@ -41,7 +41,7 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - The emulator is a finger (`TouchEmulator`) or a mouse (`MouseEmulator`: hover, primary button press and
   release with the `ACTION_BUTTON_PRESS`/`RELEASE` events WebView needs, wheel scrolling of the element
   under the cursor), chosen by `CursorDrawerDelegate.pointerMode`.
-- The engine sets the mouse for pages in the desktop view (`SiteViewSupport.desktopView`).
+- The engine sets the mouse for pages in a wide view, desktop or tablet (`SiteViewSupport.view`).
 - The cursor surface is a `PointerTarget` (`CursorLayout`): synthetic hover and wheel events skip its D-pad
   adapter, and it gives the pixels of one wheel click of its engine.
 - Switching the mode or turning the cursor off cancels the press and the hover in flight.

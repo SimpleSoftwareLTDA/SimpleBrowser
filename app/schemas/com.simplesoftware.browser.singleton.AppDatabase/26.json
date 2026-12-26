@@ -368,7 +368,7 @@
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "desktopView",
+            "fieldPath": "siteView",
             "columnName": "desktop_view",
             "affinity": "INTEGER"
           }
