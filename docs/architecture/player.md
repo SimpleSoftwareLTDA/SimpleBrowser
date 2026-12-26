@@ -22,6 +22,14 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
   `setHandleAudioBecomingNoisy(true)`).
 - **Low-RAM devices:** on `ActivityManager.isLowRamDevice` it uses a bounded `DefaultLoadControl`
   (10 s min, 20 s max, 2 s for playback, 4 s after rebuffer, about 24 MB target buffer, no back buffer).
+- **Playback position:** `PlaybackPositions` keeps where each video stopped in the `playback_positions`
+  preferences: saved every 5 s while it plays and when it pauses, stops or is released, only from 5 s on, and
+  removed when it ends or reaches 95% of its duration; live streams are not saved. A video opened from the
+  beginning goes on from its saved position (checked against the duration once it is known). A video is known
+  by the host of its page, the address of its frame without the fragment, the title of its frame and the path
+  of its address without the query, else by the address of the page or of the video; only the 100 videos used
+  last are kept. The incognito process keeps none. A player restored after the activity stopped
+  goes back to the position it stopped at.
 - Each `NativePlayer` has its own MediaSession id (`SESSION_ID-<n>`), so two players open at the same time
   do not collide.
 - **Retry after errors:** `PlaybackRetryPolicy` decides. After an error that a new attempt can fix (a
@@ -52,7 +60,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
     (`PlayerScreenView.dispatchPlayerKey()` takes Up before the `VideoModeController` and calls
     `VideoModeController.peek()`).
 - The menu (`PlayerTracks`, in a `PopupMenuView` of the player) has:
-  - the quality, the audio track, the subtitles and the speed;
+  - the quality, the audio track, the subtitles and the speed (the speed chosen last is kept in
+    `Config.playerPlaybackSpeed` and applied when the next video opens, `NativePlayer.open`; a missing or
+    unsupported value means the normal speed, `PlayerTracks.supportedSpeed`);
   - the aspect ratio of the video (`PlayerScreenView.AspectRatio`: Fit, Fill or Zoom, applied to the
     `resizeMode` of the `PlayerView`, Fit for each video);
   - the repeat of the video (`NativePlayer.looping`, off for each video, not for live streams).
@@ -114,3 +124,6 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
 - `PlayerScreenViewTest`: opening and closing, Back, the title and caption, the menu and Back, the media
   keys, the error panel and opening the video in another app.
 - `PlayerScreenViewSessionTest`, `FrameRateSwitcherTest`, `PlaybackScreenOnTest`, `NativePlayerTest`.
+- `PlaybackPositionsTest`: the key of a video, what is saved, forgotten and resumed, and the cap of 100 videos.
+- `NativePlayerPositionsTest`: opening at the saved position, and checking it against the duration.
+- `PlaybackRetryPolicyTest` and `NativePlayerRetryTest`: which errors are tried again, the delays, and the attempts.

@@ -294,6 +294,19 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         parent.removeAllViews()
         parent.addView(cursorLayout)
         onResume()
+        takeFocusIfWindowHasNone(cursorLayout)
+    }
+
+    /**
+     * On some TVs no view of the window has focus right after startup, and the first D-pad press is spent
+     * only giving focus to the page. The page takes the focus when the window has none; when another view
+     * (the menu, a dialog, the URL bar) holds it, that view keeps it.
+     */
+    private fun takeFocusIfWindowHasNone(cursorLayout: CursorLayout) {
+        val webView = webView ?: return
+        if (!cursorLayout.isAttachedToWindow) return
+        if (cursorLayout.rootView.findFocus() != null) return
+        webView.requestFocus()
     }
 
     override fun onDetachFromWindow(completely: Boolean, destroyTab: Boolean) {
@@ -332,10 +345,14 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 
     override fun onLongPress(x: Int, y: Int) {
         webView?.let {
-            it.evaluateJavascript(Scripts.LONG_PRESS_SCRIPT) { href ->
+            // the cursor position is in pixels of the cursor surface; the WebView fills that surface
+            val script = Scripts.longPressScript(x, y, it.width, it.height)
+            it.evaluateJavascript(script) { href ->
                 val linkUrl = if (href == "null") null else href
+                //the page URL is not known yet before the first load: pass null, as the touch long press does
+                //(`Uri?.toString()` would turn it into the text "null")
                 webViewCallback.onContextMenu(
-                    it.currentOriginalUrl.toString(),
+                    it.currentOriginalUrl?.toString(),
                     linkUrl, x, y
                 )
             }

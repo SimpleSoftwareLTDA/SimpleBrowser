@@ -17,10 +17,22 @@ import com.simplesoftware.browser.webengine.PageVideo
 object ExternalVideoPlayer {
     private const val EXTRA_TITLE = "title"
     private const val EXTRA_HEADERS_LIST = "headers"
+    /** The type any video player app takes */
+    private const val ANY_VIDEO_MIME_TYPE = "video/*"
 
-    /** @return false if no player app is installed */
-    fun open(context: Context, video: PageVideo, cookies: String?): Boolean =
-        DownloadFileActions.start(context, intent(video, cookies))
+    /**
+     * Opens the [video] with its own MIME type; if no player app takes that type, tries again with
+     * `video/\*` (players that play HLS or DASH streams often declare only `video/\*`).
+     * @return false if no player app is installed
+     */
+    fun open(context: Context, video: PageVideo, cookies: String?): Boolean {
+        val specific = intent(video, cookies)
+        if (DownloadFileActions.hasApp(context, specific)) return DownloadFileActions.start(context, specific)
+        if (video.mimeType.equals(ANY_VIDEO_MIME_TYPE, ignoreCase = true)) return false
+        val anyVideo = Intent(specific).setDataAndType(specific.data, ANY_VIDEO_MIME_TYPE)
+        if (!DownloadFileActions.hasApp(context, anyVideo)) return false
+        return DownloadFileActions.start(context, anyVideo)
+    }
 
     fun intent(video: PageVideo, cookies: String?): Intent {
         val headers = headers(video, cookies)

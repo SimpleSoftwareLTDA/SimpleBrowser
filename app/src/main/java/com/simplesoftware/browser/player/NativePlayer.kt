@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
+import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.utils.ExternalVideoPlayer
 import com.simplesoftware.browser.webengine.MediaState
 import com.simplesoftware.browser.webengine.PageVideo
@@ -41,6 +42,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class NativePlayer(
     private val context: Context,
     private val lowRam: Boolean = isLowRamDevice(context),
+    /** Where the positions of the videos are kept ([PlaybackPositions]); null keeps none (incognito) */
+    private val positions: PlaybackPositions? = defaultPositions(context),
 ) {
     /** What the screen of the player shows */
     data class State(
@@ -81,6 +84,18 @@ class NativePlayer(
     private var liveEdgeAfterError = false
     /** The user sought while an attempt was waiting: the attempt goes to that position, not to the error's */
     private var soughtWhileRetryPending = false
+    /** Saves the position every [PlaybackPositions.SAVE_INTERVAL_MS] while the video plays */
+    private val periodicSave = object : Runnable {
+        override fun run() {
+            savePosition()
+            if (player?.isPlaying == true) handler.postDelayed(this, PlaybackPositions.SAVE_INTERVAL_MS)
+        }
+    }
+    /**
+     * A position restored from [positions]: checked against the duration of the player once it is known, even if
+     * the page gave a duration, unless the user seeks before
+     */
+    private var uncheckedResumeMs: Long? = null
 
     /** The Media3 session of the open video, while the activity is resumed; null otherwise */
     val mediaSession: MediaSession? get() = session
@@ -94,7 +109,9 @@ class NativePlayer(
     /**
      * Plays [video] from [startPosition] seconds; [cookies]: of the engine, for the address of the video.
      * [ownFrameRate]: the app switches the mode of the display itself ([FrameRateSwitcher]), so the player does
-     * not ask the surface for the frame rate (Media3 does it where the switch is seamless)
+     * not ask the surface for the frame rate (Media3 does it where the switch is seamless).
+     * From the beginning ([startPosition] 0) it goes on from the position saved for this video, if there is one
+     * ([PlaybackPositions]); [resumeSaved] false never does (a player restored after the activity stopped)
      */
     fun open(
         video: PageVideo,
@@ -102,6 +119,7 @@ class NativePlayer(
         startPosition: Double = 0.0,
         ownFrameRate: Boolean = false,
         playWhenReady: Boolean = true,
+        resumeSaved: Boolean = true,
     ) {
         release()
         this.video = video
@@ -122,7 +140,20 @@ class NativePlayer(
         if (ownFrameRate) player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         player.addListener(listener)
         val item = MediaItem.Builder().setUri(video.url).setMimeType(mimeType(video.kind)).build()
-        player.setMediaItem(item, (startPosition * 1000).toLong().coerceAtLeast(0))
+        var startMs = (startPosition * 1000).toLong().coerceAtLeast(0)
+        if (startMs == 0L && resumeSaved && positions != null) {
+            val durationMs = video.duration?.takeIf { it > 0 }?.let { (it * 1000).toLong() }
+            val resumeMs = PlaybackPositions.resumePosition(positions.load(video), durationMs)
+            if (resumeMs != null) {
+                startMs = resumeMs
+                //checked against the duration of the player once it is known, even if the page gave one
+                uncheckedResumeMs = resumeMs
+            }
+        }
+        player.setMediaItem(item, startMs)
+        //the speed the user chose last, for this video and the next ones
+        val speed = PlayerTracks.supportedSpeed(AppContext.provideConfig().playerPlaybackSpeed)
+        if (speed != PlayerTracks.NORMAL_SPEED) player.setPlaybackSpeed(speed)
         player.playWhenReady = playWhenReady
         player.prepare()
         startSession()
@@ -176,11 +207,13 @@ class NativePlayer(
 
     fun pause() {
         player?.pause()
+        savePosition()
     }
 
     fun seekTo(position: Double) {
         val player = player ?: return
         if (pendingRetry != null) soughtWhileRetryPending = true
+        uncheckedResumeMs = null
         player.seekTo((position * 1000).toLong().coerceAtLeast(0))
     }
 
@@ -213,7 +246,18 @@ class NativePlayer(
         player.trackSelectionParameters = parameters.build()
     }
 
+    /** Sets the speed of the open video and keeps it ([PlayerTracks.SPEEDS]) for the videos opened afterwards */
     fun setSpeed(speed: Float) {
+        val player = player ?: return
+        player.setPlaybackSpeed(speed)
+        if (speed in PlayerTracks.SPEEDS) AppContext.provideConfig().playerPlaybackSpeed = speed
+    }
+
+    /**
+     * Sets the speed of the open video only, without keeping it for the next videos: for a video restored after
+     * the activity stopped ([PlayerScreenView] restores the speed it had)
+     */
+    fun restoreSpeed(speed: Float) {
         player?.setPlaybackSpeed(speed)
     }
 
@@ -229,6 +273,9 @@ class NativePlayer(
         cancelRetry()
         cancelStablePlayback()
         retryPolicy.reset()
+        savePosition()
+        stopPeriodicSave()
+        uncheckedResumeMs = null
         stopSession()
         player?.removeListener(listener)
         player?.release()
@@ -238,11 +285,77 @@ class NativePlayer(
     }
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = update()
+        override fun onEvents(player: Player, events: Player.Events) {
+            checkRestoredPosition()
+            update()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            onPlayingChanged(isPlaying)
+            stopPeriodicSave()
+            if (isPlaying) {
+                handler.postDelayed(periodicSave, PlaybackPositions.SAVE_INTERVAL_MS)
+            } else {
+                //paused, buffering, ended or stopped
+                savePosition()
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) savePosition()
+        }
 
         override fun onPlayerError(error: PlaybackException) = onPlaybackError(error)
+    }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) = onPlayingChanged(isPlaying)
+    private fun stopPeriodicSave() {
+        handler.removeCallbacks(periodicSave)
+    }
+
+    /**
+     * Keeps the position of the open video ([PlaybackPositions.updateFor]): saves it, forgets it when the video
+     * ended or is watched, or leaves it as it is (live streams, the first seconds)
+     */
+    private fun savePosition() {
+        val positions = positions ?: return
+        val player = player ?: return
+        val video = video ?: return
+        val live = player.isCurrentMediaItemLive
+        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 && !live }
+        val positionMs = player.currentPosition
+        checkResume(player, positionMs, durationMs, live)
+        when (PlaybackPositions.updateFor(positionMs, durationMs, live, player.playbackState == Player.STATE_ENDED)) {
+            PlaybackPositions.Update.SAVE -> positions.save(video, positionMs)
+            PlaybackPositions.Update.REMOVE -> positions.remove(video)
+            PlaybackPositions.Update.KEEP -> {}
+        }
+    }
+
+    /** Checks a restored position as soon as the duration of the player is known, not only at the next save */
+    private fun checkRestoredPosition() {
+        if (uncheckedResumeMs == null) return
+        val player = player ?: return
+        val live = player.isCurrentMediaItemLive
+        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 && !live }
+        if (durationMs == null && !live) return
+        checkResume(player, player.currentPosition, durationMs, live)
+    }
+
+    /** A restored position past the end or in the watched part of the video starts it again from the beginning */
+    private fun checkResume(player: ExoPlayer, positionMs: Long, durationMs: Long?, live: Boolean) {
+        val resumeMs = uncheckedResumeMs ?: return
+        if (live) {
+            uncheckedResumeMs = null
+            return
+        }
+        if (durationMs == null) return
+        uncheckedResumeMs = null
+        if (PlaybackPositions.resumePosition(resumeMs, durationMs) == null &&
+            (positionMs >= resumeMs || player.playbackState == Player.STATE_ENDED || positionMs >= durationMs - 1_000)
+        ) {
+            player.seekTo(0)
+            positions?.remove(video ?: return)
+        }
     }
 
     /** Tries the video again later when [error] can go away and attempts are left; else shows the error */
@@ -353,6 +466,13 @@ class NativePlayer(
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
+
+        /** The saved positions, except in the incognito process, which leaves nothing behind */
+        private fun defaultPositions(context: Context): PlaybackPositions? {
+            val app = context.applicationContext as? android.app.Application
+            if (app != null && com.simplesoftware.browser.AppProcesses.isIncognitoProcess(app)) return null
+            return PlaybackPositions.open(context)
+        }
 
         internal fun isLowRamDevice(context: Context): Boolean =
             (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true

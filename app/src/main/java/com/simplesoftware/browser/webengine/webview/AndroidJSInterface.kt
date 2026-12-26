@@ -101,11 +101,9 @@ class AndroidJSInterface(private val webEngine: WebViewWebEngine) {
         val callback = webEngine.callback ?: return
         val activity = callback.getActivity()
         activity.runOnUiThread {
-            val view = webEngine.getView()
-            val webView = (view as? CursorLayout)?.let {
-                it.notifySoftInputRequested()
-                (0 until it.childCount).map { i -> it.getChildAt(i) }.filterIsInstance<WebViewEx>().firstOrNull()
-            } ?: view as? WebViewEx
+            val webView = webEngine.getView() as? WebViewEx
+            //the engine view is the WebView; its cursor surface, which routes the D-pad keys, is its parent
+            (webView?.parent as? CursorLayout)?.notifySoftInputRequested()
             webView?.requestFocus()
             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             if (webView != null) {
@@ -119,8 +117,8 @@ class AndroidJSInterface(private val webEngine: WebViewWebEngine) {
         val callback = webEngine.callback ?: return
         val activity = callback.getActivity()
         activity.runOnUiThread {
-            val view = webEngine.getView()
-            (view as? CursorLayout)?.notifySoftInputBlurred()
+            val webView = webEngine.getView() as? WebViewEx
+            (webView?.parent as? CursorLayout)?.notifySoftInputBlurred()
         }
     }
 
