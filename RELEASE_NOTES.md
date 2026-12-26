@@ -1,6 +1,9 @@
-- Added Baseline Profile and Startup Profile generation and bundled the generated profiles in `app/src/main/generated/baselineProfiles/`.
-- Flattened the TV layout, optimized tab strip binding, deferred saves through `SerialWriteQueue`, and added Perfetto trace sections.
-- Optimized memory and bitmaps in `ChannelPosters`, `ChannelSources`, and `FaviconsPool`; removed deprecated `MODE_MULTI_PROCESS`; cancelled the cursor `ValueAnimator`; and marked `WebViewEx.currentOriginalUrl` `@Volatile`.
-- Fixed Kotlin, coroutine, lifecycle, runtime safety, and local network hostname handling (PR #30).
-- Fixed WebView, cursor, and intent stability issues: desktop User-Agent metadata on Fire OS, mixed content compatibility mode, detached cursor long-press, multi-file uploads, malformed external intents, and thumbnail capture on detached tabs (PR #53).
-- Removed dead commented-out code, updated comments, and expanded the unit test suite.
+- Ran the browser, incognito mode (via WebView `MULTI_PROFILE`), and downloads in a single process, with safe startup cleanup and foreground mode switching (PR #87).
+- Added desktop and tablet site view modes, with Mobile as the default on TV (PR #75).
+- Persisted built-in player playback speed and resume position, and added retries for transient playback errors (PR #76, #81, #85).
+- Allowed fullscreen on embedded video iframes and added a `video/*` MIME fallback when launching external video players (PR #77, #82).
+- Validated `ETag`/`If-Range` headers before resuming partial downloads and prevented download filename collisions (PR #79, #83).
+- Improved virtual cursor link targeting (`document.elementFromPoint`), D-pad forwarding to the on-screen keyboard while editing web fields, initial WebView focus, and About dialog D-pad scrolling (PR #73, #74, #78, #80, #84, #86).
+- Fixed `LocalVideoServer` HTTP headers and suffix byte ranges, fixed TV journey detection in `:baselineprofile`, and regenerated Baseline and Startup Profiles with `NativePlayer` and Media3 coverage (PR #89).
+- Restored the active tab silently on resume instead of showing a crash screen when Android kills the WebView renderer while paused, preserving saved state across repeated pauses (PR #90).
+- Updated `release.yml` to skip overwriting `latest_version.json` on pre-releases.
