@@ -182,6 +182,7 @@ class TabsAdapterTest {
         val browserController = BrowserController()
         val releaseFetch = CountDownLatch(1)
         val fetchStarted = CountDownLatch(1)
+        val recycleGate = CountDownLatch(1)
         val fetchedIcon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
         FaviconsPool.fetcher = FaviconsPool.Fetcher {
             fetchStarted.countDown()
@@ -204,17 +205,13 @@ class TabsAdapterTest {
             adapter.onBindViewHolder(detachedHolder, 0)
             awaitLatch(fetchStarted)
             releaseFetch.countDown()
-
-            val waitEnd = System.currentTimeMillis() + 5_000L
-            while (FaviconsPool.cachedBitmap("slow.example") == null && System.currentTimeMillis() < waitEnd) {
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(10)
-            }
-            shadowOf(Looper.getMainLooper()).idle()
-            assertSame(fetchedIcon, (detachedHolder.vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap)
+            // Cache is filled on IO before FaviconsPool.get returns and before the holder applies
+            // the bitmap on Main, so wait for the drawable the assertion actually checks.
+            awaitPoolLoad("https://slow.example/")
+            awaitHolderFavicon(detachedHolder, fetchedIcon)
+            assertSame(fetchedIcon, holderFavicon(detachedHolder))
 
             // Verify onViewRecycled prevents pending async updates for another uncached host
-            val recycleGate = CountDownLatch(1)
             val recycleFetchStarted = CountDownLatch(1)
             val recycledIcon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
             FaviconsPool.fetcher = FaviconsPool.Fetcher {
@@ -229,25 +226,43 @@ class TabsAdapterTest {
             awaitLatch(recycleFetchStarted)
             adapter.onViewRecycled(detachedHolder)
             recycleGate.countDown()
-
-            val waitEnd2 = System.currentTimeMillis() + 5_000L
-            while (FaviconsPool.cachedBitmap("recycle.example") == null && System.currentTimeMillis() < waitEnd2) {
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(10)
-            }
-            shadowOf(Looper.getMainLooper()).idle()
-            assertNotSame(recycledIcon, (detachedHolder.vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap)
+            // Wait until the shared load finishes and Main has run, so a missed cancel would apply.
+            awaitPoolLoad("https://recycle.example/")
+            idleMain()
+            assertNotSame(recycledIcon, holderFavicon(detachedHolder))
         } finally {
             releaseFetch.countDown()
+            recycleGate.countDown()
             browserController.clear()
             activityController.close()
         }
     }
 
+    private fun holderFavicon(holder: TabsAdapter.TabViewHolder): Bitmap? =
+        (holder.vb.ivFavicon.drawable as? BitmapDrawable)?.bitmap
+
+    private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** Waits until FaviconsPool.get returns: cache is filled earlier, during the disk store. */
+    private fun awaitPoolLoad(url: String) {
+        runBlocking { FaviconsPool.get(url) }
+        idleMain()
+    }
+
+    private fun awaitHolderFavicon(holder: TabsAdapter.TabViewHolder, expected: Bitmap, timeoutMs: Long = 5_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (holderFavicon(holder) !== expected) {
+            idleMain()
+            assertTrue("Timed out waiting for favicon", System.currentTimeMillis() < deadline)
+            Thread.sleep(10)
+        }
+        idleMain()
+    }
+
     private fun awaitLatch(latch: CountDownLatch, timeoutMs: Long = 5_000L) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!latch.await(10, TimeUnit.MILLISECONDS)) {
-            shadowOf(Looper.getMainLooper()).idle()
+            idleMain()
             assertTrue("Timed out waiting for latch", System.currentTimeMillis() < deadline)
         }
     }
