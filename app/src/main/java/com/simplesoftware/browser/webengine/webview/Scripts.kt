@@ -35,9 +35,13 @@ object Scripts {
   if (!element || element.nodeType !== 1) return null;
   var link = element.closest ? element.closest('a[href]') : null;
   if (link) return link.href;
-  // an image or a media element outside a link: its source, as before
-  var src = element.currentSrc || element.src;
-  if (typeof src === 'string' && src !== '') return src;
+  // an image or a media element outside a link: its source, as before. Other elements with a src, such as
+  // an iframe, are not a link
+  var tag = element.tagName ? String(element.tagName).toUpperCase() : '';
+  if (tag === 'IMG' || tag === 'VIDEO' || tag === 'AUDIO' || tag === 'SOURCE') {
+    var src = element.currentSrc || element.src;
+    if (typeof src === 'string' && src !== '') return src;
+  }
   return null;
 })()"""
 }

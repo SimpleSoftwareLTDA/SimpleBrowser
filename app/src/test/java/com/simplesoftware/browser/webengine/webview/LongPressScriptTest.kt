@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Runs the long press script of the cursor on a small fake page: the element under the point comes from
@@ -52,9 +53,24 @@ class LongPressScriptTest {
         try {
             file.writeText(page + "\nvar __result = " + script + ";\nconsole.log(String(" + body + "));\n")
             val process = ProcessBuilder("node", file.absolutePath).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().readText().trim()
-            assertEquals("node failed: $output", 0, process.waitFor())
-            return output
+            // read the output on another thread, so the timeout also ends a node process that hangs
+            val output = StringBuilder()
+            val reader = Thread {
+                process.inputStream.bufferedReader().use { output.append(it.readText()) }
+            }.apply { start() }
+            try {
+                if (!process.waitFor(60, TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    reader.join(5_000)
+                    throw AssertionError("node timed out: $output")
+                }
+                reader.join(5_000)
+                val text = output.toString().trim()
+                assertEquals("node failed: $text", 0, process.exitValue())
+                return text
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
+            }
         } finally {
             file.delete()
         }
@@ -126,6 +142,16 @@ class LongPressScriptTest {
         val video = "element({tagName: 'VIDEO', currentSrc: 'https://example.com/v.mp4'})"
         assertEquals("https://example.com/v.mp4",
             run(page(hits = mapOf("10,10" to video)), Scripts.longPressScript(20, 20, 1920, 1080)))
+    }
+
+    @Test
+    fun iframeOutsideALinkIsNotALink() {
+        val frame = "element({tagName: 'IFRAME', src: 'https://example.com/embed'})"
+        assertEquals("null", run(page(hits = mapOf("10,10" to frame)), Scripts.longPressScript(20, 20, 1920, 1080)))
+        val linked = "element({tagName: 'IFRAME', src: 'https://example.com/embed'," +
+            " parentElement: element({tagName: 'A', href: 'https://example.com/linked'})})"
+        assertEquals("https://example.com/linked",
+            run(page(hits = mapOf("10,10" to linked)), Scripts.longPressScript(20, 20, 1920, 1080)))
     }
 
     @Test
