@@ -334,8 +334,10 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         webView?.let {
             it.evaluateJavascript(Scripts.LONG_PRESS_SCRIPT) { href ->
                 val linkUrl = if (href == "null") null else href
+                //the page URL is not known yet before the first load: pass null, as the touch long press does
+                //(`Uri?.toString()` would turn it into the text "null")
                 webViewCallback.onContextMenu(
-                    it.currentOriginalUrl.toString(),
+                    it.currentOriginalUrl?.toString(),
                     linkUrl, x, y
                 )
             }
