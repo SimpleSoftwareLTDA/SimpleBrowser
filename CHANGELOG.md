@@ -6,6 +6,7 @@
 - Flattened the TV layout, optimized tab strip binding, deferred saves through `SerialWriteQueue`, and added Perfetto trace sections.
 - Optimized memory and bitmaps in `ChannelPosters`, `ChannelSources`, and `FaviconsPool`; removed deprecated `MODE_MULTI_PROCESS`; cancelled the cursor `ValueAnimator`; and marked `WebViewEx.currentOriginalUrl` `@Volatile`.
 - Fixed Kotlin, coroutine, lifecycle, runtime safety, and local network hostname handling (PR #30).
+- Fixed WebView, cursor, and intent stability issues: desktop User-Agent metadata on Fire OS, mixed content compatibility mode, detached cursor long-press, multi-file uploads, malformed external intents, and thumbnail capture on detached tabs (PR #53).
 - Removed dead commented-out code, updated comments, and expanded the unit test suite.
 
 ## 1.2.0 (2026-12-25)
