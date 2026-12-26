@@ -197,9 +197,12 @@ class DesktopViewMetadataTest {
 
             val tabletUserAgent = webView.settings.userAgentString
             assertNotEquals(systemUserAgent, tabletUserAgent)
-            assertTrue(tabletUserAgent!!.contains("Android 10; K"))
-            assertFalse(tabletUserAgent.contains("Mobile"))
+            //Robolectric's default User-Agent is often not Chromium, so the tablet view may keep that
+            //string with only the phone and WebView signs removed
+            assertEquals(TabletUserAgent.from(WebSettings.getDefaultUserAgent(webView.context)), tabletUserAgent)
+            assertFalse(tabletUserAgent!!.contains("Mobile"))
             assertFalse(tabletUserAgent.contains("; wv"))
+            assertFalse(tabletUserAgent.contains("X11"))
             assertEquals(0, ThrowingUserAgentMetadataShadow.metadataSets)
             //the wide viewport of the tablet view is the one of the desktop view
             assertEquals(1, RecordingDocumentStartScriptShadow.added.size)
