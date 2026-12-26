@@ -570,7 +570,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             engine?.mediaPlayback?.seekBy(delta)
         }
 
-        override fun renderOsd(osd: VideoModeController.Osd?) = vb.vVideoOsd.render(osd)
+        override fun renderOsd(osd: VideoModeController.Osd?) = Unit
 
         override fun onActiveChanged(active: Boolean) = onCursorModesChanged(cursorModes)
 
@@ -579,14 +579,13 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             if (!down) return false
             return openMediaVideoInPlayer()
         }
-    })
+    }, showOsd = false)
 
     /** The video of the page the media keys control plays, when its stream is known ([PageVideosSupport.mediaVideo]) */
     private var mediaVideo: PageVideo? = null
 
     private fun onMediaVideoChanged(video: PageVideo?) {
         mediaVideo = video
-        videoMode.hint = if (video != null) activity.getString(R.string.built_in_player) else null
         pageVideoHint.setMediaVideo(video)
         syncPageCoveredListener()
         updatePlayingVideo()

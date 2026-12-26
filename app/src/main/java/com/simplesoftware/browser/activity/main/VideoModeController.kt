@@ -17,9 +17,10 @@ import kotlin.math.min
  * the page. Back with the cursor ([backCallback]) hides it again; Back in the video mode leaves fullscreen
  * (the fullscreen callback of the activity, below [backCallback]). The seek bar ([Osd]) shows on seeks, on
  * play and pause and while the video is paused, and for a while when the video mode starts or a [hint] comes
- * (longer with a hint). Media keys keep working through the shortcuts.
+ * (longer with a hint), unless [showOsd] is false (when the page already has its own player controls). Media
+ * keys keep working through the shortcuts.
  */
-class VideoModeController(private val host: Host) {
+class VideoModeController(private val host: Host, private val showOsd: Boolean = true) {
     interface Host {
         fun hideCursor()
         fun showCursor()
@@ -219,6 +220,7 @@ class VideoModeController(private val host: Host) {
 
     /** Shows the seek bar for [duration] ms at least, also while the video plays */
     private fun showOsd(duration: Long = OSD_SHOWN_MS) {
+        if (!showOsd) return
         osdUntil = max(osdUntil, SystemClock.elapsedRealtime() + duration)
         renderOsd()
     }
@@ -255,7 +257,7 @@ class VideoModeController(private val host: Host) {
     private fun renderOsd() {
         handler.removeCallbacks(updateRunnable)
         val media = media
-        if (!isActive || media == null) {
+        if (!showOsd || !isActive || media == null) {
             host.renderOsd(null)
             return
         }

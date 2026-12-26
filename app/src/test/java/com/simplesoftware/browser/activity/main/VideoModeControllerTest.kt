@@ -232,4 +232,37 @@ class VideoModeControllerTest {
         video.setFullscreen(true)
         assertTrue(video.isActive)
     }
+
+    @Test
+    fun withoutOsdTheCommandsWorkWithoutShowingTheSeekBar() {
+        val shown = mutableListOf<VideoModeController.Osd?>()
+        val controller = VideoModeController(object : VideoModeController.Host {
+            override fun hideCursor() { calls += "hideCursor" }
+            override fun showCursor() { calls += "showCursor" }
+            override fun togglePlayback() { calls += "toggle" }
+            override fun seekTo(position: Double) { calls += "seekTo $position" }
+            override fun seekBy(delta: Double) { calls += "seekBy $delta" }
+            override fun renderOsd(osd: VideoModeController.Osd?) { shown += osd }
+        }, showOsd = false)
+
+        controller.hint = "Built-in player"
+        controller.setFullscreen(true)
+        controller.setMedia(media())
+        assertTrue(controller.isActive)
+        assertEquals("hideCursor", calls.last())
+
+        assertTrue(press(controller, KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals("seekTo 110.0", calls.last())
+        assertTrue(press(controller, KeyEvent.KEYCODE_DPAD_CENTER))
+        assertEquals("toggle", calls.last())
+        controller.setMedia(media(playing = false))
+        assertTrue(press(controller, KeyEvent.KEYCODE_DPAD_UP))
+        assertFalse(controller.isActive)
+        assertEquals("showCursor", calls.last())
+        controller.backCallback.handleOnBackPressed()
+        assertTrue(controller.isActive)
+        assertEquals("hideCursor", calls.last())
+
+        assertTrue("Expected no OSD bar when showOsd is false, got $shown", shown.all { it == null })
+    }
 }

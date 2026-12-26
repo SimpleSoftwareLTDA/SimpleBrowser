@@ -6,8 +6,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import com.simplesoftware.browser.R
+import com.simplesoftware.browser.activity.main.view.VideoOsdView
 import com.simplesoftware.browser.utils.traceSection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,8 +34,10 @@ class TvLayoutOptimizationTest {
             val hintLp = root.findViewById<View>(R.id.vPageVideoHint).layoutParams as FrameLayout.LayoutParams
             assertEquals(Gravity.TOP or Gravity.END, hintLp.gravity)
 
-            val osdLp = root.findViewById<View>(R.id.vVideoOsd).layoutParams as FrameLayout.LayoutParams
-            assertEquals(Gravity.BOTTOM, osdLp.gravity)
+            val rootFrame = root as FrameLayout
+            for (i in 0 until rootFrame.childCount) {
+                assertFalse("Expected no VideoOsdView in activity_main", rootFrame.getChildAt(i) is VideoOsdView)
+            }
 
             val spinnerLp = root.findViewById<View>(R.id.progressBarGeneric).layoutParams as FrameLayout.LayoutParams
             assertEquals(Gravity.CENTER, spinnerLp.gravity)
