@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version (e.g. 1.1.0)'
+        description: 'Version (e.g. 1.2.3 or 1.2.3-rc1)'
         required: true
       prerelease:
         description: 'Release type'
@@ -17,11 +17,75 @@ on:
           - release
           - pre-release
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Check branch
+        if: github.ref != 'refs/heads/master'
+        shell: bash
+        run: |
+          echo "::error::Releases must be triggered from master (got ${GITHUB_REF})."
+          exit 1
+
       - uses: actions/checkout@v7
+
+      - name: Validate version, tag, and changelog
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          NOTES_PATH: ${{ runner.temp }}/RELEASE_NOTES.md
+        run: |
+          set -euo pipefail
+          if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid version format: ${INPUT_VERSION}"
+            exit 1
+          fi
+          if [[ "${INPUT_PRERELEASE}" == "release" && "${INPUT_VERSION}" == *-* ]]; then
+            echo "::error::Pre-release version '${INPUT_VERSION}' cannot be published as a stable release."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v${INPUT_VERSION}" >/dev/null 2>&1; then
+            echo "::error::Tag v${INPUT_VERSION} already exists on origin."
+            exit 1
+          fi
+
+          python3 - <<'EOF'
+          import os, pathlib, re, sys
+
+          ver = os.environ["INPUT_VERSION"]
+          notes_path = pathlib.Path(os.environ["NOTES_PATH"])
+
+          gradle = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          codes = re.findall(r"^\s*versionCode\s*=\s*(\d+)\s*$", gradle, flags=re.MULTILINE)
+          names = re.findall(r'^\s*versionName\s*=\s*"([^"]+)"\s*$', gradle, flags=re.MULTILINE)
+          if len(codes) != 1 or len(names) != 1:
+              print(f"::error::Expected exactly one versionCode and versionName in app/build.gradle.kts (found codes={codes}, names={names}).")
+              sys.exit(1)
+          code, name = codes[0], names[0]
+          if name != ver:
+              print(f"::error::Version mismatch: input '{ver}' != app/build.gradle.kts versionName '{name}'.")
+              sys.exit(1)
+
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = rf"^##\s+{re.escape(ver)}(?:\s+\([^\n]*\))?\s*\n(.*?)(?=^##\s+|\Z)"
+          m = re.search(pattern, changelog, flags=re.MULTILINE | re.DOTALL)
+          notes = m.group(1).strip() if m else ""
+          if not notes:
+              print(f"::error::Missing or empty CHANGELOG.md section for version '{ver}'.")
+              sys.exit(1)
+
+          notes_path.write_text(notes + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"VERSION_CODE={code}\n")
+              env_file.write(f"VERSION_NAME={name}\n")
+          print(f"Validated version {name} (versionCode={code}), {len(notes)} chars of release notes.")
+          EOF
 
       - uses: actions/setup-java@v6
         with:
@@ -29,93 +93,146 @@ jobs:
           distribution: 'temurin'
           cache: 'gradle'
 
+      - name: Cache Android SDK
+        id: android-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/android-sdk
+          key: android-sdk-${{ runner.os }}-clt11076708-p37.1-bt36.0.0
+
       - name: Setup Android SDK
         shell: bash
         run: |
-          export ANDROID_HOME="${RUNNER_TEMP}/android-sdk"
-          export ANDROID_SDK_ROOT="${ANDROID_HOME}"
-          mkdir -p "${ANDROID_HOME}/cmdline-tools/latest"
-          curl -fsSL -o clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -q -o clt.zip -d "${ANDROID_HOME}/cmdline-tools"
-          mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools/"* "${ANDROID_HOME}/cmdline-tools/latest/"
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" "platform-tools" >/dev/null
+          set -euo pipefail
+          ANDROID_HOME="${RUNNER_TEMP}/android-sdk"
+          if [ "${{ steps.android-sdk-cache.outputs.cache-hit }}" != "true" ]; then
+            mkdir -p "${ANDROID_HOME}/cmdline-tools/latest"
+            curl -fsSL -o "${RUNNER_TEMP}/clt.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q -o "${RUNNER_TEMP}/clt.zip" -d "${ANDROID_HOME}/cmdline-tools"
+            mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools/"* "${ANDROID_HOME}/cmdline-tools/latest/"
+            rm -f "${RUNNER_TEMP}/clt.zip"
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" "platform-tools" >/dev/null
+          fi
           echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "$GITHUB_ENV"
 
-      - name: Decode keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore_ge.jks
+      - name: Run unit tests and lint
+        run: ./gradlew :adblock:testDebugUnitTest :app:common:testDebugUnitTest :app:testGenericDebugUnitTest :app:lintGenericDebug
 
-      - name: Build (WebView only)
-        run: ./gradlew assembleGenericRelease
+      - name: Decode keystore
+        shell: bash
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/keystore_ge.jks
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ] || [ -z "${KEYSTORE_PASSWORD}" ] || [ -z "${KEY_ALIAS}" ] || [ -z "${KEY_PASSWORD}" ]; then
+            echo "::error::Missing one or more signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
+            exit 1
+          fi
+          KEYSTORE_FILE="${RUNNER_TEMP}/keystore.jks"
+          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_FILE}"
+          if [ ! -s "${KEYSTORE_FILE}" ]; then
+            echo "::error::Decoded keystore is empty."
+            exit 1
+          fi
+          echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+
+      - name: Build signed release (WebView only)
+        run: ./gradlew :app:assembleGenericRelease
+        env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
-      - name: Rename artifact
-        run: |
-          for f in app/build/outputs/apk/generic/release/app-*.apk; do
-            new="${f/app-/simple-browser-${{ inputs.version }}-}"
-            mv "$f" "${new/-release.apk/.apk}"
-          done
-
-      - name: Extract release notes from CHANGELOG.md
+      - name: Verify signature, rename artifact, and generate SHA-256
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          python3 - "${{ inputs.version }}" <<'EOF'
-          import pathlib, re, sys
-          ver = sys.argv[1]
-          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
-          pattern = rf"^##\s+{re.escape(ver)}(?:\s+\([^\n]*\))?\s*\n(.*?)(?=^##\s+|\Z)"
-          m = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
-          notes = m.group(1).strip() if m else ""
-          pathlib.Path("RELEASE_NOTES.md").write_text((notes + "\n") if notes else "", encoding="utf-8")
-          EOF
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/generic/release"
+          SRC_APK="${APK_DIR}/app-generic-release.apk"
+          if [ -f "${APK_DIR}/app-generic-release-unsigned.apk" ] || [ ! -f "${SRC_APK}" ]; then
+            echo "::error::Expected signed APK at ${SRC_APK}; directory contains:"
+            ls -la "${APK_DIR}" || true
+            exit 1
+          fi
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose "${SRC_APK}"
+          DEST_NAME="simple-browser-${INPUT_VERSION}-generic.apk"
+          mv "${SRC_APK}" "${APK_DIR}/${DEST_NAME}"
+          (cd "${APK_DIR}" && sha256sum "${DEST_NAME}" > "${DEST_NAME}.sha256")
+          echo "RELEASE_APK=${APK_DIR}/${DEST_NAME}" >> "$GITHUB_ENV"
+          echo "RELEASE_SHA=${APK_DIR}/${DEST_NAME}.sha256" >> "$GITHUB_ENV"
+
+      - name: Remove temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/keystore.jks"
 
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ inputs.version }}
           name: v${{ inputs.version }}
-          body_path: RELEASE_NOTES.md
+          body_path: ${{ runner.temp }}/RELEASE_NOTES.md
           prerelease: ${{ inputs.prerelease == 'pre-release' }}
+          fail_on_unmatched_files: true
           files: |
-            app/build/outputs/apk/generic/release/*.apk
+            ${{ env.RELEASE_APK }}
+            ${{ env.RELEASE_SHA }}
 
       - name: Sync latest_version.json
         if: inputs.prerelease == 'release'
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          NOTES_PATH: ${{ runner.temp }}/RELEASE_NOTES.md
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
-          VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          python3 - "$VERSION_CODE" "$VERSION_NAME" "${{ inputs.version }}" <<'EOF'
-          import json, pathlib, sys
-          code, name, ver = sys.argv[1], sys.argv[2], sys.argv[3]
-          notes_path = pathlib.Path("RELEASE_NOTES.md")
-          notes = notes_path.read_text(encoding="utf-8").strip() if notes_path.is_file() else ""
+          set -euo pipefail
+          python3 - <<'EOF'
+          import json, os, pathlib
+
+          code = int(os.environ["VERSION_CODE"])
+          name = os.environ["VERSION_NAME"]
+          ver = os.environ["INPUT_VERSION"]
+          notes = pathlib.Path(os.environ["NOTES_PATH"]).read_text(encoding="utf-8").strip()
           data = {
               "channels": [{
                   "name": "release",
-                  "latestVersionCode": int(code),
+                  "latestVersionCode": code,
                   "latestVersionName": name,
                   "minAPI": 24,
                   "url": f"https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v{ver}/simple-browser-{ver}-generic.apk",
               }],
               "changelog": [{
-                  "versionCode": int(code),
+                  "versionCode": code,
                   "versionName": name,
-                  "changes": notes or f"Simple Browser {name}.",
+                  "changes": notes,
               }],
           }
-          with open("latest_version.json", "w") as f:
+          with open("latest_version.json", "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2, ensure_ascii=False)
               f.write("\n")
           EOF
-          git add latest_version.json RELEASE_NOTES.md
-          if ! git diff --cached --quiet; then
-            git -c user.name="Simple Software" -c user.email="dev@simplesoftware.br" commit -q -m "Update latest_version.json for v${{ inputs.version }}"
-            git remote set-url origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git"
-            git push -q
+          git add latest_version.json
+          if git diff --cached --quiet; then
+            echo "latest_version.json already up to date."
+            exit 0
           fi
+          git -c user.name="Simple Software" -c user.email="dev@simplesoftware.br" commit -q -m "Update latest_version.json for v${INPUT_VERSION}"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for attempt in 1 2 3; do
+            if git push -q origin HEAD:master; then
+              echo "Pushed latest_version.json for v${INPUT_VERSION}."
+              exit 0
+            fi
+            echo "Push attempt ${attempt} failed; rebasing onto origin/master and retrying..."
+            git pull --rebase origin master
+          done
+          echo "::error::Failed to push latest_version.json after 3 attempts."
+          exit 1
