@@ -215,6 +215,9 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(true)
             setNeedInitialFocus(false)
+            //a browser does not control the content it renders: the compatibility mode lets WebView apply
+            //its own compatibility policy for mixed content, which depends on the WebView version
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
             if (config.webEngineDebug) {
                 setWebContentsDebuggingEnabled(true)
@@ -735,6 +738,9 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
 
     fun renderThumbnail(bitmap: Bitmap?): Bitmap? {
         if (width == 0 || height == 0) return null
+        //a view that is not in a window (a background tab whose page finished loading, for example) is not
+        //drawn, so drawing it into a software bitmap would only cost main-thread time; its thumbnail stays
+        if (!isAttachedToWindow) return null
         val scale = minOf(1f, MAX_THUMBNAIL_WIDTH.toFloat() / width, MAX_THUMBNAIL_HEIGHT.toFloat() / height)
         val targetWidth = (width * scale).toInt().coerceAtLeast(1)
         val targetHeight = (height * scale).toInt().coerceAtLeast(1)
@@ -770,7 +776,7 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
 
     fun onFilePicked(resultCode: Int, data: Intent?) {
         //WebView needs the result even if the user cancelled, otherwise the page can not pick files again
-        pickFileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+        pickFileCallback?.onReceiveValue(fileChooserResult(resultCode, data))
         pickFileCallback = null
     }
 
@@ -805,6 +811,24 @@ open class WebViewEx(context: Context, val callback: Callback, val jsInterface: 
             detachElementHiding = elementHiding::detach,
         )
     }
+}
+
+/**
+ * The files the user picked in the file chooser. A picker that returns several files puts them in
+ * [Intent.getClipData], which [WebChromeClient.FileChooserParams.parseResult] does not read, so the clip is
+ * read first and the items without a URI are ignored. Otherwise the result is parsed as before.
+ */
+internal fun fileChooserResult(resultCode: Int, data: Intent?): Array<Uri>? {
+    //a cancelled choice gives no files, even if the intent still carries data
+    if (resultCode != Activity.RESULT_OK) return null
+    val clipData = data?.clipData
+    if (clipData != null) {
+        val uris = (0 until clipData.itemCount).mapNotNull { clipData.getItemAt(it).uri }
+        if (uris.isNotEmpty()) {
+            return uris.toTypedArray()
+        }
+    }
+    return WebChromeClient.FileChooserParams.parseResult(resultCode, data)
 }
 
 /**
