@@ -636,4 +636,22 @@
     <string name="home_move_earlier">Mover antes</string>
     <string name="home_move_later">Mover después</string>
     <string name="home_custom_search_title">Motor de búsqueda personalizado</string>
+    <string name="microphone">Micrófono</string>
+    <string name="camera">Cámara</string>
+    <string name="web_perm_unknown_site">Esta página web</string>
+    <string name="web_perm_site_request_confirmation">%1$s quiere usar los siguientes recursos:\n\n%2$s</string>
+    <string name="site_permissions">Permisos</string>
+    <string name="reset">Restablecer</string>
+    <string name="site_permissions_reset_title">¿Restablecer permisos de %s?</string>
+    <string name="site_permissions_reset_message">El sitio tendrá que volver a pedir permiso para usar:\n\n%s</string>
+    <string name="voice_mic_permission_title">Acceso al micrófono</string>
+    <string name="voice_mic_permission_rationale">Simple Browser usa el micrófono solo mientras la entrada de voz está abierta para buscar o dictar texto.</string>
+    <string name="voice_mic_permission_permanently_denied">El permiso del micrófono está desactivado. Abre los ajustes de la aplicación para permitir la entrada de voz.</string>
+    <string name="voice_mic_permission_denied">Se requiere permiso de micrófono para la entrada de voz</string>
+    <string name="open_settings">Abrir ajustes</string>
+    <string name="voice_error_audio">No se pudo grabar audio. Comprueba que el micrófono esté disponible y no esté silenciado.</string>
+    <string name="voice_error_network">Error de red durante el reconocimiento de voz</string>
+    <string name="voice_error_busy">El reconocimiento de voz está ocupado. Inténtalo de nuevo.</string>
+    <string name="voice_error_language">Este idioma no está disponible para el reconocimiento de voz</string>
+    <string name="voice_error_generic">Falló el reconocimiento de voz</string>
 </resources>

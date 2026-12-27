@@ -66,7 +66,7 @@ Refresh), the tab count and the menu.
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="@dimen/ds_phone_pill_search_inset"
-        android:paddingEnd="@dimen/ds_phone_pill_search_inset"
+        android:paddingEnd="@dimen/ds_phone_pill_text_inset"
         android:visibility="gone">
 
       <ImageView
@@ -86,27 +86,48 @@ Refresh), the tab count and the menu.
           android:singleLine="true"
           android:ellipsize="end"
           android:text="@string/search_or_type_url" />
+
+      <ImageButton
+          style="@style/Widget.SimpleBrowser.ImageButton.Ds.PhonePill"
+          android:id="@+id/ibPromptVoice"
+          android:src="@drawable/ic_voice_search"
+          android:contentDescription="@string/voice_search" />
     </LinearLayout>
 
-    <!-- the address while it is edited: the full url -->
-    <EditText
-        style="@style/Widget.SimpleBrowser.Text.PhoneAddress"
-        android:id="@+id/etUrl"
+    <!-- the address while it is edited: the full url and voice search when empty -->
+    <LinearLayout
+        android:id="@+id/llEdit"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:paddingStart="@dimen/ds_phone_pill_search_inset"
-        android:paddingEnd="@dimen/ds_phone_pill_search_inset"
+        android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:background="@null"
-        android:textColor="?attr/tbColorDsInk"
-        android:textColorHint="?attr/tbColorDsInkFaint"
-        android:singleLine="true"
-        android:selectAllOnFocus="true"
-        android:imeOptions="actionGo"
-        android:hint="@string/search_or_type_url"
-        android:inputType="textUri|textNoSuggestions"
-        android:importantForAutofill="no"
-        android:visibility="gone" />
+        android:visibility="gone">
+
+      <EditText
+          style="@style/Widget.SimpleBrowser.Text.PhoneAddress"
+          android:id="@+id/etUrl"
+          android:layout_width="0dp"
+          android:layout_height="match_parent"
+          android:layout_weight="1"
+          android:paddingStart="@dimen/ds_phone_pill_search_inset"
+          android:paddingEnd="@dimen/ds_phone_pill_search_inset"
+          android:gravity="center_vertical"
+          android:background="@null"
+          android:textColor="?attr/tbColorDsInk"
+          android:textColorHint="?attr/tbColorDsInkFaint"
+          android:singleLine="true"
+          android:selectAllOnFocus="true"
+          android:imeOptions="actionGo"
+          android:hint="@string/search_or_type_url"
+          android:inputType="textUri|textNoSuggestions"
+          android:importantForAutofill="no" />
+
+      <ImageButton
+          style="@style/Widget.SimpleBrowser.ImageButton.Ds.PhonePill"
+          android:id="@+id/ibEditVoice"
+          android:src="@drawable/ic_voice_search"
+          android:contentDescription="@string/voice_search" />
+    </LinearLayout>
   </FrameLayout>
 
   <!-- the number of tabs -->

@@ -652,4 +652,22 @@
     <string name="home_move_earlier">Przesuń wcześniej</string>
     <string name="home_move_later">Przesuń później</string>
     <string name="home_custom_search_title">Własna wyszukiwarka</string>
+    <string name="microphone">Mikrofon</string>
+    <string name="camera">Kamera</string>
+    <string name="web_perm_unknown_site">Ta strona</string>
+    <string name="web_perm_site_request_confirmation">%1$s chce użyć następujących zasobów:\n\n%2$s</string>
+    <string name="site_permissions">Uprawnienia</string>
+    <string name="reset">Resetuj</string>
+    <string name="site_permissions_reset_title">Zresetować uprawnienia dla %s?</string>
+    <string name="site_permissions_reset_message">Witryna będzie musiała ponownie poprosić o dostęp do:\n\n%s</string>
+    <string name="voice_mic_permission_title">Dostęp do mikrofonu</string>
+    <string name="voice_mic_permission_rationale">Simple Browser używa mikrofonu tylko wtedy, gdy wprowadzanie głosowe jest otwarte do wyszukiwania lub dyktowania tekstu.</string>
+    <string name="voice_mic_permission_permanently_denied">Uprawnienie do mikrofonu jest wyłączone. Otwórz ustawienia aplikacji, aby zezwolić na wprowadzanie głosowe.</string>
+    <string name="voice_mic_permission_denied">Do wprowadzania głosowego wymagane jest uprawnienie do mikrofonu</string>
+    <string name="open_settings">Otwórz ustawienia</string>
+    <string name="voice_error_audio">Nie można nagrać dźwięku. Sprawdź, czy mikrofon jest dostępny i nie jest wyciszony.</string>
+    <string name="voice_error_network">Błąd sieci podczas rozpoznawania mowy</string>
+    <string name="voice_error_busy">Rozpoznawanie mowy jest zajęte. Spróbuj ponownie.</string>
+    <string name="voice_error_language">Ten język nie jest dostępny do rozpoznawania mowy</string>
+    <string name="voice_error_generic">Rozpoznawanie mowy nie powiodło się</string>
 </resources>

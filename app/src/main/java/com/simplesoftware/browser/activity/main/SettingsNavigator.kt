@@ -256,7 +256,7 @@ class SettingsNavigator(
             val input: Input = Input.TEXT
         ) : Row() {
             /** The keyboard of the field; a [PASSWORD] is shown hidden */
-            enum class Input { TEXT, NUMBER, PASSWORD }
+            enum class Input { TEXT, URI, NUMBER, PASSWORD }
         }
 
         /** A button at the end of the row */
@@ -753,7 +753,8 @@ class SettingsNavigator(
             string(R.string.settings_search_engine_summary), searchEngineTitles(), engine, segmented = false))
         if (engine == CUSTOM_SEARCH_ENGINE) {
             search += Row.Field(Key.SEARCH_URL, string(R.string.settings_search_url), null,
-                if (customSearchChosen) "" else store.searchEngineUrl, string(R.string.settings_search_url_hint))
+                if (customSearchChosen) "" else store.searchEngineUrl, string(R.string.settings_search_url_hint),
+                input = Row.Field.Input.URI)
         }
         val mode = store.homePageMode
         val home = arrayListOf<Row>(Row.Choice(Key.HOME_PAGE, string(R.string.home_page),
@@ -765,7 +766,8 @@ class SettingsNavigator(
                 context.resources.getStringArray(R.array.home_page_links_modes).toList(),
                 store.homePageLinksMode.ordinal, segmented = false)
             Config.HomePageMode.CUSTOM -> home += Row.Field(Key.HOME_PAGE_URL, string(R.string.settings_home_page_url),
-                null, customHomePageUrl(), string(R.string.settings_home_page_url_hint))
+                null, customHomePageUrl(), string(R.string.settings_home_page_url_hint),
+                input = Row.Field.Input.URI)
             else -> {}
         }
         val sections = arrayListOf(Section(string(R.string.settings_group_search), search),
@@ -872,7 +874,8 @@ class SettingsNavigator(
                 ?: string(R.string.settings_regional_filter_list_summary),
             listOf(string(R.string.settings_no_filter_list)) + regional.map { it.title }, selected + 1, segmented = false)
         rows += Row.Field(Key.CUSTOM_LIST, string(R.string.settings_custom_filter_list),
-            state.custom?.let { listState(it) }, state.customUrl, string(R.string.settings_custom_filter_list_hint))
+            state.custom?.let { listState(it) }, state.customUrl, string(R.string.settings_custom_filter_list_hint),
+            input = Row.Field.Input.URI)
         val updated = when {
             state.updating || filterListsUpdating -> string(R.string.settings_filter_list_updating)
             state.lastUpdate == 0L -> string(R.string.settings_filter_list_never_updated)

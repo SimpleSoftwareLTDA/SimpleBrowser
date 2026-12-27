@@ -55,7 +55,6 @@ import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.utils.DownloadFileActions
 import com.simplesoftware.browser.utils.SystemBars
-import com.simplesoftware.browser.utils.VoiceSearchHelper
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
 import com.simplesoftware.browser.webengine.EngineUiHost
 import com.simplesoftware.browser.webengine.virtualCursor
@@ -68,8 +67,6 @@ import kotlinx.coroutines.launch
  */
 class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     private val activity = host.activity
-    /** Recognizes speech for the bookmarks search (not for the search of the bar, which shows the page) */
-    private val bookmarksVoiceSearch = VoiceSearchHelper(activity, ::showMessage)
     private val controller = host.controller
     private val vb = ActivityMainPhoneBinding.inflate(activity.layoutInflater)
 
@@ -231,6 +228,8 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
 
         override fun search(text: String) = host.search(text)
 
+        override fun startVoiceSearch() = host.commands.startVoiceSearch()
+
         override fun onEditingChanged(editing: Boolean) {
             editingBackCallback.isEnabled = editing
             if (editing) scrollAwayBar.show()
@@ -285,10 +284,11 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
 
     private fun showSiteSheet() {
         if (controller.currentTabState.value.host.isEmpty()) return
+        controller.refreshSitePermissions()
         vb.vPhoneBar.stopEditing()
         menuSheet?.hide()
         val sheet = getOrCreateSiteSheet()
-        lastTabState?.let(sheet::render)
+        controller.currentTabState.value.let(sheet::render)
         sheet.show()
     }
 
@@ -330,7 +330,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
                 .show()
         }
 
-        override fun startVoiceSearch(onResult: (String) -> Unit) = bookmarksVoiceSearch.recognize(onResult)
+        override fun startVoiceSearch(onResult: (String) -> Unit) = host.startVoiceSearch(onResult)
 
         override val bookmarkFiles = DeviceBookmarkFiles(activity)
     }
@@ -354,7 +354,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
                 .show()
         }
 
-        override fun startVoiceSearch(onResult: (String) -> Unit) = bookmarksVoiceSearch.recognize(onResult)
+        override fun startVoiceSearch(onResult: (String) -> Unit) = host.startVoiceSearch(onResult)
     }
 
     /** The switcher stays open when tabs are closed, it closes when a tab is chosen or opened */
@@ -541,6 +541,8 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
 
         override fun clearSiteData() = host.clearSiteData()
 
+        override fun revokePermissions() = host.revokeSitePermissions()
+
         override fun openSiteSettings() = showSiteSheet()
     }
 
@@ -605,8 +607,6 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         settings?.backCallback?.let(::add)
         actionsSheet?.backCallback?.let(::add)
         add(fullscreen)
-        //the voice input of the bookmarks search: Back cancels it
-        add(bookmarksVoiceSearch.backCallback)
         //highest priority: Back cancels the voice input in progress
         add(voiceSearch)
     }

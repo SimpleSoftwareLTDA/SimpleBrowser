@@ -24,6 +24,7 @@ import com.simplesoftware.browser.databinding.ViewHistoryRowBinding
 import com.simplesoftware.browser.databinding.ViewHistoryScreenBinding
 import com.simplesoftware.browser.model.HistoryItem
 import com.simplesoftware.browser.singleton.FaviconsPool
+import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.themeColor
 import com.simplesoftware.browser.widgets.datedlist.DatedListAdapter
 import com.simplesoftware.browser.widgets.datedlist.DatedRow
@@ -82,6 +83,7 @@ class HistoryScreenView @JvmOverloads constructor(
             vb.etSearch.setText("")
             vb.etSearch.requestFocus()
         }
+        vb.ibVoice.isVisible = !Utils.isFireTV(context)
         vb.ibVoice.setOnClickListener {
             hideKeyboard()
             callback.startVoiceSearch { text ->

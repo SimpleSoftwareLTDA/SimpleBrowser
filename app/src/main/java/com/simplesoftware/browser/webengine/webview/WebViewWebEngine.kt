@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
+import android.webkit.PermissionRequest
 import android.webkit.WebView
 import androidx.appcompat.app.AlertDialog
 import androidx.webkit.WebViewCompat
@@ -40,6 +41,7 @@ import com.simplesoftware.browser.webengine.WebEngineProvider
 import com.simplesoftware.browser.webengine.WebEngineProviderCallback
 import com.simplesoftware.browser.webengine.WebEngineCallbacks
 import com.simplesoftware.browser.webengine.VirtualCursorSupport
+import com.simplesoftware.browser.webengine.SitePermission
 import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.webengine.SiteViewSupport
 import com.simplesoftware.browser.webengine.CursorModes
@@ -623,6 +625,19 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 
                 override suspend fun clearSiteData(context: Context, host: String) {
                     WebViewSiteData.clear(context, host)
+                }
+
+                override fun sitePermissionsOf(host: String): Set<SitePermission> =
+                    WebViewPagePermissions.grantedResourcesForHost(host).mapNotNullTo(HashSet()) { resource ->
+                        when (resource) {
+                            PermissionRequest.RESOURCE_AUDIO_CAPTURE -> SitePermission.MICROPHONE
+                            PermissionRequest.RESOURCE_VIDEO_CAPTURE -> SitePermission.CAMERA
+                            else -> null
+                        }
+                    }
+
+                override fun revokeSitePermissions(host: String) {
+                    WebViewPagePermissions.clearGrantsForHost(host)
                 }
 
                 override fun onViewCreationFailed(activity: Activity, error: Throwable) {

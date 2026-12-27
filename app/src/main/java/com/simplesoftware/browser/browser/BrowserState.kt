@@ -3,6 +3,7 @@ package com.simplesoftware.browser.browser
 import android.content.Intent
 import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.model.HostConfig
+import com.simplesoftware.browser.webengine.SitePermission
 import com.simplesoftware.browser.webengine.SiteView
 
 /**
@@ -34,6 +35,8 @@ data class CurrentTabState(
     val siteViewIsDefault: Boolean = true,
     /** The engine can clear the data of the site */
     val siteDataClearable: Boolean = false,
+    /** Session-scoped permissions (microphone, camera) currently allowed for this site */
+    val sitePermissions: Set<SitePermission> = emptySet(),
     /** True when the current tab displays the native built-in home screen instead of a WebView page */
     val isHomePage: Boolean = false
 )

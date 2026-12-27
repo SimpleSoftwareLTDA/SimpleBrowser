@@ -327,8 +327,8 @@ class SettingsRowsView @JvmOverloads constructor(
         }
 
         private fun inputTypeOf(input: Row.Field.Input): Int = when (input) {
-            //as the style of the field
-            Row.Field.Input.TEXT -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            Row.Field.Input.TEXT -> InputType.TYPE_CLASS_TEXT
+            Row.Field.Input.URI -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             Row.Field.Input.NUMBER -> InputType.TYPE_CLASS_NUMBER
             Row.Field.Input.PASSWORD -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }

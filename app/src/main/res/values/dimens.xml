@@ -21,7 +21,7 @@
     <dimen name="ds_voice_plate_height">64dp</dimen>
     <dimen name="ds_voice_plate_min_width">560dp</dimen>
     <dimen name="ds_voice_plate_max_width">720dp</dimen>
-    <dimen name="ds_voice_plate_padding_end">24dp</dimen>
+    <dimen name="ds_voice_plate_padding_end">8dp</dimen>
     <dimen name="ds_voice_plate_elevation">4dp</dimen>
     <dimen name="ds_voice_mic_area">62dp</dimen>
     <dimen name="ds_voice_mic_area_margin">1dp</dimen>
@@ -30,6 +30,9 @@
     <dimen name="ds_voice_mic_icon_padding">12dp</dimen>
     <dimen name="ds_voice_ring_size">60dp</dimen>
     <dimen name="ds_voice_progress_size">56dp</dimen>
+    <dimen name="ds_voice_cancel_size">48dp</dimen>
+    <dimen name="ds_voice_cancel_margin_start">4dp</dimen>
+    <dimen name="ds_voice_cancel_padding">12dp</dimen>
 
     <!--
     Sizes of the design system and the redesign boards. TV boards are 1920x1080, so a board pixel is

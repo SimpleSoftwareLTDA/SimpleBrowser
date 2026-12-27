@@ -652,4 +652,22 @@
     <string name="home_move_earlier">Перемістити раніше</string>
     <string name="home_move_later">Перемістити пізніше</string>
     <string name="home_custom_search_title">Власна пошукова система</string>
+    <string name="microphone">Мікрофон</string>
+    <string name="camera">Камера</string>
+    <string name="web_perm_unknown_site">Ця вебсторінка</string>
+    <string name="web_perm_site_request_confirmation">%1$s запитує доступ до таких ресурсів:\n\n%2$s</string>
+    <string name="site_permissions">Дозволи</string>
+    <string name="reset">Скинути</string>
+    <string name="site_permissions_reset_title">Скинути дозволи для %s?</string>
+    <string name="site_permissions_reset_message">Сайту потрібно буде знову запитати доступ до:\n\n%s</string>
+    <string name="voice_mic_permission_title">Доступ до мікрофона</string>
+    <string name="voice_mic_permission_rationale">Simple Browser використовує мікрофон лише коли відкрито голосове введення для пошуку або диктування тексту.</string>
+    <string name="voice_mic_permission_permanently_denied">Дозвіл на мікрофон вимкнено. Відкрийте налаштування додатка, щоб дозволити голосове введення.</string>
+    <string name="voice_mic_permission_denied">Для голосового введення потрібен дозвіл на мікрофон</string>
+    <string name="open_settings">Відкрити налаштування</string>
+    <string name="voice_error_audio">Не вдалося записати звук. Перевірте, чи мікрофон доступний і не вимкнений.</string>
+    <string name="voice_error_network">Помилка мережі під час розпізнавання мовлення</string>
+    <string name="voice_error_busy">Розпізнавання мовлення зайняте. Спробуйте ще раз.</string>
+    <string name="voice_error_language">Ця мова недоступна для розпізнавання мовлення</string>
+    <string name="voice_error_generic">Помилка розпізнавання мовлення</string>
 </resources>

@@ -22,6 +22,12 @@ enum class EngineSpecificSetting {
     PROXY
 }
 
+/** Permissions that a page may have been granted for the current browsing session */
+enum class SitePermission {
+    MICROPHONE,
+    CAMERA
+}
+
 interface WebEngineProviderCallback {
     /**
      * [webViewContainer] is where engines put their views (see [WebEngine.onAttachToWindow]). An engine that
@@ -64,6 +70,12 @@ interface WebEngineProviderCallback {
      * and the cache of the site of [host]. The browser keeps the settings and the history of the site.
      */
     suspend fun clearSiteData(context: Context, host: String) {}
+
+    /** Session-scoped permissions currently granted to pages of [host] */
+    fun sitePermissionsOf(host: String): Set<SitePermission> = emptySet()
+
+    /** Revokes session-scoped permissions granted to pages of [host] */
+    fun revokeSitePermissions(host: String) {}
 
     /**
      * Makes all pages of the engine go through [proxy] (directly when null), except the local addresses of
@@ -156,6 +168,13 @@ object WebEngineFactory {
 
     suspend fun clearSiteData(context: Context, host: String) {
         initializedProvider.callback.clearSiteData(context, host)
+    }
+
+    fun sitePermissionsOf(host: String): Set<SitePermission> =
+        selectedProvider()?.callback?.sitePermissionsOf(host) ?: emptySet()
+
+    fun revokeSitePermissions(host: String) {
+        selectedProvider()?.callback?.revokeSitePermissions(host)
     }
 
     /** See [WebEngineProviderCallback.applyProxy]; does nothing before [initialize] (it applies the proxy itself) */

@@ -635,4 +635,22 @@
     <string name="home_move_earlier">Sposta prima</string>
     <string name="home_move_later">Sposta dopo</string>
     <string name="home_custom_search_title">Motore di ricerca personalizzato</string>
+    <string name="microphone">Microfono</string>
+    <string name="camera">Fotocamera</string>
+    <string name="web_perm_unknown_site">Questa pagina web</string>
+    <string name="web_perm_site_request_confirmation">%1$s vuole utilizzare le seguenti risorse:\n\n%2$s</string>
+    <string name="site_permissions">Autorizzazioni</string>
+    <string name="reset">Reimposta</string>
+    <string name="site_permissions_reset_title">Reimpostare le autorizzazioni per %s?</string>
+    <string name="site_permissions_reset_message">Il sito dovrà richiedere di nuovo l’accesso per utilizzare:\n\n%s</string>
+    <string name="voice_mic_permission_title">Accesso al microfono</string>
+    <string name="voice_mic_permission_rationale">Simple Browser usa il microfono solo mentre l’input vocale è aperto per cercare o dettare testo.</string>
+    <string name="voice_mic_permission_permanently_denied">L’autorizzazione del microfono è disattivata. Apri le impostazioni dell’app per consentire l’input vocale.</string>
+    <string name="voice_mic_permission_denied">Per l’input vocale è necessaria l’autorizzazione del microfono</string>
+    <string name="open_settings">Apri impostazioni</string>
+    <string name="voice_error_audio">Impossibile registrare audio. Verifica che il microfono sia disponibile e non disattivato.</string>
+    <string name="voice_error_network">Errore di rete durante il riconoscimento vocale</string>
+    <string name="voice_error_busy">Il riconoscimento vocale è occupato. Riprova.</string>
+    <string name="voice_error_language">Questa lingua non è disponibile per il riconoscimento vocale</string>
+    <string name="voice_error_generic">Riconoscimento vocale non riuscito</string>
 </resources>

@@ -617,4 +617,22 @@
     <string name="home_move_earlier">Nach vorne verschieben</string>
     <string name="home_move_later">Nach hinten verschieben</string>
     <string name="home_custom_search_title">Eigene Suchmaschine</string>
+    <string name="microphone">Mikrofon</string>
+    <string name="camera">Kamera</string>
+    <string name="web_perm_unknown_site">Diese Webseite</string>
+    <string name="web_perm_site_request_confirmation">%1$s möchte folgende Ressourcen verwenden:\n\n%2$s</string>
+    <string name="site_permissions">Berechtigungen</string>
+    <string name="reset">Zurücksetzen</string>
+    <string name="site_permissions_reset_title">Berechtigungen für %s zurücksetzen?</string>
+    <string name="site_permissions_reset_message">Die Website muss erneut nachfragen, um Folgendes zu verwenden:\n\n%s</string>
+    <string name="voice_mic_permission_title">Mikrofonzugriff</string>
+    <string name="voice_mic_permission_rationale">Simple Browser verwendet das Mikrofon nur bei geöffneter Spracheingabe zum Suchen oder Diktieren.</string>
+    <string name="voice_mic_permission_permanently_denied">Die Mikrofonberechtigung ist deaktiviert. Öffnen Sie die App-Einstellungen, um die Spracheingabe zu erlauben.</string>
+    <string name="voice_mic_permission_denied">Für die Spracheingabe ist die Mikrofonberechtigung erforderlich</string>
+    <string name="open_settings">Einstellungen öffnen</string>
+    <string name="voice_error_audio">Audio konnte nicht aufgenommen werden. Prüfen Sie, ob das Mikrofon verfügbar und nicht stummgeschaltet ist.</string>
+    <string name="voice_error_network">Netzwerkfehler bei der Spracherkennung</string>
+    <string name="voice_error_busy">Die Spracherkennung ist ausgelastet. Versuchen Sie es erneut.</string>
+    <string name="voice_error_language">Diese Sprache ist für die Spracherkennung nicht verfügbar</string>
+    <string name="voice_error_generic">Spracherkennung fehlgeschlagen</string>
 </resources>

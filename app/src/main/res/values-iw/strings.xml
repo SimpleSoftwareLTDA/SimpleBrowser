@@ -652,4 +652,22 @@
     <string name="home_move_earlier">הזז קדימה</string>
     <string name="home_move_later">הזז אחורה</string>
     <string name="home_custom_search_title">מנוע חיפוש מותאם אישית</string>
+    <string name="microphone">מיקרופון</string>
+    <string name="camera">מצלמה</string>
+    <string name="web_perm_unknown_site">דף אינטרנט זה</string>
+    <string name="web_perm_site_request_confirmation">%1$s מבקש להשתמש במשאבים הבאים:\n\n%2$s</string>
+    <string name="site_permissions">הרשאות</string>
+    <string name="reset">איפוס</string>
+    <string name="site_permissions_reset_title">לאפס את ההרשאות של %s?</string>
+    <string name="site_permissions_reset_message">האתר יצטרך לבקש שוב גישה כדי להשתמש ב:\n\n%s</string>
+    <string name="voice_mic_permission_title">גישה למיקרופון</string>
+    <string name="voice_mic_permission_rationale">Simple Browser משתמש במיקרופון רק כאשר הקלט הקולי פתוח לצורך חיפוש או הכתבת טקסט.</string>
+    <string name="voice_mic_permission_permanently_denied">הרשאת המיקרופון כבויה. פתח את הגדרות האפליקציה כדי לאפשר קלט קולי.</string>
+    <string name="voice_mic_permission_denied">נדרשת הרשאת מיקרופון עבור קלט קולי</string>
+    <string name="open_settings">פתח הגדרות</string>
+    <string name="voice_error_audio">לא ניתן להקליט שמע. בדוק שהמיקרופון זמין ואינו מושתק.</string>
+    <string name="voice_error_network">שגיאת רשת במהלך זיהוי דיבור</string>
+    <string name="voice_error_busy">זיהוי הדיבור עסוק. נסה שוב.</string>
+    <string name="voice_error_language">שפה זו אינה זמינה לזיהוי דיבור</string>
+    <string name="voice_error_generic">זיהוי הדיבור נכשל</string>
 </resources>

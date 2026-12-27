@@ -636,4 +636,22 @@
     <string name="home_move_earlier">Déplacer avant</string>
     <string name="home_move_later">Déplacer après</string>
     <string name="home_custom_search_title">Moteur de recherche personnalisé</string>
+    <string name="microphone">Microphone</string>
+    <string name="camera">Caméra</string>
+    <string name="web_perm_unknown_site">Cette page web</string>
+    <string name="web_perm_site_request_confirmation">%1$s souhaite utiliser les ressources suivantes :\n\n%2$s</string>
+    <string name="site_permissions">Autorisations</string>
+    <string name="reset">Réinitialiser</string>
+    <string name="site_permissions_reset_title">Réinitialiser les autorisations de %s ?</string>
+    <string name="site_permissions_reset_message">Le site devra demander à nouveau pour utiliser :\n\n%s</string>
+    <string name="voice_mic_permission_title">Accès au microphone</string>
+    <string name="voice_mic_permission_rationale">Simple Browser utilise le microphone uniquement lorsque la saisie vocale est ouverte pour rechercher ou dicter du texte.</string>
+    <string name="voice_mic_permission_permanently_denied">L’autorisation du microphone est désactivée. Ouvrez les paramètres de l’application pour activer la saisie vocale.</string>
+    <string name="voice_mic_permission_denied">L’autorisation du microphone est requise pour la saisie vocale</string>
+    <string name="open_settings">Ouvrir les paramètres</string>
+    <string name="voice_error_audio">Impossible d’enregistrer l’audio. Vérifiez que le microphone est disponible et n’est pas coupé.</string>
+    <string name="voice_error_network">Erreur réseau lors de la reconnaissance vocale</string>
+    <string name="voice_error_busy">La reconnaissance vocale est occupée. Réessayez.</string>
+    <string name="voice_error_language">Cette langue n’est pas disponible pour la reconnaissance vocale</string>
+    <string name="voice_error_generic">Échec de la reconnaissance vocale</string>
 </resources>

@@ -71,4 +71,18 @@ class ActivityResultsTest {
         assertEquals(listOf("b 2", "a 1"), results)
         assertTrue(shadowOf(activity).nextStartedActivityForResult == null)
     }
+
+    @Test
+    fun destroyUnregistersPendingLauncher() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val destroyingActivity = controller.get()
+        val results = ArrayList<ActivityResult>()
+        destroyingActivity.launchForResult(ActivityResultContracts.StartActivityForResult(), Intent("com.example.LATE")) {
+            results += it
+        }
+        val started = shadowOf(destroyingActivity).nextStartedActivityForResult
+        controller.destroy()
+        shadowOf(destroyingActivity).receiveResult(started.intent, Activity.RESULT_OK, null)
+        assertTrue(results.isEmpty())
+    }
 }

@@ -146,6 +146,12 @@ interface BrowserShell {
         fun chooseSiteView()
         /** Asks whether to clear the cookies, stored data and cache of the current site; the page reloads */
         fun clearSiteData()
+        /** Asks whether to revoke session-scoped permissions (microphone, camera) of the current site */
+        fun revokeSitePermissions()
+        /** Recognizes a short voice query using the single shared helper of the activity */
+        fun startVoiceSearch(onResult: (String) -> Unit)
+        /** Dictates free-form text using the single shared helper of the activity */
+        fun startVoiceDictation(onResult: (String) -> Unit)
         /** Downloads a file (not from the engine: a link the shell offers, as a video of the page) */
         fun download(request: DownloadRequest)
         /** Starts a download whose bytes the shell writes (a file a phone sends), see [DownloadLauncher.receive] */
