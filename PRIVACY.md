@@ -16,7 +16,7 @@ The current version of the application **does not collect personal data** and **
 
 #### Phone-to-TV sync ####
 
-The optional phone-to-TV sync feature transfers tabs, bookmarks, and files **directly over your local network** using an encrypted connection (AES-GCM). Pairing links use a URL fragment (`#...`) so the pairing secret and local address are **not sent to our web servers**. Pairing keys are protected by the Android keystore and excluded from cloud backups.
+The optional phone-to-TV sync feature transfers tabs, bookmarks, and files **directly over your local network** using an encrypted connection (AES-GCM). Pairing links use a URL fragment (`#...`) so the pairing secret and local address are **not sent to our web servers**. Pairing keys are wrapped by a non-exportable key in the Android keystore, so a backup restored on another device cannot recover them.
 
 #### Websites you visit ####
 
