@@ -516,7 +516,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         val item = event.item
         when (event) {
             is DownloadEvent.Completed -> {
-                val apk = DownloadFileActions.isApk(item.toDownload())
+                val apk = DownloadFileActions.canInstall(item.toDownload())
                 vb.vSnackbar.show(R.drawable.ic_check, activity.getString(R.string.download_complete), item.filename,
                     activity.getString(if (apk) R.string.install else R.string.open)) {
                     if (apk) downloadDevice.install(item) else downloadDevice.open(item)

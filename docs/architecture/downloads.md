@@ -102,6 +102,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - Its `Device` is `DeviceDownloads` (open, install, share, the Downloads folder through
   `DownloadFileActions`). Android TV sends intents no app handles to stubs that only show a toast; they count
   as none.
+- The `google` flavor removes `REQUEST_INSTALL_PACKAGES` (`app/src/google/AndroidManifest.xml`) and sets
+  `BuildConfig.CAN_INSTALL_APKS = false`, so downloaded APKs use `Action.OPEN` instead of `Action.INSTALL` and
+  never call `ACTION_INSTALL_PACKAGE`.
 - The TV shell shows `DownloadsPanelView` under the Downloads button of the bar (with a badge of the active
   downloads) and `DownloadsScreenView` over the window. The phone shell shows `PhoneDownloadsView`.
 - Both screens are inflated lazily from a `ViewStub` (see [Cursor and Back](cursor-and-back.md#lazy-screens)).

@@ -22,6 +22,9 @@ object DownloadFileActions {
     fun isApk(download: Download): Boolean =
         download.filename.endsWith(".apk", ignoreCase = true) || download.mimeType == APK_MIME_TYPE
 
+    /** Whether this build allows handing a downloaded APK directly to the package installer */
+    fun canInstall(download: Download): Boolean = BuildConfig.CAN_INSTALL_APKS && isApk(download)
+
     /** @return false if the file is gone or no app opens it */
     fun open(context: Context, download: Download): Boolean {
         val uri = uriOf(context, download) ?: return false

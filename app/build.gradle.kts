@@ -59,16 +59,20 @@ android {
             dimension = "appstore"
             isDefault = true
             buildConfigField("Boolean", "BUILT_IN_AUTO_UPDATE", "true")
+            buildConfigField("Boolean", "CAN_INSTALL_APKS", "true")
         }
         create("google") {
             dimension = "appstore"
             //now auto-update violates Google Play policies
             buildConfigField("Boolean", "BUILT_IN_AUTO_UPDATE", "false")
+            //keep the Play Store build free of REQUEST_INSTALL_PACKAGES for a simpler review
+            buildConfigField("Boolean", "CAN_INSTALL_APKS", "false")
         }
         create("foss") {
             dimension = "appstore"
             applicationIdSuffix = ".foss"
             buildConfigField("Boolean", "BUILT_IN_AUTO_UPDATE", "false")
+            buildConfigField("Boolean", "CAN_INSTALL_APKS", "true")
         }
     }
 
