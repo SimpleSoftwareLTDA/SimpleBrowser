@@ -296,11 +296,14 @@ class DownloadService : Service() {
         if (!bound && pendingStarts == 0 && channelSyncs == 0) stopSelf()
     }
 
-    private fun canInstallPackages(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        packageManager.canRequestPackageInstalls()
-    } else {
-        @Suppress("DEPRECATION")
-        Settings.Secure.getInt(contentResolver, Settings.Secure.INSTALL_NON_MARKET_APPS, 0) == 1
+    private fun canInstallPackages(): Boolean {
+        if (!BuildConfig.CAN_INSTALL_APKS) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            @Suppress("DEPRECATION")
+            Settings.Secure.getInt(contentResolver, Settings.Secure.INSTALL_NON_MARKET_APPS, 0) == 1
+        }
     }
 
     private fun startForeground() {

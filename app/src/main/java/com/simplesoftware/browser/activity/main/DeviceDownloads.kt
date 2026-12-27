@@ -11,6 +11,7 @@ import android.os.StatFs
 import android.provider.DocumentsContract
 import android.util.Log
 import com.simplesoftware.browser.AppContext
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.browser.DownloadItem
 import com.simplesoftware.browser.utils.DownloadFileActions
@@ -36,7 +37,8 @@ class DeviceDownloads(private val activity: Activity) : DownloadsNavigator.Devic
 
     override fun open(item: DownloadItem): Boolean = fileExists(item) && DownloadFileActions.open(activity, item.toDownload())
 
-    override fun install(item: DownloadItem): Boolean = fileExists(item) && DownloadFileActions.install(activity, item.toDownload())
+    override fun install(item: DownloadItem): Boolean =
+        BuildConfig.CAN_INSTALL_APKS && fileExists(item) && DownloadFileActions.install(activity, item.toDownload())
 
     override fun openFolder(): Boolean {
         val intents = listOfNotNull(

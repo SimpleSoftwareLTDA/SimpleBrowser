@@ -1,6 +1,6 @@
 ### Privacy policy ###
 
-**Last updated:** March 28, 2026
+**Last updated:** December 26, 2026
 
 This policy describes how **Simple Browser** (“the application”) handles information. The application is open-source software. Simple Browser is a fork of [TV Bro](https://github.com/truefedex/tv-bro), originally written by **Fedir Tsapana**, and is maintained by **SimpleSoftware**. The contributors of this fork are listed on its [GitHub contributors page](https://github.com/SimpleSoftwareLTDA/SimpleBrowser/graphs/contributors).
 
@@ -13,6 +13,10 @@ The current version of the application **does not collect personal data** and **
 #### Earlier versions ####
 
 **Older releases** of the application may have included **Firebase Crashlytics** (or similar crash-reporting tooling) that could send **crash diagnostics** to Google’s infrastructure. Those reports, when enabled, were handled under Google’s terms and privacy practices applicable at the time. If you use an old build, consult that build’s documentation or source to confirm what was included.
+
+#### Phone-to-TV sync ####
+
+The optional phone-to-TV sync feature transfers tabs, bookmarks, and files **directly over your local network** using an encrypted connection (AES-GCM). Pairing links use a URL fragment (`#...`) so the pairing secret and local address are **not sent to our web servers**. Pairing keys are wrapped by a non-exportable key in the Android keystore, so a backup restored on another device cannot recover them.
 
 #### Websites you visit ####
 

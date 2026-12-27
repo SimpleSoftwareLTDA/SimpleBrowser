@@ -2,6 +2,7 @@ package com.simplesoftware.browser.activity.main
 
 import android.content.Context
 import androidx.annotation.DrawableRes
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.browser.DownloadItem
 import com.simplesoftware.browser.model.Download
@@ -24,7 +25,8 @@ class DownloadsNavigator(
     private val device: Device,
     private val scope: CoroutineScope,
     private val host: Host,
-    val look: Look
+    val look: Look,
+    private val canInstallApks: Boolean = BuildConfig.CAN_INSTALL_APKS
 ) {
     companion object {
         /** Rows of the panel */
@@ -317,6 +319,6 @@ class DownloadsNavigator(
     }
 
     /** Split packages (apks, xapk) are apps too, but the installer does not take them */
-    private fun isApk(item: DownloadItem) = item.mimeType == DownloadFileActions.APK_MIME_TYPE ||
-        item.filename.endsWith(".apk", ignoreCase = true)
+    private fun isApk(item: DownloadItem) = canInstallApks &&
+        (item.mimeType == DownloadFileActions.APK_MIME_TYPE || item.filename.endsWith(".apk", ignoreCase = true))
 }

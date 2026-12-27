@@ -58,7 +58,7 @@ class ChannelLaunchActivity : ComponentActivity() {
     }
 
     private fun open(download: Download): Boolean =
-        if (DownloadFileActions.isApk(download)) DownloadFileActions.install(this, download)
+        if (DownloadFileActions.canInstall(download)) DownloadFileActions.install(this, download)
         else DownloadFileActions.open(this, download)
 
     companion object {

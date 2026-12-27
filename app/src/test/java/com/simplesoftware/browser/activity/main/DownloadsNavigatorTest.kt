@@ -57,7 +57,7 @@ class DownloadsNavigatorTest {
         override fun freeSpace(): Long? = 12_000L
     }
 
-    private fun navigator(look: Look) = DownloadsNavigator(context, downloads, commands, device,
+    private fun navigator(look: Look, canInstallApks: Boolean = true) = DownloadsNavigator(context, downloads, commands, device,
         CoroutineScope(Dispatchers.Unconfined), object : DownloadsNavigator.Host {
             override fun render(screen: Screen, focus: Focus?) {
                 this@DownloadsNavigatorTest.screen = screen
@@ -69,7 +69,7 @@ class DownloadsNavigatorTest {
                 clearAllAnswer?.let(onConfirm)
             }
             override fun showAll(focusId: Long?) { shownAll = focusId }
-        }, look)
+        }, look, canInstallApks = canInstallApks)
 
     private fun item(id: Long, status: Int = Download.Status.DONE, name: String = "file$id.zip", time: Long = id * 1000,
                      url: String = "https://site.com/$name", mimeType: String? = null, resumable: Boolean = false,
@@ -273,5 +273,17 @@ class DownloadsNavigatorTest {
         hasShareApp = false
         navigator.perform(screen.items[1], Action.SHARE)
         assertEquals(context.getString(com.simplesoftware.browser.R.string.no_app_to_share), messages.last())
+    }
+
+    @Test
+    fun apkUsesOpenInsteadOfInstallWhenDirectInstallIsDisabled() {
+        val apk = item(10, name = "app.apk", mimeType = "application/vnd.android.package-archive")
+        downloads.value = listOf(apk)
+        val navigator = navigator(Look.SCREEN, canInstallApks = false)
+        navigator.start()
+        assertEquals(Action.OPEN, navigator.primaryAction(apk))
+        assertEquals(Action.OPEN, navigator.actionsOf(apk).first())
+        navigator.onRowClick(apk)
+        assertEquals(listOf("open 10"), commandsLog)
     }
 }
