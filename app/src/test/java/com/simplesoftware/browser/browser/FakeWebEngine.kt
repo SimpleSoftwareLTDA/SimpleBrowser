@@ -55,9 +55,7 @@ class FakeWebEngine(val tab: BrowserTab) : WebEngine, SiteViewSupport {
     override fun loadUrl(url: String) { loadedUrls += url }
     override fun canGoForward(): Boolean = false
     override fun goForward() { log += "goForward" }
-    override fun canZoomIn(): Boolean = false
     override fun zoomIn() {}
-    override fun canZoomOut(): Boolean = false
     override fun zoomOut() {}
     override fun zoomBy(zoomBy: Float) {}
     override fun evaluateJavascript(script: String) {}

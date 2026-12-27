@@ -179,16 +179,8 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         webView?.goForward()
     }
 
-    override fun canZoomIn(): Boolean {
-        return webView?.canZoomIn() ?: false
-    }
-
     override fun zoomIn() {
         webView?.zoomIn()
-    }
-
-    override fun canZoomOut(): Boolean {
-        return webView?.canZoomOut() ?: false
     }
 
     override fun zoomOut() {

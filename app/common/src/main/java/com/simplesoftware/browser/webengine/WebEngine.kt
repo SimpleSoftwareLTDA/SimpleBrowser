@@ -33,9 +33,7 @@ interface WebEngine {
     fun loadUrl(url: String)
     fun canGoForward(): Boolean
     fun goForward()
-    fun canZoomIn(): Boolean
     fun zoomIn()
-    fun canZoomOut(): Boolean
     fun zoomOut()
     fun zoomBy(zoomBy: Float)
     fun evaluateJavascript(script: String)
