@@ -2,17 +2,17 @@
   "channels": [
     {
       "name": "release",
-      "latestVersionCode": 10,
-      "latestVersionName": "1.2.2",
+      "latestVersionCode": 12,
+      "latestVersionName": "1.2.3",
       "minAPI": 24,
-      "url": "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v1.2.2/simple-browser-1.2.2-generic.apk"
+      "url": "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v1.2.3/simple-browser-1.2.3-generic.apk"
     }
   ],
   "changelog": [
     {
-      "versionCode": 10,
-      "versionName": "1.2.2",
-      "changes": "- Ran the browser, incognito mode (via WebView `MULTI_PROFILE`), and downloads in a single process, with safe startup cleanup and foreground mode switching (PR #87).\n- Added desktop and tablet site view modes, with Mobile as the default on TV (PR #75).\n- Persisted built-in player playback speed and resume position, and added retries for transient playback errors (PR #76, #81, #85).\n- Allowed fullscreen on embedded video iframes and added a `video/*` MIME fallback when launching external video players (PR #77, #82).\n- Validated `ETag`/`If-Range` headers before resuming partial downloads and prevented download filename collisions (PR #79, #83).\n- Improved virtual cursor link targeting (`document.elementFromPoint`), D-pad forwarding to the on-screen keyboard while editing web fields, initial WebView focus, and About dialog D-pad scrolling (PR #73, #74, #78, #80, #84, #86).\n- Fixed `LocalVideoServer` HTTP headers and suffix byte ranges, fixed TV journey detection in `:baselineprofile`, and regenerated Baseline and Startup Profiles with `NativePlayer` and Media3 coverage (PR #89).\n- Restored the active tab silently on resume instead of showing a crash screen when Android kills the WebView renderer while paused, preserving saved state across repeated pauses (PR #90).\n- Updated `release.yml` to skip overwriting `latest_version.json` on pre-releases."
+      "versionCode": 12,
+      "versionName": "1.2.3",
+      "changes": "- Replaced the WebView home page with a native `HomeScreenView`, avoiding WebView creation on the home screen (PR #95).\n- Fixed `Activity`, `View`, and `WebView` retention leaks across lifecycle and mode switches, reducing cold start time and memory usage on Android TV with lazy overlay `ViewStub`s, a lightweight `TabsView`, hardware-layered bar transitions, unused startup initializer removal, and low-RAM caps on devices with ≤ 2 GiB RAM (PR #97).\n- Streamed AdBlock `engine.bin` loading with early header fingerprint validation, optimized `generic_injects.js` (`passive` touch listener and leaf-node short-circuit), and gated sensitive URL, host, history, and content logs behind debug checks (PR #94, #97).\n- Kept TV video mode remote commands active over fullscreen web videos without drawing `VideoOsdView` on top of the page's own player controls (PR #92).\n- Hardened the release workflow with version/changelog/tag/branch validation, unit test & lint gates, temporary keystore cleanup, `apksigner` verification, `.sha256` checksums, rebase-and-retry sync, and Android SDK caching."
     }
   ]
 }
