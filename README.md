@@ -1,3 +1,5 @@
+[![CI](https://github.com/SimpleSoftwareLTDA/SimpleBrowser/actions/workflows/ci.yml/badge.svg)](https://github.com/SimpleSoftwareLTDA/SimpleBrowser/actions/workflows/ci.yml)
+
 # Simple Browser
 
 A lightweight, fast browser for Android TV and Google TV, built around the remote control.
