@@ -601,4 +601,22 @@
     <string name="home_move_earlier">向前移動</string>
     <string name="home_move_later">向後移動</string>
     <string name="home_custom_search_title">自訂搜尋引擎</string>
+    <string name="microphone">麥克風</string>
+    <string name="camera">相機</string>
+    <string name="web_perm_unknown_site">此網頁</string>
+    <string name="web_perm_site_request_confirmation">%1$s 想要使用以下資源：\n\n%2$s</string>
+    <string name="site_permissions">權限</string>
+    <string name="reset">重設</string>
+    <string name="site_permissions_reset_title">重設 %s 的權限？</string>
+    <string name="site_permissions_reset_message">該網站將需要重新請求使用：\n\n%s</string>
+    <string name="voice_mic_permission_title">麥克風權限</string>
+    <string name="voice_mic_permission_rationale">Simple Browser 僅在開啟語音輸入時使用麥克風進行搜尋或聽寫文字。</string>
+    <string name="voice_mic_permission_permanently_denied">麥克風權限已關閉。請開啟應用程式設定以允許語音輸入。</string>
+    <string name="voice_mic_permission_denied">語音輸入需要麥克風權限</string>
+    <string name="open_settings">開啟設定</string>
+    <string name="voice_error_audio">無法錄音。請檢查麥克風是否可用且未被靜音。</string>
+    <string name="voice_error_network">語音辨識時發生網路錯誤</string>
+    <string name="voice_error_busy">語音辨識服務忙碌中，請重試。</string>
+    <string name="voice_error_language">此語言不支援語音辨識</string>
+    <string name="voice_error_generic">語音辨識失敗</string>
 </resources>

@@ -619,4 +619,22 @@
     <string name="home_move_earlier">Μετακίνηση πιο πριν</string>
     <string name="home_move_later">Μετακίνηση πιο μετά</string>
     <string name="home_custom_search_title">Προσαρμοσμένη μηχανή αναζήτησης</string>
+    <string name="microphone">Μικρόφωνο</string>
+    <string name="camera">Κάμερα</string>
+    <string name="web_perm_unknown_site">Αυτή η ιστοσελίδα</string>
+    <string name="web_perm_site_request_confirmation">Το %1$s θέλει να χρησιμοποιήσει τους εξής πόρους:\n\n%2$s</string>
+    <string name="site_permissions">Άδειες</string>
+    <string name="reset">Επαναφορά</string>
+    <string name="site_permissions_reset_title">Επαναφορά αδειών για %s;</string>
+    <string name="site_permissions_reset_message">Ο ιστότοπος θα πρέπει να ζητήσει ξανά άδεια για:\n\n%s</string>
+    <string name="voice_mic_permission_title">Πρόσβαση στο μικρόφωνο</string>
+    <string name="voice_mic_permission_rationale">Το Simple Browser χρησιμοποιεί το μικρόφωνο μόνο όσο είναι ανοιχτή η φωνητική είσοδος για αναζήτηση ή υπαγόρευση κειμένου.</string>
+    <string name="voice_mic_permission_permanently_denied">Η άδεια μικροφώνου είναι απενεργοποιημένη. Ανοίξτε τις ρυθμίσεις εφαρμογής για να επιτρέψετε τη φωνητική είσοδο.</string>
+    <string name="voice_mic_permission_denied">Απαιτείται άδεια μικροφώνου για τη φωνητική είσοδο</string>
+    <string name="open_settings">Άνοιγμα ρυθμίσεων</string>
+    <string name="voice_error_audio">Δεν ήταν δυνατή η εγγραφή ήχου. Ελέγξτε ότι το μικρόφωνο είναι διαθέσιμο και δεν είναι σε σίγαση.</string>
+    <string name="voice_error_network">Σφάλμα δικτύου κατά την αναγνώριση φωνής</string>
+    <string name="voice_error_busy">Η αναγνώριση φωνής είναι απασχολημένη. Δοκιμάστε ξανά.</string>
+    <string name="voice_error_language">Αυτή η γλώσσα δεν είναι διαθέσιμη για αναγνώριση φωνής</string>
+    <string name="voice_error_generic">Η αναγνώριση φωνής απέτυχε</string>
 </resources>

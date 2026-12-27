@@ -152,10 +152,20 @@ open class WebViewEx(
             callback.requestPermissions(permissions, false)
         }
 
-        override fun showDialog(resources: Array<String>, onAnswer: (Boolean) -> Unit): (() -> Unit)? {
+        override fun showDialog(origin: String, resources: Array<String>, onAnswer: (Boolean) -> Unit): (() -> Unit)? {
             val activity = callback.getActivity() ?: return null
+            if (activity.isFinishing || activity.isDestroyed) return null
+            val labels = resources.map { resource ->
+                when (resource) {
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE -> activity.getString(R.string.microphone)
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE -> activity.getString(R.string.camera)
+                    else -> resource
+                }
+            }
+            val displayOrigin = origin.ifBlank { activity.getString(R.string.web_perm_unknown_site) }
             val dialog = AlertDialog.Builder(activity)
-                .setMessage(activity.getString(R.string.web_perm_request_confirmation, TextUtils.join("\n", resources)))
+                .setMessage(activity.getString(R.string.web_perm_site_request_confirmation,
+                    displayOrigin, TextUtils.join("\n", labels)))
                 .setCancelable(false)
                 .setNegativeButton(R.string.deny) { _, _ -> onAnswer(false) }
                 .setPositiveButton(R.string.allow) { _, _ -> onAnswer(true) }
@@ -796,6 +806,7 @@ open class WebViewEx(
      * navigation history before [destroy] is called.
      */
     fun teardown(clearHistory: Boolean) {
+        pagePermissions.clearPending()
         permRequestDialog?.dismiss()
         permRequestDialog = null
         geoPermissionsCallback = null

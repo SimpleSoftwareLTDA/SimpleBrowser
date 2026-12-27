@@ -618,4 +618,22 @@
     <string name="home_move_earlier">انتقال به جلو</string>
     <string name="home_move_later">انتقال به عقب</string>
     <string name="home_custom_search_title">موتور جستجوی سفارشی</string>
+    <string name="microphone">میکروفون</string>
+    <string name="camera">دوربین</string>
+    <string name="web_perm_unknown_site">این صفحه وب</string>
+    <string name="web_perm_site_request_confirmation">%1$s می‌خواهد از منابع زیر استفاده کند:\n\n%2$s</string>
+    <string name="site_permissions">مجوزها</string>
+    <string name="reset">بازنشانی</string>
+    <string name="site_permissions_reset_title">بازنشانی مجوزهای %s؟</string>
+    <string name="site_permissions_reset_message">سایت باید دوباره برای استفاده درخواست کند:\n\n%s</string>
+    <string name="voice_mic_permission_title">دسترسی به میکروفون</string>
+    <string name="voice_mic_permission_rationale">Simple Browser تنها زمانی که ورودی صوتی باز است برای جستجو یا دیکته متن از میکروفون استفاده می‌کند.</string>
+    <string name="voice_mic_permission_permanently_denied">مجوز میکروفون خاموش است. برای فعال‌سازی ورودی صوتی تنظیمات برنامه را باز کنید.</string>
+    <string name="voice_mic_permission_denied">برای ورودی صوتی مجوز میکروفون لازم است</string>
+    <string name="open_settings">باز کردن تنظیمات</string>
+    <string name="voice_error_audio">ضبط صدا انجام نشد. بررسی کنید میکروفون در دسترس و بی‌صدا نباشد.</string>
+    <string name="voice_error_network">خطای شبکه هنگام تشخیص گفتار</string>
+    <string name="voice_error_busy">تشخیص گفتار مشغول است. دوباره تلاش کنید.</string>
+    <string name="voice_error_language">این زبان برای تشخیص گفتار در دسترس نیست</string>
+    <string name="voice_error_generic">تشخیص گفتار ناموفق بود</string>
 </resources>

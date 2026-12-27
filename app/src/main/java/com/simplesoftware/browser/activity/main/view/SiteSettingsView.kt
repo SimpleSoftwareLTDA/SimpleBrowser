@@ -19,6 +19,7 @@ import com.simplesoftware.browser.browser.CurrentTabState
 import com.simplesoftware.browser.browser.SiteConnection
 import com.simplesoftware.browser.databinding.ViewSiteSettingsBinding
 import com.simplesoftware.browser.utils.themeColor
+import com.simplesoftware.browser.webengine.SitePermission
 import com.simplesoftware.browser.common.R as CommonR
 
 /**
@@ -41,6 +42,8 @@ class SiteSettingsView @JvmOverloads constructor(
         fun chooseSiteView()
         /** Asks whether to clear the data of the site; the page reloads */
         fun clearSiteData()
+        /** Revokes session-scoped permissions (microphone, camera) granted to the site; the page reloads */
+        fun revokePermissions() {}
         /** The header of the menu variant: opens the site sheet */
         fun openSiteSettings() {}
     }
@@ -59,12 +62,12 @@ class SiteSettingsView @JvmOverloads constructor(
     /** The first row, ad blocking: it gets the focus when the TV panel opens */
     val firstRow: View get() = vb.llAdBlock
 
-    private val rows get() = listOf(vb.llAdBlock, vb.llPopups, vb.llSiteView, vb.llClearData)
-    private val rowIcons get() = listOf(vb.ivAdBlock, vb.ivPopups, vb.ivSiteView, vb.ivClearData)
-    private val rowTexts get() = listOf(vb.llAdBlockText, vb.llPopupsText, vb.llSiteViewText, vb.llClearDataText)
-    private val titles get() = listOf(vb.tvAdBlockTitle, vb.tvPopupsTitle, vb.tvSiteViewTitle, vb.tvClearDataTitle)
-    private val captions get() = listOf(vb.tvAdBlockCount, vb.tvPopupsCount, vb.tvSiteViewCaption, vb.tvClearDataCaption)
-    private val values get() = listOf(vb.tvAdBlockValue, vb.tvPopupsValue, vb.tvSiteViewValue)
+    private val rows get() = listOf(vb.llAdBlock, vb.llPopups, vb.llSiteView, vb.llPermissions, vb.llClearData)
+    private val rowIcons get() = listOf(vb.ivAdBlock, vb.ivPopups, vb.ivSiteView, vb.ivPermissions, vb.ivClearData)
+    private val rowTexts get() = listOf(vb.llAdBlockText, vb.llPopupsText, vb.llSiteViewText, vb.llPermissionsText, vb.llClearDataText)
+    private val titles get() = listOf(vb.tvAdBlockTitle, vb.tvPopupsTitle, vb.tvSiteViewTitle, vb.tvPermissionsTitle, vb.tvClearDataTitle)
+    private val captions get() = listOf(vb.tvAdBlockCount, vb.tvPopupsCount, vb.tvSiteViewCaption, vb.tvPermissionsValue, vb.tvClearDataCaption)
+    private val values get() = listOf(vb.tvAdBlockValue, vb.tvPopupsValue, vb.tvSiteViewValue, vb.tvPermissionsAction)
     private val chevrons get() = listOf(vb.ivPopupsChevron, vb.ivSiteViewChevron)
 
     init {
@@ -73,6 +76,7 @@ class SiteSettingsView @JvmOverloads constructor(
         vb.llAdBlock.setOnClickListener { callback?.toggleAdBlock() }
         vb.llPopups.setOnClickListener { callback?.choosePopupBlockLevel() }
         vb.llSiteView.setOnClickListener { callback?.chooseSiteView() }
+        vb.llPermissions.setOnClickListener { callback?.revokePermissions() }
         vb.llClearData.setOnClickListener { callback?.clearSiteData() }
         vb.llMenuHeader.setOnClickListener { callback?.openSiteSettings() }
         when (variant) {
@@ -100,14 +104,36 @@ class SiteSettingsView @JvmOverloads constructor(
         vb.llSiteView.visibility = siteView
         vb.tvSiteViewValue.text = resources.getStringArray(R.array.site_views)[siteViewPosition(state.siteView)]
         vb.tvSiteViewCaption.setText(if (state.siteViewIsDefault) R.string.site_view_default else R.string.site_view_of_site)
-        val clearData = if (state.siteDataClearable && variant != Variant.MENU) VISIBLE else GONE
+        val hasPermissions = state.sitePermissions.isNotEmpty()
+        val permissionsVisibility = if (hasPermissions) VISIBLE else GONE
+        vb.vPermissionsSeparator.visibility = permissionsVisibility
+        vb.llPermissions.visibility = permissionsVisibility
+        if (hasPermissions) {
+            val labels = ArrayList<String>(2)
+            if (SitePermission.MICROPHONE in state.sitePermissions) labels += context.getString(R.string.microphone)
+            if (SitePermission.CAMERA in state.sitePermissions) labels += context.getString(R.string.camera)
+            vb.tvPermissionsValue.text = labels.joinToString(", ")
+            vb.ivPermissions.setImageResource(
+                if (SitePermission.MICROPHONE in state.sitePermissions) R.drawable.ic_voice_search else R.drawable.ic_site
+            )
+        }
+        val clearDataVisible = state.siteDataClearable && variant != Variant.MENU
+        val clearData = if (clearDataVisible) VISIBLE else GONE
         //the site sheet sets it apart in a section of its own instead
         vb.vClearDataSeparator.visibility = if (variant == Variant.PANEL) clearData else GONE
         vb.llClearData.visibility = clearData
         //the focus goes through the shown rows only
-        val lastAbove = if (state.siteViewAvailable) vb.llSiteView else vb.llPopups
-        vb.llPopups.nextFocusDownId = if (state.siteViewAvailable) R.id.llSiteView else R.id.llClearData
-        vb.llClearData.nextFocusUpId = lastAbove.id
+        val shownRows = buildList {
+            add(vb.llAdBlock)
+            add(vb.llPopups)
+            if (state.siteViewAvailable) add(vb.llSiteView)
+            if (hasPermissions) add(vb.llPermissions)
+            if (clearDataVisible) add(vb.llClearData)
+        }
+        for (i in shownRows.indices) {
+            shownRows[i].nextFocusUpId = shownRows[maxOf(0, i - 1)].id
+            shownRows[i].nextFocusDownId = shownRows[minOf(shownRows.lastIndex, i + 1)].id
+        }
     }
 
     /** "Connection is secure" with a lock, or the warning sign in the danger color and the reason */

@@ -653,4 +653,22 @@
     <string name="home_move_earlier">Posunout dříve</string>
     <string name="home_move_later">Posunout později</string>
     <string name="home_custom_search_title">Vlastní vyhledávač</string>
+    <string name="microphone">Mikrofon</string>
+    <string name="camera">Kamera</string>
+    <string name="web_perm_unknown_site">Tato webová stránka</string>
+    <string name="web_perm_site_request_confirmation">%1$s chce použít následující zdroje:\n\n%2$s</string>
+    <string name="site_permissions">Oprávnění</string>
+    <string name="reset">Obnovit</string>
+    <string name="site_permissions_reset_title">Obnovit oprávnění pro %s?</string>
+    <string name="site_permissions_reset_message">Stránka bude muset znovu požádat o použití:\n\n%s</string>
+    <string name="voice_mic_permission_title">Přístup k mikrofonu</string>
+    <string name="voice_mic_permission_rationale">Simple Browser používá mikrofon pouze při otevřeném hlasovém vstupu pro vyhledávání nebo diktování textu.</string>
+    <string name="voice_mic_permission_permanently_denied">Oprávnění k mikrofonu je vypnuto. Otevřete nastavení aplikace a povolte hlasový vstup.</string>
+    <string name="voice_mic_permission_denied">Pro hlasový vstup je vyžadováno oprávnění k mikrofonu</string>
+    <string name="open_settings">Otevřít nastavení</string>
+    <string name="voice_error_audio">Nepodařilo se zaznamenat zvuk. Zkontrolujte, zda je mikrofon k dispozici a není ztlumen.</string>
+    <string name="voice_error_network">Chyba sítě při rozpoznávání hlasu</string>
+    <string name="voice_error_busy">Rozpoznávání hlasu je zaneprázdněno. Zkuste to znovu.</string>
+    <string name="voice_error_language">Tento jazyk není pro rozpoznávání hlasu k dispozici</string>
+    <string name="voice_error_generic">Rozpoznávání hlasu selhalo</string>
 </resources>

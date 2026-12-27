@@ -750,15 +750,31 @@ class BrowserController : ActiveModel() {
     }
 
     /**
-     * Removes the cookies, the stored data and the cache of the tab's site (its settings and history stay)
-     * and reloads the tab.
+     * Removes the cookies, the stored data, the cache and session-scoped permissions of the tab's site
+     * (its settings and history stay) and reloads the tab.
      */
     suspend fun clearSiteData(tab: BrowserTab) {
         val host = hostNameOf(tab) ?: return
         WebEngineFactory.clearSiteData(AppContext.get(), host)
+        publishState()
         if (tab == currentTab.value && tab.isWebEngineCreated) {
             tab.webEngine.reload()
         }
+    }
+
+    /** Revokes session-scoped permissions (microphone, camera) granted to the tab's site and reloads it */
+    fun revokeSitePermissions(tab: BrowserTab) {
+        val host = hostNameOf(tab) ?: return
+        WebEngineFactory.revokeSitePermissions(host)
+        publishState()
+        if (tab == currentTab.value && tab.isWebEngineCreated) {
+            tab.webEngine.reload()
+        }
+    }
+
+    /** Re-reads engine state such as session-scoped site permissions before showing site settings */
+    fun refreshSitePermissions() {
+        publishState()
     }
 
     fun changeTab(newTab: BrowserTab) {
@@ -947,6 +963,7 @@ class BrowserController : ActiveModel() {
             siteView = siteViewOf(tab.url),
             siteViewIsDefault = hostNameOf(tab)?.let { hostConfigs.siteViewSetting(it) } == null,
             siteDataClearable = WebEngineFactory.supportsSiteDataClearing(),
+            sitePermissions = if (isHome) emptySet() else hostNameOf(tab)?.let { WebEngineFactory.sitePermissionsOf(it) }.orEmpty(),
             isHomePage = isHome
         )
     }

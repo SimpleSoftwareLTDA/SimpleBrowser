@@ -65,7 +65,6 @@ import com.simplesoftware.browser.sync.SyncLink
 import com.simplesoftware.browser.sync.SyncServer
 import com.simplesoftware.browser.sync.SyncSettings
 import com.simplesoftware.browser.sync.SyncTab
-import com.simplesoftware.browser.utils.VoiceSearchHelper
 import com.simplesoftware.browser.utils.BaseAnimationListener
 import com.simplesoftware.browser.utils.traceSection
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
@@ -98,8 +97,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private val activity = host.activity
-    /** Recognizes speech for the bookmarks search (not for the search of the bar, which shows the page) */
-    private val bookmarksVoiceSearch = VoiceSearchHelper(activity, ::showMessage)
     private val controller = host.controller
     private val settingsModel = host.settingsModel
     private val lifecycleScope = activity.lifecycleScope
@@ -529,7 +526,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 .show()
         }
 
-        override fun startVoiceSearch(onResult: (String) -> Unit) = bookmarksVoiceSearch.recognize(onResult)
+        override fun startVoiceSearch(onResult: (String) -> Unit) = host.startVoiceSearch(onResult)
     }
 
     /** The history closed: the focus goes back to the ⋮ button of the bar, or to the page if the bar is closed */
@@ -586,7 +583,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 .show()
         }
 
-        override fun startVoiceSearch(onResult: (String) -> Unit) = bookmarksVoiceSearch.recognize(onResult)
+        override fun startVoiceSearch(onResult: (String) -> Unit) = host.startVoiceSearch(onResult)
 
         override val bookmarkFiles = DeviceBookmarkFiles(activity)
     }
@@ -919,8 +916,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     override fun showSitePanel() {
         //a page without a host has no site settings
         if (controller.currentTabState.value.host.isEmpty()) return
+        controller.refreshSitePermissions()
         val panel = getOrCreateSitePanel()
-        lastTabState?.let(panel::render)
+        controller.currentTabState.value.let(panel::render)
         panel.show(vb.vActionBar.siteButton)
     }
 
@@ -933,6 +931,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         override fun chooseSiteView() = host.chooseSiteView()
 
         override fun clearSiteData() = host.clearSiteData()
+
+        override fun revokePermissions() = host.revokeSitePermissions()
     }
 
     override fun initiateVoiceSearch() = host.commands.startVoiceSearch()
@@ -1299,8 +1299,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         add(cursorModesBackCallback)
         //the built-in player over everything: Back closes it, whatever the cursor of the page under it does
         playerScreen?.backCallback?.let(::add)
-        //the voice input of the bookmarks search: Back cancels it
-        add(bookmarksVoiceSearch.backCallback)
         //highest priority: Back cancels the voice input in progress
         add(voiceSearch)
     }

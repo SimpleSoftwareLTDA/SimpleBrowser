@@ -28,6 +28,13 @@ Simple Browser is a **web browser**. When you browse the internet:
 
 You are responsible for choosing which sites you trust and what information you share online.
 
+#### Microphone and voice input ####
+
+Simple Browser requests the **microphone** (`RECORD_AUDIO`) permission only when you start voice input or when a website requests audio capture:
+
+- **Voice search and dictation:** Audio captured during in-app voice input is sent directly to the **speech recognition service configured on your device** (for example, Google's speech service) under that provider's privacy policy. SimpleSoftware does not receive, store, or log voice audio or transcriptions. Listening stops when the app leaves the foreground (`ON_STOP`).
+- **Websites:** Pages loaded in the system WebView may ask for microphone or camera access (for example via `getUserMedia`). Simple Browser prompts you with the requesting site's origin before allowing access and lets you revoke granted session permissions from site settings or by clearing site data.
+
 #### Incognito mode ####
 
 The application offers an **incognito** (or similar) mode that provides a **temporary, isolated space** for **local site data** (such as cookies and storage used by websites while that mode is active). That local data is intended to be **removed when you leave incognito mode**.

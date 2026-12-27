@@ -61,8 +61,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 ### WebView teardown and cache
 
 - `WebViewEx.teardown(clearHistory)` runs before `destroy()`: handler cleanup, dismissing any open
-  geolocation prompt, `stopLoading()`, removal of the JS interfaces and media web message listener, and
-  `clearHistory()` only when the tab is closed permanently.
+  geolocation prompt and pending `WebViewPagePermissions` dialog/queue, `stopLoading()`, removal of the JS
+  interfaces and media web message listener, and `clearHistory()` only when the tab is closed permanently.
 - `WebViewWebEngine.dropView` tears the view down before destroying it.
 - Clearing the cache uses a temporary WebView created with the application context, destroyed in a
   `finally` block (`clearWebViewCache`), in `WebViewWebEngine`, `WebViewProfiles` and
@@ -199,8 +199,15 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   - the site section of the `PhoneMenuSheet` (rows without icons, no Clear site data).
 - Its rows call `BrowserShell.Host` (`toggleSiteAdBlock`, `choosePopupBlockLevel`, `chooseSiteView`,
   `clearSiteData`; the dialogs are in `MainActivity`). The page reloads and the panel or sheet stays open.
-- Clear site data asks first and removes the cookies, stored data and cache of the site
-  (`BrowserController.clearSiteData`), not its settings and history.
+- Clear site data asks first and removes the cookies, stored data, cache and session-scoped microphone/camera
+  grants of the site (`BrowserController.clearSiteData`), not its settings and history.
+- `WebViewPagePermissions` allowlists only `RESOURCE_AUDIO_CAPTURE` and `RESOURCE_VIDEO_CAPTURE`, displays
+  the requesting origin with localized labels, denies unsupported resources (such as `RESOURCE_MIDI_SYSEX`),
+  and exposes active session grants via `WebEngineProviderCallback.sitePermissionsOf` /
+  `revokeSitePermissions` so site settings shows a Permissions row with Reset whenever a host holds access.
+- Android System WebView supports `getUserMedia` (`RESOURCE_AUDIO_CAPTURE`), not the Web Speech API
+  (`SpeechRecognition`); in-app voice input uses `VoiceSearchHelper` (`LANGUAGE_MODEL_WEB_SEARCH` for search
+  and `LANGUAGE_MODEL_FREE_FORM` via `dictate`).
 
 ## Tabs
 

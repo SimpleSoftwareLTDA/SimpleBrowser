@@ -120,9 +120,17 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   Each overlay has an `OnBackPressedCallback` there that it enables while it is shown, registered in
   `onCreate` from the lowest priority (the menu) to the highest (the cursor modes, which come from
   `VirtualCursorSupport.cursorModes`).
-- Voice input (`VoiceSearchHelper`) is cancelled by Back: its callback is added after all the others.
-  From Android 11 voice input has its own plate at the bottom center of the window, where toasts show, and its
-  errors show as toasts of the shell (`BrowserShell.showMessage`).
+- Voice input uses one shared `VoiceSearchHelper` per activity (`MainActivity.voiceSearchHelper`, exposed to
+  the shells through `BrowserShell.Host.startVoiceSearch` / `startVoiceDictation`), so global, bookmarks and
+  history voice input never fight over `SpeechRecognizer`. It registers its `ActivityResultLauncher`s with the
+  activity lifecycle before `STARTED`, requests `RECORD_AUDIO` with rationale and permanently-denied
+  settings guidance, checks `SpeechRecognizer.isRecognitionAvailable`, requests transient audio focus while
+  listening, cancels then destroys the recognizer on `ON_STOP` or Back, and maps `SpeechRecognizer.ERROR_*`
+  codes to localized toasts (`BrowserShell.showMessage`).
+  From Android 11 voice input has its own plate (`view_voice_input_plate.xml`) at the bottom center of the
+  window, with a cancel button, safe `systemBars` + `displayCutout` + `ime` insets, and animator checks.
+  `PhoneBar` also offers voice search on the home prompt and while editing an empty address; Fire TV hides
+  voice buttons consistently across bars, home, bookmarks and history and avoids broken Play Store links.
 - **Never add overlay callbacks to the activity's `onBackPressedDispatcher`**: it has one always enabled
   callback that goes to the adapter.
 - When something else has already handled a Back press in progress (the fullscreen view of WebView leaves

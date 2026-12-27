@@ -601,4 +601,22 @@
     <string name="home_move_earlier">Di chuyển lên trước</string>
     <string name="home_move_later">Di chuyển ra sau</string>
     <string name="home_custom_search_title">Công cụ tìm kiếm tùy chỉnh</string>
+    <string name="microphone">Micrô</string>
+    <string name="camera">Máy ảnh</string>
+    <string name="web_perm_unknown_site">Trang web này</string>
+    <string name="web_perm_site_request_confirmation">%1$s muốn sử dụng các tài nguyên sau:\n\n%2$s</string>
+    <string name="site_permissions">Quyền</string>
+    <string name="reset">Đặt lại</string>
+    <string name="site_permissions_reset_title">Đặt lại quyền cho %s?</string>
+    <string name="site_permissions_reset_message">Trang web sẽ phải xin lại quyền sử dụng:\n\n%s</string>
+    <string name="voice_mic_permission_title">Quyền truy cập micrô</string>
+    <string name="voice_mic_permission_rationale">Simple Browser chỉ sử dụng micrô khi mở nhập bằng giọng nói để tìm kiếm hoặc đọc chính tả văn bản.</string>
+    <string name="voice_mic_permission_permanently_denied">Quyền micrô đã bị tắt. Mở cài đặt ứng dụng để cho phép nhập bằng giọng nói.</string>
+    <string name="voice_mic_permission_denied">Cần cấp quyền micrô để nhập bằng giọng nói</string>
+    <string name="open_settings">Mở cài đặt</string>
+    <string name="voice_error_audio">Không thể ghi âm. Hãy kiểm tra micrô có sẵn và không bị tắt tiếng.</string>
+    <string name="voice_error_network">Lỗi mạng khi nhận dạng giọng nói</string>
+    <string name="voice_error_busy">Dịch vụ nhận dạng giọng nói đang bận. Hãy thử lại.</string>
+    <string name="voice_error_language">Ngôn ngữ này không khả dụng để nhận dạng giọng nói</string>
+    <string name="voice_error_generic">Nhận dạng giọng nói thất bại</string>
 </resources>

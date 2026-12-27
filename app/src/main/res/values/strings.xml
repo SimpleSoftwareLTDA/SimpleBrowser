@@ -704,4 +704,22 @@
     <string name="settings_based_on_tv_bro">Simple Browser uses TV Bro\'s sources by Fedir Tsapana</string>
     <string name="settings_privacy_policy">Privacy policy</string>
     <string name="speak_now">Speak now</string>
+    <string name="microphone">Microphone</string>
+    <string name="camera">Camera</string>
+    <string name="web_perm_unknown_site">This web page</string>
+    <string name="web_perm_site_request_confirmation">%1$s wants to use the following resources:\n\n%2$s</string>
+    <string name="site_permissions">Permissions</string>
+    <string name="reset">Reset</string>
+    <string name="site_permissions_reset_title">Reset permissions for %s?</string>
+    <string name="site_permissions_reset_message">The site will need to ask again to use:\n\n%s</string>
+    <string name="voice_mic_permission_title">Microphone access</string>
+    <string name="voice_mic_permission_rationale">Simple Browser uses the microphone only while voice input is open so you can search or dictate text.</string>
+    <string name="voice_mic_permission_permanently_denied">Microphone permission is turned off. Open app settings to allow voice input.</string>
+    <string name="voice_mic_permission_denied">Microphone permission is required for voice input</string>
+    <string name="open_settings">Open settings</string>
+    <string name="voice_error_audio">Could not record audio. Check that the microphone is available and not muted.</string>
+    <string name="voice_error_network">Network error during voice recognition</string>
+    <string name="voice_error_busy">Voice recognition is busy. Try again.</string>
+    <string name="voice_error_language">This language is not available for voice recognition</string>
+    <string name="voice_error_generic">Voice recognition failed</string>
 </resources>

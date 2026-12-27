@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 The plate of voice input (VoiceSearchHelper.VoiceInputPlateView) at the bottom center of the window, where
-toasts show: the mic in its circle and what was recognized so far. The halo behind the mic follows the
-level of the voice, the ring shows while it waits for speech, the turning arc while the speech is recognized.
+toasts show: the mic in its circle, what was recognized so far, and a cancel button. The halo behind the
+mic follows the level of the voice, the ring shows while it waits for speech, the turning arc while the
+speech is recognized.
 -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -72,11 +73,25 @@ level of the voice, the ring shows while it waits for speech, the turning arc wh
             style="@style/Widget.SimpleBrowser.Text.Address"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:layout_marginStart="@dimen/ds_voice_text_margin"
             android:accessibilityLiveRegion="polite"
             android:ellipsize="start"
-            android:singleLine="true"
+            android:maxLines="1"
+            android:scrollHorizontally="true"
             android:textColor="?attr/tbColorDsInk"
-            tools:text="купить зимние шины" />
+            tools:text="winter tires" />
+
+        <ImageButton
+            android:id="@+id/ibCancel"
+            android:layout_width="@dimen/ds_voice_cancel_size"
+            android:layout_height="@dimen/ds_voice_cancel_size"
+            android:layout_marginStart="@dimen/ds_voice_cancel_margin_start"
+            android:background="@drawable/ds_field_button_bg"
+            android:contentDescription="@string/cancel"
+            android:padding="@dimen/ds_voice_cancel_padding"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close"
+            app:tint="?attr/tbColorDsIcon" />
     </LinearLayout>
 </merge>

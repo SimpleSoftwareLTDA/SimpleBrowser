@@ -303,6 +303,63 @@ In the TV site panel the focus does not leave its rows.
           android:id="@+id/ivSiteViewChevron"
           android:src="@drawable/ic_chevron_right" />
     </LinearLayout>
+    <View
+        style="@style/Widget.SimpleBrowser.MenuSeparator"
+        android:id="@+id/vPermissionsSeparator"
+        android:visibility="gone" />
+
+    <!-- shown only while this site has session-scoped microphone or camera access -->
+    <LinearLayout
+        style="@style/Widget.SimpleBrowser.PanelRow"
+        android:id="@+id/llPermissions"
+        android:visibility="gone"
+        android:nextFocusUp="@+id/llSiteView"
+        android:nextFocusDown="@+id/llClearData"
+        android:nextFocusLeft="@+id/llPermissions"
+        android:nextFocusRight="@+id/llPermissions">
+
+      <ImageView
+          style="@style/Widget.SimpleBrowser.MenuIcon"
+          android:id="@+id/ivPermissions"
+          android:src="@drawable/ic_voice_search" />
+
+      <LinearLayout
+          android:id="@+id/llPermissionsText"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:layout_marginStart="@dimen/ds_panel_icon_text"
+          android:orientation="vertical">
+
+        <TextView
+            style="@style/Widget.SimpleBrowser.Text.MenuItem"
+            android:id="@+id/tvPermissionsTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="?attr/tbColorDsInk"
+            android:text="@string/site_permissions" />
+
+        <TextView
+            style="@style/Widget.SimpleBrowser.Text.MenuCaption"
+            android:id="@+id/tvPermissionsValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="?attr/tbColorDsInk"
+            android:singleLine="true"
+            android:ellipsize="end"
+            tools:text="Microphone, Camera" />
+      </LinearLayout>
+
+      <TextView
+          style="@style/Widget.SimpleBrowser.Text.MenuItem"
+          android:id="@+id/tvPermissionsAction"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="@dimen/ds_panel_icon_text"
+          android:fontFamily="sans-serif-medium"
+          android:textColor="?attr/tbColorDsInk"
+          android:text="@string/reset" />
+    </LinearLayout>
   </LinearLayout>
 
   <!-- the panel sets Clear site data apart with a thicker divider, the site sheet in a section of its own;

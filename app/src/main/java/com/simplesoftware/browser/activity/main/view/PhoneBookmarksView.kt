@@ -26,6 +26,7 @@ import com.simplesoftware.browser.databinding.ViewPhoneBookmarkRowBinding
 import com.simplesoftware.browser.databinding.ViewPhoneBookmarksBinding
 import com.simplesoftware.browser.model.FavoriteItem
 import com.simplesoftware.browser.singleton.FaviconsPool
+import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.themeColor
 import com.simplesoftware.browser.widgets.NotificationView
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,7 @@ class PhoneBookmarksView @JvmOverloads constructor(
     private lateinit var callback: BookmarksNavigator.ShellCallback
     private lateinit var navigator: BookmarksNavigator
     private val adapter = Adapter()
+    private val isFireTv = Utils.isFireTV(context)
     private var screen: Screen? = null
     private var keyboardHeight = 0
 
@@ -115,6 +117,7 @@ class PhoneBookmarksView @JvmOverloads constructor(
         vb.ibBack.setOnClickListener { onBack() }
         vb.ibMenu.setOnClickListener { showScreenMenu() }
         vb.ibSearch.setOnClickListener { navigator.startSearch() }
+        vb.ibVoice.isVisible = !isFireTv
         vb.ibVoice.setOnClickListener {
             hideKeyboard()
             callback.startVoiceSearch { text ->
@@ -130,7 +133,7 @@ class PhoneBookmarksView @JvmOverloads constructor(
         }
         vb.etSearch.doAfterTextChanged { text ->
             val query = text?.toString() ?: ""
-            vb.ibVoice.isVisible = query.isEmpty()
+            vb.ibVoice.isVisible = !isFireTv && query.isEmpty()
             vb.ibClear.isVisible = query.isNotEmpty()
             if (screen is Screen.Search) navigator.search(query)
         }

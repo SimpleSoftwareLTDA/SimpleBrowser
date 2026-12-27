@@ -652,4 +652,22 @@
     <string name="home_move_earlier">Переместить раньше</string>
     <string name="home_move_later">Переместить позже</string>
     <string name="home_custom_search_title">Своя поисковая система</string>
+    <string name="microphone">Микрофон</string>
+    <string name="camera">Камера</string>
+    <string name="web_perm_unknown_site">Эта веб-страница</string>
+    <string name="web_perm_site_request_confirmation">%1$s запрашивает доступ к следующим ресурсам:\n\n%2$s</string>
+    <string name="site_permissions">Разрешения</string>
+    <string name="reset">Сбросить</string>
+    <string name="site_permissions_reset_title">Сбросить разрешения для %s?</string>
+    <string name="site_permissions_reset_message">Сайту потребуется снова запросить доступ к:\n\n%s</string>
+    <string name="voice_mic_permission_title">Доступ к микрофону</string>
+    <string name="voice_mic_permission_rationale">Simple Browser использует микрофон только при открытом голосовом вводе для поиска или диктовки текста.</string>
+    <string name="voice_mic_permission_permanently_denied">Разрешение на микрофон отключено. Откройте настройки приложения, чтобы разрешить голосовой ввод.</string>
+    <string name="voice_mic_permission_denied">Для голосового ввода требуется разрешение на микрофон</string>
+    <string name="open_settings">Открыть настройки</string>
+    <string name="voice_error_audio">Не удалось записать звук. Проверьте, что микрофон доступен и не отключён.</string>
+    <string name="voice_error_network">Ошибка сети при распознавании речи</string>
+    <string name="voice_error_busy">Распознавание речи занято. Повторите попытку.</string>
+    <string name="voice_error_language">Этот язык недоступен для распознавания речи</string>
+    <string name="voice_error_generic">Ошибка распознавания речи</string>
 </resources>

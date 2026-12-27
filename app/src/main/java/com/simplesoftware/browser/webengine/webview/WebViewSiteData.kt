@@ -16,6 +16,7 @@ import kotlin.coroutines.suspendCoroutine
  */
 internal object WebViewSiteData {
     suspend fun clear(context: Context, host: String) {
+        WebViewPagePermissions.clearGrantsForHost(host)
         val storage = WebViewProfiles.webStorage()
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
             suspendCoroutine { cont ->

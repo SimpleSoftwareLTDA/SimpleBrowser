@@ -9,11 +9,14 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.browser.CurrentTabState
 import com.simplesoftware.browser.browser.HomePageUrl
 import com.simplesoftware.browser.databinding.ViewPhoneBarBinding
+import com.simplesoftware.browser.utils.Utils
 
 /**
  * The bar of the phone UI, at the bottom: Back, the address pill (the site button with the count of
@@ -32,12 +35,15 @@ class PhoneBar @JvmOverloads constructor(
         fun showMenu()
         /** Navigates to the url or searches the text */
         fun search(text: String)
+        /** Starts voice search */
+        fun startVoiceSearch()
         /** The address is edited or not any more (Back ends the editing) */
         fun onEditingChanged(editing: Boolean)
     }
 
     var callback: Callback? = null
     private val vb = ViewPhoneBarBinding.inflate(LayoutInflater.from(context), this)
+    private val isFireTv = Utils.isFireTV(context)
     /** The url of the page, edited when the pill is tapped */
     private var url = ""
     private var homePage = true
@@ -60,6 +66,13 @@ class PhoneBar @JvmOverloads constructor(
             vb.ibMenu.setOnClickListener { callback?.showMenu() }
             vb.llPage.setOnClickListener { startEditing() }
             vb.llSearchPrompt.setOnClickListener { startEditing() }
+            vb.ibPromptVoice.isVisible = !isFireTv
+            vb.ibPromptVoice.setOnClickListener { callback?.startVoiceSearch() }
+            vb.ibEditVoice.setOnClickListener {
+                stopEditing()
+                callback?.startVoiceSearch()
+            }
+            vb.etUrl.doAfterTextChanged { updateEditVoice() }
             vb.etUrl.setOnEditorActionListener { _, actionId, event ->
                 val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
                 if (actionId == EditorInfo.IME_ACTION_GO || enter) {
@@ -94,9 +107,15 @@ class PhoneBar @JvmOverloads constructor(
 
     private fun updatePill() {
         vb.flPill.isActivated = editing
-        vb.etUrl.visibility = if (editing) VISIBLE else GONE
+        vb.llEdit.visibility = if (editing) VISIBLE else GONE
         vb.llPage.visibility = if (!editing && !homePage) VISIBLE else GONE
         vb.llSearchPrompt.visibility = if (!editing && homePage) VISIBLE else GONE
+        vb.ibPromptVoice.isVisible = !isFireTv
+        updateEditVoice()
+    }
+
+    private fun updateEditVoice() {
+        vb.ibEditVoice.isVisible = !isFireTv && vb.etUrl.text.isNullOrBlank()
     }
 
     /** The full address (nothing on the home page), selected, with the keyboard */

@@ -24,6 +24,7 @@ import com.simplesoftware.browser.activity.main.BookmarksNavigator.Screen
 import com.simplesoftware.browser.databinding.ViewBookmarkRowBinding
 import com.simplesoftware.browser.databinding.ViewBookmarksPanelBinding
 import com.simplesoftware.browser.singleton.FaviconsPool
+import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.themeColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -60,6 +61,7 @@ class BookmarksPanelView @JvmOverloads constructor(
         vb.ibBack.setOnClickListener { onBack() }
         vb.ibMenu.setOnClickListener { showPanelMenu() }
         vb.ibSearch.setOnClickListener { navigator.startSearch() }
+        vb.ibVoice.isVisible = !Utils.isFireTV(context)
         vb.ibVoice.setOnClickListener {
             hideKeyboard()
             callback.startVoiceSearch { text ->

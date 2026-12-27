@@ -22,6 +22,7 @@ import com.simplesoftware.browser.databinding.ViewPhoneHistoryBinding
 import com.simplesoftware.browser.databinding.ViewPhoneHistoryRowBinding
 import com.simplesoftware.browser.model.HistoryItem
 import com.simplesoftware.browser.singleton.FaviconsPool
+import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.themeColor
 import com.simplesoftware.browser.widgets.NotificationView
 import com.simplesoftware.browser.widgets.datedlist.DatedListAdapter
@@ -46,6 +47,7 @@ class PhoneHistoryView @JvmOverloads constructor(
     private lateinit var navigator: HistoryNavigator
     private lateinit var callback: HistoryNavigator.ShellCallback
     private val adapter = Adapter()
+    private val isFireTv = Utils.isFireTV(context)
     private val binder = HistoryRowBinder(context)
     private var screen: Screen? = null
     /** The header shows the field of the search */
@@ -78,6 +80,7 @@ class PhoneHistoryView @JvmOverloads constructor(
         vb.ibSelectAll.setOnClickListener { navigator.selectAll() }
         vb.ibDelete.setOnClickListener { navigator.deleteSelected() }
         vb.ibClearSearch.setOnClickListener { vb.etSearch.setText("") }
+        vb.ibVoice.isVisible = !isFireTv
         vb.ibVoice.setOnClickListener {
             hideKeyboard()
             callback.startVoiceSearch { text ->
@@ -89,7 +92,7 @@ class PhoneHistoryView @JvmOverloads constructor(
         vb.etSearch.doAfterTextChanged { text ->
             val query = text?.toString() ?: ""
             vb.ibClearSearch.isVisible = query.isNotEmpty()
-            vb.ibVoice.isVisible = query.isEmpty()
+            vb.ibVoice.isVisible = !isFireTv && query.isEmpty()
             if (isOpen) navigator.search(query)
         }
         vb.etSearch.setOnEditorActionListener { _, actionId, _ ->

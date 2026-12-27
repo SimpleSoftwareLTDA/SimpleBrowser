@@ -57,6 +57,7 @@ import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
 import com.simplesoftware.browser.utils.sameDay
 import com.simplesoftware.browser.webengine.DownloadRequest
 import com.simplesoftware.browser.webengine.MediaCommand
+import com.simplesoftware.browser.webengine.SitePermission
 import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import com.simplesoftware.browser.webengine.EngineUiHost
@@ -325,6 +326,28 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
+
+    override fun revokeSitePermissions() {
+        val tab = controller.currentTab.value ?: return
+        val state = controller.currentTabState.value
+        if (state.host.isEmpty() || state.sitePermissions.isEmpty()) return
+        val labels = buildList {
+            if (SitePermission.MICROPHONE in state.sitePermissions) add(getString(R.string.microphone))
+            if (SitePermission.CAMERA in state.sitePermissions) add(getString(R.string.camera))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.site_permissions_reset_title, state.host))
+            .setMessage(getString(R.string.site_permissions_reset_message, labels.joinToString(", ")))
+            .setPositiveButton(R.string.reset) { _, _ ->
+                controller.revokeSitePermissions(tab)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    override fun startVoiceSearch(onResult: (String) -> Unit) = voiceSearchHelper.recognize(onText = onResult)
+
+    override fun startVoiceDictation(onResult: (String) -> Unit) = voiceSearchHelper.dictate(onResult)
 
     override fun download(request: DownloadRequest) = downloadLauncher.download(request)
 
