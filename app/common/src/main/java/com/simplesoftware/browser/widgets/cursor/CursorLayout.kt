@@ -10,6 +10,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import androidx.annotation.VisibleForTesting
 import androidx.core.view.ViewCompat
 import androidx.core.view.ViewConfigurationCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,26 +33,41 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
         }
     lateinit var cursorDrawerDelegate: CursorDrawerDelegate
     private var isSoftInputRequested = false
+    /** Whether the requested keyboard has come up: once it is gone again, the request is over */
+    private var imeSeenSinceRequest = false
     private val visibleDisplayFrame = Rect()
+    @VisibleForTesting
+    var rootInsetsProvider: () -> WindowInsetsCompat? = { ViewCompat.getRootWindowInsets(rootView) }
 
     fun notifySoftInputRequested() {
         isSoftInputRequested = true
+        imeSeenSinceRequest = false
     }
 
     fun notifySoftInputBlurred() {
         isSoftInputRequested = false
+        imeSeenSinceRequest = false
     }
 
     private fun isSoftwareKeyboardVisible(): Boolean {
+        val insets = rootInsetsProvider()
+        val imeVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
         if (isSoftInputRequested) {
-            return true
+            if (imeVisible) {
+                imeSeenSinceRequest = true
+                return true
+            }
+            //not up yet
+            if (insets == null || !imeSeenSinceRequest) return true
+            //closed by the keyboard itself: the page keeps the focus and Back does not reach this view
+            notifySoftInputBlurred()
+            return false
         }
         if (!isAttachedToWindow) {
             return false
         }
-        val insets = ViewCompat.getRootWindowInsets(rootView)
         if (insets != null) {
-            if (insets.isVisible(WindowInsetsCompat.Type.ime())) {
+            if (imeVisible) {
                 return true
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -103,7 +119,7 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
         }
 
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            isSoftInputRequested = false
+            notifySoftInputBlurred()
         }
 
         if (willNotDraw()) return super.dispatchKeyEvent(event)
