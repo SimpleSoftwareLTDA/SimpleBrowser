@@ -63,7 +63,8 @@ class AppSettingsStore(
 
     private val config = AppContext.provideConfig()
     private val adblock = SimpleBrowser.container.adBlock
-    private val autoUpdate = ActiveModelsRepository.get(AutoUpdateModel::class, activity)
+    private val autoUpdate: AutoUpdateModel? =
+        if (BuildConfig.BUILT_IN_AUTO_UPDATE) ActiveModelsRepository.get(AutoUpdateModel::class, activity) else null
     private val shortcuts = ShortcutMgr.getInstance(activity)
 
     override val startupValues: SettingsNavigator.StartupValues
@@ -296,15 +297,18 @@ class AppSettingsStore(
     override val engineVersion: String get() = WebEngineFactory.getWebEngineVersionString()
     override val builtInUpdates: Boolean get() = BuildConfig.BUILT_IN_AUTO_UPDATE
     override var autoCheckUpdates: Boolean
-        get() = autoUpdate.needAutoCheckUpdates
-        set(value) = autoUpdate.saveAutoCheckUpdates(value)
+        get() = autoUpdate?.needAutoCheckUpdates ?: false
+        set(value) {
+            autoUpdate?.saveAutoCheckUpdates(value)
+        }
     override var updateChannel: String by config::updateChannel
 
     override suspend fun checkUpdates(force: Boolean): SettingsNavigator.Updates? {
-        autoUpdate.checkUpdate(force) {}.join()
-        val result = autoUpdate.updateChecker.versionCheckResult ?: return null
+        val updateModel = autoUpdate ?: return null
+        updateModel.checkUpdate(force) {}.join()
+        val result = updateModel.updateChecker.versionCheckResult ?: return null
         return SettingsNavigator.Updates(result.availableChannels.toList(),
-            result.latestVersionName.takeIf { autoUpdate.updateChecker.hasUpdate() })
+            result.latestVersionName.takeIf { updateModel.updateChecker.hasUpdate() })
     }
 }
 
@@ -383,6 +387,7 @@ class SettingsShellCallback(
 
     /** The screen is closed already; the dialog of the update offers to download it */
     override fun startUpdate() {
+        if (!BuildConfig.BUILT_IN_AUTO_UPDATE) return
         val autoUpdate = ActiveModelsRepository.get(AutoUpdateModel::class, activity)
         val mainActivity = activity as? MainActivity ?: return
         if (autoUpdate.updateChecker.hasUpdate()) {
