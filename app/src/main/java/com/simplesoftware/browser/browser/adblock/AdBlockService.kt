@@ -411,7 +411,7 @@ class AdBlockService(
                     savedPriority = Process.getThreadPriority(tid)
                     Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
                 }
-                finishBuild(compiler!!, sources, parsedIds, fp, publish = !startedUpdating) { ctx.isActive }
+                finishBuild(compiler, sources, parsedIds, fp, publish = !startedUpdating) { ctx.isActive }
             } else if (downloaded || (sources.isNotEmpty() && currentEngine?.fingerprint != fp) || (sources.isEmpty() && currentEngine != null)) {
                 rebuild(sources, fp, publish = !startedUpdating) { ctx.isActive }
             }
