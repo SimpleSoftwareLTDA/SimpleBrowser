@@ -27,17 +27,21 @@ import org.json.JSONObject
  * can not send commands to the players of other frames. WebViews without these features get the script in the
  * main frame only, after the page loads, and report no state.
  */
-internal class WebViewMediaControls(private val webView: WebView, private val onStateChanged: (MediaState?) -> Unit,
-                                    private val onVideosChanged: (List<PageVideo>) -> Unit,
-                                    private val onMediaVideoChanged: (PageVideo?) -> Unit) {
+internal class WebViewMediaControls(
+    private val webView: WebView,
+    private val onStateChanged: (MediaState?) -> Unit,
+    private val onVideosChanged: (List<PageVideo>) -> Unit,
+    private val onMediaVideoChanged: (PageVideo?) -> Unit,
+    private val detectPageVideos: Boolean = true,
+    private val allFrames: Boolean = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER),
+) {
     private val frames = MediaFrames<JavaScriptReplyProxy>()
     /** What the media of each frame plays, for [mediaVideo] */
     private val sources = HashMap<JavaScriptReplyProxy, MediaSource>()
     private var mediaVideo: PageVideo? = null
     /** The videos other apps can play, also reported by the script of each frame (page_videos.js) */
     private val videos = PageVideoList<JavaScriptReplyProxy>()
-    private val allFrames = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
     private var state: MediaState? = null
 
     init {
@@ -46,11 +50,11 @@ internal class WebViewMediaControls(private val webView: WebView, private val on
             WebViewCompat.addWebMessageListener(webView, CHANNEL, setOf("*")) { _, message, _, _, replyProxy ->
                 onState(message.data, replyProxy)
             }
-            WebViewCompat.addDocumentStartJavaScript(webView, script(webView.context), setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(webView, script(webView.context, detectPageVideos), setOf("*"))
         }
     }
 
-    private fun onState(data: String?, frame: JavaScriptReplyProxy) {
+    internal fun onState(data: String?, frame: JavaScriptReplyProxy) {
         val json = try {
             JSONObject(data ?: return)
         } catch (e: JSONException) {
@@ -62,7 +66,15 @@ internal class WebViewMediaControls(private val webView: WebView, private val on
             return
         }
         if (json.has("videos")) {
-            onVideosChanged(videos.onFrameVideos(frame, PageVideoReports.parse(json)))
+            if (!detectPageVideos) return
+            val parsed = PageVideoReports.parse(json)
+            val withUa = if (parsed.isEmpty()) {
+                parsed
+            } else {
+                val ua = webView.settings.userAgentString
+                if (ua.isNullOrBlank()) parsed else parsed.map { if (it.userAgent == null) it.copy(userAgent = ua) else it }
+            }
+            onVideosChanged(videos.onFrameVideos(frame, withUa))
             updateMediaVideo()
             return
         }
@@ -70,7 +82,7 @@ internal class WebViewMediaControls(private val webView: WebView, private val on
         val source = MediaReports.source(json)
         if (source == null) sources.remove(frame) else sources[frame] = source
         updateState()
-        updateMediaVideo()
+        if (detectPageVideos) updateMediaVideo()
     }
 
     /** The video of the page the media the keys control plays ([PageVideoMatch]) */
@@ -109,13 +121,16 @@ internal class WebViewMediaControls(private val webView: WebView, private val on
         frames.clear()
         sources.clear()
         updateState()
-        videos.clear()
-        onVideosChanged(emptyList())
-        updateMediaVideo()
+        if (detectPageVideos) {
+            videos.clear()
+            onVideosChanged(emptyList())
+            updateMediaVideo()
+        }
     }
 
     fun onPageFinished() {
-        if (!allFrames) webView.evaluateJavascript(script(webView.context), null)
+        // Without WEB_MESSAGE_LISTENER, window.tvBroMedia is absent so page_videos.js cannot report anything
+        if (!allFrames) webView.evaluateJavascript(script(webView.context, includePageVideos = false), null)
     }
 
     /** Detaches the web message listener and drops frame reply proxies before the WebView is destroyed. */
@@ -134,12 +149,28 @@ internal class WebViewMediaControls(private val webView: WebView, private val on
         private const val TAG = "WebViewMediaControls"
         /** The object the script finds in every frame */
         private const val CHANNEL = "tvBroMedia"
-        private var script: String? = null
+        @Volatile
+        private var scriptWithVideos: String? = null
+        @Volatile
+        private var scriptMediaOnly: String? = null
 
         /** The shared scripts first: webview_media.js starts them */
-        private fun script(context: Context): String = script
-            ?: listOf("page_videos.js", "media_controls.js", "webview_media.js").joinToString("\n") { name ->
+        internal fun script(context: Context, includePageVideos: Boolean): String {
+            if (includePageVideos) {
+                return scriptWithVideos ?: buildScript(context, includePageVideos = true).also { scriptWithVideos = it }
+            }
+            return scriptMediaOnly ?: buildScript(context, includePageVideos = false).also { scriptMediaOnly = it }
+        }
+
+        private fun buildScript(context: Context, includePageVideos: Boolean): String {
+            val files = if (includePageVideos) {
+                listOf("page_videos.js", "media_controls.js", "webview_media.js")
+            } else {
+                listOf("media_controls.js", "webview_media.js")
+            }
+            return files.joinToString("\n") { name ->
                 context.assets.open(name).bufferedReader().use { it.readText() }
-            }.also { script = it }
+            }
+        }
     }
 }

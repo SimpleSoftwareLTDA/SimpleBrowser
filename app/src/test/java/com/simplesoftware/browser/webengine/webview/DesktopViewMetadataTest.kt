@@ -213,4 +213,32 @@ class DesktopViewMetadataTest {
             assertTrue(RecordingDocumentStartScriptShadow.added[0].removed)
         }
     }
+
+    @Test
+    @Config(
+        shadows = [
+            SupportedUserAgentMetadataShadow::class,
+            ThrowingUserAgentMetadataShadow::class,
+            RecordingDocumentStartScriptShadow::class,
+        ]
+    )
+    fun switchingDesktopAndTabletReusesViewportScriptAndWideScreensSkipIt() {
+        withWebView { webView ->
+            webView.resources.configuration.screenWidthDp = 480
+            val siteView = SiteViewUserAgent(webView)
+            siteView.apply(SiteView.DESKTOP, userAgent = null)
+            siteView.apply(SiteView.TABLET, userAgent = null)
+            assertEquals(1, RecordingDocumentStartScriptShadow.added.size)
+            assertFalse(RecordingDocumentStartScriptShadow.added[0].removed)
+
+            siteView.apply(SiteView.MOBILE, userAgent = null)
+            assertTrue(RecordingDocumentStartScriptShadow.added[0].removed)
+
+            webView.resources.configuration.screenWidthDp = 960
+            siteView.apply(SiteView.DESKTOP, userAgent = null)
+            assertEquals(1, RecordingDocumentStartScriptShadow.added.size)
+        }
+        assertTrue(SiteViewUserAgent.WIDE_VIEWPORT_SCRIPT.contains("window !== window.top"))
+        assertFalse(SiteViewUserAgent.WIDE_VIEWPORT_SCRIPT.contains("observe(document.head"))
+    }
 }

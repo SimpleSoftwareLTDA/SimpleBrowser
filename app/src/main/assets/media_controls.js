@@ -4,8 +4,14 @@
 // each command to the frame that shows a video in fullscreen, else to the one that plays. Without send (old
 // WebViews: the main frame only) it reports nothing and only runs commands.
 function tvBroWatchMedia(send) {
+    var NO_MEDIA = '{"media":false}';
+    var TIME_REPORT_INTERVAL_MS = 5000;
+    var TIME_DRIFT_THRESHOLD_S = 1.5;
     var lastPlayed = null;
     var lastState = '';
+    var lastTimeReport = 0;
+    var lastReportedPos = -1;
+    var lastReportedRate = 0;
 
     function isPlaying(m) {
         return !m.paused && !m.ended;
@@ -30,13 +36,26 @@ function tvBroWatchMedia(send) {
     // the playing media, else the one played last, else the largest
     function pick(list) {
         if (!list.length) return null;
-        var playing = list.filter(isPlaying);
+        var playing = [];
+        for (var i = 0; i < list.length; i++) {
+            if (isPlaying(list[i])) playing.push(list[i]);
+        }
         if (playing.length) {
             list = playing;
         } else if (lastPlayed && list.indexOf(lastPlayed) >= 0) {
             return lastPlayed;
         }
-        return list.reduce(function(a, b) { return area(b) > area(a) ? b : a; });
+        if (list.length === 1) return list[0];
+        var best = list[0];
+        var bestArea = area(best);
+        for (var j = 1; j < list.length; j++) {
+            var candidateArea = area(list[j]);
+            if (candidateArea > bestArea) {
+                best = list[j];
+                bestArea = candidateArea;
+            }
+        }
+        return best;
     }
 
     function target() {
@@ -99,32 +118,58 @@ function tvBroWatchMedia(send) {
     function report() {
         var m = target();
         if (!m) {
-            post(JSON.stringify({media: false}));
+            if (lastState === '') return;
+            lastTimeReport = 0;
+            lastReportedPos = -1;
+            lastReportedRate = 0;
+            post(NO_MEDIA);
             return;
         }
         var fs = fullscreenElement();
-        post(JSON.stringify({
+        var playing = isPlaying(m);
+        // the position stands still while the media waits for data
+        var rate = playing && m.readyState > 2 ? m.playbackRate : 0;
+        var position = m.currentTime;
+        var state = JSON.stringify({
             media: true,
-            playing: isPlaying(m),
+            playing: playing,
             fullscreen: !!(fs && (fs == m || fs.contains(m))),
-            position: m.currentTime,
+            position: position,
             duration: isFinite(m.duration) ? m.duration : null,
-            // the position stands still while the media waits for data
-            rate: isPlaying(m) && m.readyState > 2 ? m.playbackRate : 0,
+            rate: rate,
             // no sound: previews and ads mostly play muted
             muted: m.muted || m.volume === 0,
             // what it plays: its address, or a stream of the page (Media Source Extensions)
             src: /^https?:/i.test(m.currentSrc) ? m.currentSrc : null,
             mse: /^blob:/i.test(m.currentSrc)
-        }));
+        });
+        if (state != lastState) {
+            lastTimeReport = Date.now();
+            lastReportedPos = position;
+            lastReportedRate = rate;
+            lastState = state;
+            send(state);
+        }
     }
 
-    // the app moves the position on by itself while the media plays: this corrects it now and then
-    var lastTimeReport = 0;
+    // the app moves the position on by itself while the media plays: only send periodic or meaningful drift corrections
     function reportTime() {
+        if (lastState === '') {
+            report();
+            return;
+        }
+        var m = target();
+        if (!m) {
+            report();
+            return;
+        }
         var now = Date.now();
-        if (now - lastTimeReport < 1000) return;
-        lastTimeReport = now;
+        var playing = isPlaying(m);
+        var rate = playing && m.readyState > 2 ? m.playbackRate : 0;
+        var elapsedS = (now - lastTimeReport) / 1000;
+        var expected = lastReportedPos + elapsedS * lastReportedRate;
+        var drifted = lastReportedPos < 0 || Math.abs(m.currentTime - expected) > TIME_DRIFT_THRESHOLD_S;
+        if (now - lastTimeReport < TIME_REPORT_INTERVAL_MS && rate === lastReportedRate && !drifted) return;
         report();
     }
 
@@ -143,8 +188,12 @@ function tvBroWatchMedia(send) {
     });
     // a frame that goes away (or into the back-forward cache) has no media for the app
     window.addEventListener('pagehide', function() {
-        post(JSON.stringify({media: false}));
+        if (lastState === '') return;
+        post(NO_MEDIA);
         lastState = '';
+        lastTimeReport = 0;
+        lastReportedPos = -1;
+        lastReportedRate = 0;
     }, true);
     window.addEventListener('pageshow', function(e) {
         if (e.persisted) report();

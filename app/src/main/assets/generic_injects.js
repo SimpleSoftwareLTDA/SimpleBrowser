@@ -1,7 +1,9 @@
 // Blob downloads: WebView cannot hand a blob: URL to the download listener, so a click on a blob link reads the blob and passes its data to the app.
-if (!window.tvBroClicksListener) {
+if (!window.tvBroClicksListener && typeof location !== "undefined" && /^https?:$/.test(location.protocol)) {
     window.tvBroClicksListener = function(e) {
-        if (e.target.tagName.toUpperCase() == "A" && e.target.attributes.href.value.toLowerCase().startsWith("blob:")) {
+        if (e.target && e.target.tagName && e.target.tagName.toUpperCase() == "A" &&
+            e.target.attributes && e.target.attributes.href &&
+            e.target.attributes.href.value.toLowerCase().startsWith("blob:")) {
             var fileName = e.target.download;
             var url = e.target.attributes.href.value;
             var xhr=new XMLHttpRequest();
@@ -13,7 +15,7 @@ if (!window.tvBroClicksListener) {
                     var reader = new FileReader();
                     reader.readAsDataURL(blob);
                     reader.onloadend = function() {
-                        base64data = reader.result;
+                        const base64data = reader.result;
                         SimpleBrowser.takeBlobDownloadData(base64data, fileName, url, blob.type);
                     }
                 }
@@ -27,19 +29,24 @@ if (!window.tvBroClicksListener) {
 }
 
 // Context menu: remember the element under a touch or the virtual cursor, so a long press can open a menu for it.
-window.addEventListener("touchstart", function(e) {
-    window.TVBRO_activeElement = e.target;
-    window.TVBRO_touchStartX = e.touches[0].clientX;
-    window.TVBRO_touchStartY = e.touches[0].clientY;
-}, {passive: true});
-// the virtual cursor is a mouse for pages in the desktop view: its long press touches nothing
-window.addEventListener("mousemove", function(e) {
-    window.TVBRO_activeElement = e.target;
-}, {capture: true, passive: true});
+if (window.tvBroTvUi !== false && !window.tvBroPointerListener) {
+    window.tvBroPointerListener = true;
+    window.addEventListener("touchstart", function(e) {
+        window.TVBRO_activeElement = e.target;
+    }, {passive: true});
+    // the virtual cursor is a mouse for pages in the desktop view: its long press touches nothing
+    window.addEventListener("mousemove", function(e) {
+        window.TVBRO_activeElement = e.target;
+    }, {capture: true, passive: true});
+}
 
 // Virtual keyboard and IME support for TV remote navigation
-if (!window.tvBroImeListener) {
+if (window.tvBroTvUi !== false && !window.tvBroImeListener) {
     window.tvBroImeListener = true;
+    var softInputRequested = false;
+    var lastFocusedEditable = null;
+    var lastFocusInTime = 0;
+
     function isEditableElement(el) {
         if (!el) return false;
         var tag = el.tagName ? el.tagName.toUpperCase() : "";
@@ -55,24 +62,40 @@ if (!window.tvBroImeListener) {
         return false;
     }
 
-    function checkAndRequestInput(el) {
-        if (isEditableElement(el) && window.SimpleBrowser && window.SimpleBrowser.requestSoftInput) {
+    function requestSoftInput(el) {
+        if (window.SimpleBrowser && window.SimpleBrowser.requestSoftInput) {
+            softInputRequested = true;
+            lastFocusedEditable = el;
             window.SimpleBrowser.requestSoftInput();
         }
     }
 
     document.addEventListener("focusin", function(e) {
-        checkAndRequestInput(e.target);
+        if (isEditableElement(e.target)) {
+            lastFocusInTime = Date.now();
+            requestSoftInput(e.target);
+        }
     }, true);
 
     document.addEventListener("click", function(e) {
-        checkAndRequestInput(e.target);
+        if (!isEditableElement(e.target)) return;
+        // Skip the synthetic click that immediately follows focusin on the same editable element
+        if (e.target === lastFocusedEditable && softInputRequested && (Date.now() - lastFocusInTime) < 500) {
+            return;
+        }
+        requestSoftInput(e.target);
     }, true);
 
     document.addEventListener("focusout", function(e) {
+        if (!softInputRequested || !isEditableElement(e.target)) return;
+        if (e.relatedTarget && isEditableElement(e.relatedTarget)) return;
         setTimeout(function() {
-            if (!isEditableElement(document.activeElement) && window.SimpleBrowser && window.SimpleBrowser.onInputBlurred) {
-                window.SimpleBrowser.onInputBlurred();
+            if (!isEditableElement(document.activeElement)) {
+                softInputRequested = false;
+                lastFocusedEditable = null;
+                if (window.SimpleBrowser && window.SimpleBrowser.onInputBlurred) {
+                    window.SimpleBrowser.onInputBlurred();
+                }
             }
         }, 100);
     }, true);
@@ -151,20 +174,32 @@ if (!window.tvBroImeListener) {
         for (var i = 0; i < frames.length; i++) allowVideoFullscreen(frames[i]);
     }
 
-    applyTo(document);
+    if (document.documentElement) applyTo(document);
 
-    if (typeof MutationObserver !== "undefined") {
+    if (!window.simpleBrowserVideoIframeObserver && typeof MutationObserver !== "undefined") {
         // only src and data-src changes are watched besides inserted nodes: the attributes written above
         // never trigger this observer again
-        new MutationObserver(function(records) {
+        window.simpleBrowserVideoIframeObserver = new MutationObserver(function(records) {
             for (var i = 0; i < records.length; i++) {
                 var record = records[i];
                 if (record.type === "attributes") {
                     if (record.target.tagName === "IFRAME") allowVideoFullscreen(record.target);
                     continue;
                 }
-                for (var j = 0; j < record.addedNodes.length; j++) applyTo(record.addedNodes[j]);
+                var added = record.addedNodes;
+                for (var j = 0; j < added.length; j++) {
+                    var node = added[j];
+                    if (node.nodeType !== 1) continue;
+                    if (node.tagName === "IFRAME") {
+                        allowVideoFullscreen(node);
+                    } else if (node.childElementCount !== 0) {
+                        applyTo(node);
+                    }
+                }
             }
-        }).observe(document, {childList: true, subtree: true, attributes: true, attributeFilter: ["src", "data-src"]});
+        });
+        window.simpleBrowserVideoIframeObserver.observe(document, {
+            childList: true, subtree: true, attributes: true, attributeFilter: ["src", "data-src"]
+        });
     }
 })();
