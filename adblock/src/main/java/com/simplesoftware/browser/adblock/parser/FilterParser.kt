@@ -33,7 +33,7 @@ class FilterParser(
         val text = line.trim()
         if (text.isEmpty() || text[0] == '!' || (text[0] == '[' && text.last() == ']')) {
             stats.comments++
-            if (text.startsWith('!')) readHeader(text)
+            if (text.isNotEmpty() && text[0] == '!') readHeader(text)
             return null
         }
         return try {
@@ -54,10 +54,14 @@ class FilterParser(
     }
 
     private fun parseFilter(text: String): Filter? {
+        //a comment of uBlock Origin lists ("# …"); cosmetic lines start with "##", "#@#", "#?#", "#$#", "#%#"
+        if (text[0] == '#') {
+            if (text.length < 2) return null
+            val second = text[1]
+            if (second != '#' && second != '@' && second != '?' && second != '$' && second != '%') return null
+        }
         val marker = findCosmeticMarker(text)
         if (marker != null) return parseCosmetic(text, marker)
-        //a comment of uBlock Origin lists ("# …"); "##…" lines are generic element hiding
-        if (text[0] == '#') return null
         if (text.contains("$$") || text.contains("\$@$")) throw SkipException(SkipReason.HTML)
         parseHostsLine(text)?.let { return it }
         return parseNetwork(text)
@@ -86,15 +90,17 @@ class FilterParser(
             selector.startsWith("+js(") -> throw SkipException(SkipReason.SCRIPTLET)
             selector.startsWith("^") -> throw SkipException(SkipReason.HTML)
         }
-        val lower = selector.lowercase(Locale.ROOT)
+        val hasOpenBrace = selector.contains('{')
         //"selector {style}" of Adblock Plus, ":style(…)" of uBlock Origin
-        if (CSS_INJECTIONS.any { lower.contains(it) } || (selector.endsWith('}') && selector.contains('{'))) {
-            throw SkipException(SkipReason.CSS_INJECTION)
+        if (hasOpenBrace && selector.endsWith('}')) throw SkipException(SkipReason.CSS_INJECTION)
+        if (selector.contains(':')) {
+            val lower = selector.lowercase(Locale.ROOT)
+            if (CSS_INJECTIONS.any { lower.contains(it) }) throw SkipException(SkipReason.CSS_INJECTION)
+            if (PROCEDURAL_SELECTORS.any { lower.contains(it) }) throw SkipException(SkipReason.PROCEDURAL)
         }
-        if (PROCEDURAL_SELECTORS.any { lower.contains(it) }) throw SkipException(SkipReason.PROCEDURAL)
         //a selector goes into a stylesheet: nothing may close its rule, start a comment or an at-rule, or
         //escape what follows it
-        if (selector.contains('{') || selector.contains('}') || selector.contains("/*") || selector.startsWith('@') ||
+        if (hasOpenBrace || selector.contains('}') || selector.contains("/*") || selector.startsWith('@') ||
             selector.endsWith('\\')) {
             throw SkipException(SkipReason.INVALID_SELECTOR)
         }
@@ -264,6 +270,8 @@ class FilterParser(
     // --- Hosts files ---
 
     private fun parseHostsLine(text: String): NetworkFilter? {
+        val first = text[0]
+        if (first != '0' && first != '1' && first != ':') return null
         val space = text.indexOfFirst { it == ' ' || it == '\t' }
         if (space < 0 || text.substring(0, space) !in HOSTS_ADDRESSES) return null
         val host = text.substring(space).trim().substringBefore('#').trim().split(' ', '\t')[0].lowercase(Locale.ROOT)
@@ -337,6 +345,7 @@ class FilterParser(
     // --- Header ---
 
     private fun readHeader(text: String) {
+        if (stats.title != null && stats.version != null && stats.expiresHours != null) return
         val colon = text.indexOf(':')
         if (colon < 0) return
         val key = text.substring(1, colon).trim().lowercase(Locale.ROOT)
