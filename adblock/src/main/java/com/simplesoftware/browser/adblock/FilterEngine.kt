@@ -418,18 +418,18 @@ class FilterEngine internal constructor(
         }
     }
 
-    private inline fun <R> withPattern(id: Int, block: (offset: Int, length: Int) -> R): R {
+    private inline fun <R> withPattern(id: Int, missing: R, block: (offset: Int, length: Int) -> R): R {
         val meta = patternMeta.get(id)
         val inlineLen = (meta ushr PATTERN_LENGTH_SHIFT) and PATTERN_LENGTH_MASK
         return if (inlineLen != LONG_PATTERN_LENGTH) {
             block(meta and PATTERN_OFFSET_MASK, inlineLen)
         } else {
             val slot = binarySearch(longPatternIds, id)
-            block(longPatternOffsets.get(slot), longPatternLengths.get(slot))
+            if (slot < 0) missing else block(longPatternOffsets.get(slot), longPatternLengths.get(slot))
         }
     }
 
-    private fun hostEquals(id: Int, host: String, from: Int): Boolean = withPattern(id) { off, len ->
+    private fun hostEquals(id: Int, host: String, from: Int): Boolean = withPattern(id, false) { off, len ->
         if (host.length - from != len) return@withPattern false
         for (i in 0 until len) if (pool.get(off + i).toInt() != host[from + i].code) return@withPattern false
         true
@@ -445,6 +445,7 @@ class FilterEngine internal constructor(
         }
         if (patternMeta.get(id) and PATTERN_HAS_DOMAINS == 0) return true
         val slot = binarySearch(domainRefIds, id)
+        if (slot < 0) return false
         return domainsMatch(s, domainRefValues.get(slot))
     }
 
@@ -503,13 +504,13 @@ class FilterEngine internal constructor(
         val offset = FilterFlags.tokenOffset(f)
         if (position >= 0 && offset != FilterFlags.TOKEN_OFFSET_UNKNOWN) {
             //the pattern can only start that far before the token
-            return withPattern(id) { off, len ->
+            return withPattern(id, false) { off, len ->
                 PatternMatcher.matchesAt(url, position - offset, pool, off, len,
                     f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
                     f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
             }
         }
-        return withPattern(id) { off, len ->
+        return withPattern(id, false) { off, len ->
             PatternMatcher.matches(url, pool, off, len,
                 f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
                 f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
@@ -526,7 +527,7 @@ class FilterEngine internal constructor(
         }
         var regex = regexes.get(slot)
         if (regex == null) {
-            val source = withPattern(id) { off, len ->
+            val source = withPattern(id, null) { off, len ->
                 val bytes = ByteArray(len)
                 val dup = pool.duplicate()
                 dup.position(off)
@@ -534,10 +535,14 @@ class FilterEngine internal constructor(
                 String(bytes, Charsets.UTF_8)
             }
             val options = if (f and FilterFlags.MATCH_CASE != 0) 0 else Pattern.CASE_INSENSITIVE
-            regex = try {
-                Pattern.compile(source, options)
-            } catch (e: Exception) {
+            regex = if (source == null) {
                 NEVER
+            } else {
+                try {
+                    Pattern.compile(source, options)
+                } catch (e: Exception) {
+                    NEVER
+                }
             }
             //two threads may compile it both: either result is the same
             regexes.set(slot, regex)
