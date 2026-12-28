@@ -6,8 +6,7 @@ import android.view.MotionEvent
 /**
  * Emulates a single finger on [target]. Remembers the downTime of the last ACTION_DOWN so the
  * following MOVE/UP/CANCEL events belong to the same gesture. Only one stream can be active at a
- * time; the callers (the clicks of [CursorDrawerDelegate] and the scroll hack of [CursorScroller])
- * do not interleave their gestures.
+ * time.
  */
 class TouchEmulator(private val target: PointerTarget) : PointerEmulator {
     private var downTime: Long = 0L
@@ -50,7 +49,7 @@ class TouchEmulator(private val target: PointerTarget) : PointerEmulator {
 
     override fun cancel(x: Float, y: Float) = dispatch(x, y, MotionEvent.ACTION_CANCEL)
 
-    /** A finger has no wheel: [CursorScroller] scrolls the view or uses the scroll hack */
+    /** A finger has no wheel: [CursorScroller] scrolls the view or falls back to mouse wheel events */
     override fun scroll(x: Float, y: Float, dx: Float, dy: Float): Boolean = false
 
     override fun detach() = Unit
