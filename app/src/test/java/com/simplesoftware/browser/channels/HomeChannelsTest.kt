@@ -36,16 +36,18 @@ class HomeChannelsTest {
     @Before
     fun setUp() {
         provider = Robolectric.setupContentProvider(FakeTvProvider::class.java, TvContract.AUTHORITY)
+        HomeChannels.resetCacheForTests()
         HomeChannels.supportedForTests = true
         HomeChannels.sourcesFactory = { ChannelKind.entries.associateWith { kind -> FakeSource { programs[kind].orEmpty() } } }
         config.channelBookmarks = false
         config.channelTabs = false
         config.channelDownloads = false
+        config.homeChannelsMayExist = true
     }
 
     @After
     fun tearDown() {
-        HomeChannels.supportedForTests = null
+        HomeChannels.resetCacheForTests()
         HomeChannels.sourcesFactory = HomeChannels.defaultSourcesFactory
     }
 
@@ -189,5 +191,52 @@ class HomeChannelsTest {
         config.channelTabs = true
         assertTrue(sync().isEmpty())
         assertTrue(provider.channels.isEmpty())
+    }
+
+    @Test
+    fun syncQueriesChannelsOnceAndSkipsSubsequentDisabledSyncs() {
+        // First run with all disabled performs one cleanup query, then marks none exist
+        provider.resetCounts()
+        sync()
+        assertEquals(1, provider.channelListQueries)
+        assertEquals(0, provider.channelRowQueries)
+        assertFalse(config.homeChannelsMayExist)
+
+        // Subsequent sync with all disabled fast-returns without querying TvProvider
+        provider.resetCounts()
+        sync()
+        assertEquals(0, provider.channelListQueries)
+        assertEquals(0, provider.channelRowQueries)
+
+        // Enabling a channel publishes it with one channels() query and zero per-channel queries
+        config.channelBookmarks = true
+        config.channelTabs = true
+        programs[ChannelKind.BOOKMARKS] = listOf(program("a"))
+        programs[ChannelKind.TABS] = listOf(program("b"))
+        provider.resetCounts()
+        sync()
+        assertEquals(1, provider.channelListQueries)
+        assertEquals(0, provider.channelRowQueries)
+        assertTrue(config.homeChannelsMayExist)
+
+        // Syncing existing channels still issues only one channels() query and zero channelValues() queries
+        provider.resetCounts()
+        sync()
+        assertEquals(1, provider.channelListQueries)
+        assertEquals(0, provider.channelRowQueries)
+
+        // Turning all channels off cleans up once and returns to fast-return state
+        config.channelBookmarks = false
+        config.channelTabs = false
+        provider.resetCounts()
+        sync()
+        assertEquals(1, provider.channelListQueries)
+        assertEquals(0, provider.channelRowQueries)
+        assertTrue(provider.channels.isEmpty())
+        assertFalse(config.homeChannelsMayExist)
+
+        provider.resetCounts()
+        sync()
+        assertEquals(0, provider.channelListQueries)
     }
 }

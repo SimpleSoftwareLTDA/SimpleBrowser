@@ -29,6 +29,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.R
@@ -52,6 +53,7 @@ import com.simplesoftware.browser.browser.BrowserUiEvent
 import com.simplesoftware.browser.browser.DownloadEvent
 import com.simplesoftware.browser.browser.DownloadsModel
 import com.simplesoftware.browser.browser.CurrentTabState
+import com.simplesoftware.browser.browser.HomePageUrl
 import com.simplesoftware.browser.databinding.ActivityMainBinding
 import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.player.PlaybackScreenOn
@@ -120,6 +122,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private var settingsScreen: SettingsScreenView? = null
     private var syncScreen: TvSyncScreenView? = null
     private var playerScreen: PlayerScreenView? = null
+    private var homeScreen: HomeScreenView? = null
 
     private var lastTabState: CurrentTabState? = null
     private var latestPageVideos: List<PageVideo> = emptyList()
@@ -211,6 +214,21 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             syncScreen = view
             reregisterBackCallbacks()
         }
+
+    private fun getOrCreateHomeScreen(): HomeScreenView =
+        homeScreen ?: (vb.stubHomeScreen.inflate() as HomeScreenView).also { view ->
+            view.attach(activity, controller, settingsModel, compact = false, callback = homeScreenCallback)
+            homeScreen = view
+        }
+
+    private val homeScreenCallback = object : HomeScreenView.Callback {
+        override fun openUrl(url: String) = host.navigate(url)
+        override fun openInNewTab(url: String) {
+            host.openInNewTab(url, controller.tabsStates.size)
+        }
+        override fun search(text: String) = host.search(text)
+        override fun startVoiceSearch() = host.commands.startVoiceSearch()
+    }
 
     private fun getOrCreatePlayerScreen(): PlayerScreenView =
         playerScreen ?: (vb.stubPlayerScreen.inflate() as PlayerScreenView).also { view ->
@@ -324,10 +342,28 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     /** The focused tab of the strip that the "Tab options" hint is under (Down opens its menu) */
     private var tabOptionsHintAnchor: View? = null
     private var tabOptionsHintListenerAttached = false
+    private var tabOptionsHintFocusListenerAttached = false
     private val tmpTabPosition = IntArray(2)
     private val tmpRootPosition = IntArray(2)
     private val tabHintOffsetX = activity.resources.getDimensionPixelSize(R.dimen.ds_tab_hint_offset_x)
     private val tabHintOffsetY = activity.resources.getDimensionPixelSize(R.dimen.ds_tab_hint_offset_y)
+
+    private fun syncTabOptionsHintFocusListener(attachedAllowed: Boolean = true) {
+        val shouldAttach = attachedAllowed && menuWantedVisible && vb.rlActionBar.isVisible
+        if (shouldAttach == tabOptionsHintFocusListenerAttached) return
+        val observer = vb.rlRoot.viewTreeObserver
+        if (!observer.isAlive) {
+            tabOptionsHintFocusListenerAttached = false
+            return
+        }
+        if (shouldAttach) {
+            observer.addOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
+            tabOptionsHintFocusListenerAttached = true
+        } else {
+            observer.removeOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
+            tabOptionsHintFocusListenerAttached = false
+        }
+    }
 
     private fun setTabOptionsHintAnchor(anchor: View?) {
         tabOptionsHintAnchor = anchor
@@ -451,7 +487,11 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         override fun openInOtherApp(video: PageVideo): Boolean = this@TvShell.openInOtherApp(video)
 
         override fun onClosed() {
-            vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
+            if (showingHome) {
+                getOrCreateHomeScreen().visibility = View.VISIBLE
+            } else {
+                homeScreen?.visibility = View.GONE
+            }
             vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
             controller.setPageSuspendedByOverlay(false)
             focusCurrentContent()
@@ -595,7 +635,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     override fun showSettings(category: SettingsNavigator.Category?) {
         popupMenu?.hide()
-        getOrCreateSettingsScreen().show(category)
+        val open = { getOrCreateSettingsScreen().show(category) }
+        val main = host as? MainActivity
+        if (main != null) main.runWithWebEngine(open) else open()
     }
 
     private val settingsCallback by lazy {
@@ -799,35 +841,63 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     /** The bookmarks of the TV that phones change, with the backup of before the last change */
-    private val bookmarks = LocalBookmarks({ SimpleBrowser.container.data }, BookmarksBackup(activity.filesDir),
-        activity.getString(R.string.home_page))
+    private val bookmarks by lazy {
+        LocalBookmarks({ SimpleBrowser.container.data }, BookmarksBackup(activity.filesDir),
+            activity.getString(R.string.home_page))
+    }
 
-    /** Listens for paired phones while the activity is started */
-    private val syncServer = SyncServer(SyncSettings(activity, AppContext.provideConfig().prefs), { SimpleBrowser.container.data },
-        bookmarks, object : SyncServer.Host {
-            override fun openTabs(from: PairedDevice, tabs: List<SyncTab>) = openTabsFromPhone(from, tabs)
-
-            override fun onBookmarksReplaced(from: PairedDevice, changes: BookmarksReplacer.Changes) {
-                controller.modelScope.launch { controller.homePageLinks.load() }
-                syncScreen?.refresh()
-                NotificationView.show(vb.rlRoot, R.drawable.ic_favorites, activity.getString(R.string.sync_bookmarks_updated, from.name))
-            }
-
-            override fun onPaired(device: PairedDevice) {
-                NotificationView.show(vb.rlRoot, R.drawable.ic_phone, activity.getString(R.string.sync_phone_paired, device.name))
-            }
-
-            override fun onForgotten(device: PairedDevice) {
-                NotificationView.show(vb.rlRoot, R.drawable.ic_phone, activity.getString(R.string.sync_phone_forgotten, device.name))
-            }
-
-            override suspend fun receiveFile(from: PairedDevice, name: String, mimeType: String?, size: Long) =
-                phoneFiles.receive(from, name, mimeType, size)
-        }, discovery = SyncDiscovery(activity))
+    private val syncSettings by lazy { SyncSettings(activity, AppContext.provideConfig().prefs) }
+    private val syncDiscovery by lazy { SyncDiscovery(activity) }
 
     /** The files phones send go to the downloads */
-    private val phoneFiles = PhoneFileReceiver(activity, host, { SimpleBrowser.container.data.downloads }) { message ->
-        NotificationView.show(vb.rlRoot, R.drawable.ic_phone, message)
+    private val phoneFiles by lazy {
+        PhoneFileReceiver(activity, host, { SimpleBrowser.container.data.downloads }) { message ->
+            NotificationView.show(vb.rlRoot, R.drawable.ic_phone, message)
+        }
+    }
+
+    private val syncServerHost = object : SyncServer.Host {
+        override fun openTabs(from: PairedDevice, tabs: List<SyncTab>) = openTabsFromPhone(from, tabs)
+
+        override fun onBookmarksReplaced(from: PairedDevice, changes: BookmarksReplacer.Changes) {
+            controller.modelScope.launch { controller.homePageLinks.load() }
+            syncScreen?.refresh()
+            NotificationView.show(vb.rlRoot, R.drawable.ic_favorites, activity.getString(R.string.sync_bookmarks_updated, from.name))
+        }
+
+        override fun onPaired(device: PairedDevice) {
+            NotificationView.show(vb.rlRoot, R.drawable.ic_phone, activity.getString(R.string.sync_phone_paired, device.name))
+        }
+
+        override fun onForgotten(device: PairedDevice) {
+            NotificationView.show(vb.rlRoot, R.drawable.ic_phone, activity.getString(R.string.sync_phone_forgotten, device.name))
+        }
+
+        override suspend fun receiveFile(from: PairedDevice, name: String, mimeType: String?, size: Long) =
+            phoneFiles.receive(from, name, mimeType, size)
+    }
+
+    private var syncServerInstance: SyncServer? = null
+    private var activityStarted = false
+    private var hasPairedPhones = false
+    private var syncPairingOpen = false
+
+    /** Listens for paired phones only when there are paired devices or pairing is open */
+    private fun getOrCreateSyncServer(): SyncServer =
+        syncServerInstance ?: SyncServer(
+            syncSettings,
+            { SimpleBrowser.container.data },
+            bookmarks,
+            syncServerHost,
+            discovery = syncDiscovery
+        ).also { syncServerInstance = it }
+
+    private fun updateSyncServerRunning() {
+        if (activityStarted && (hasPairedPhones || syncPairingOpen)) {
+            getOrCreateSyncServer().start()
+        } else {
+            syncServerInstance?.stop()
+        }
     }
 
     /**
@@ -845,8 +915,16 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 downloadsScreen?.hide()
                 historyScreen?.hide()
                 if (open != null) {
-                    controller.changeTab(open)
-                    showPage()
+                    val switchToOpen = {
+                        controller.changeTab(open)
+                        showPage()
+                    }
+                    val main = host as? MainActivity
+                    if (main != null && !HomePageUrl.isBuiltInHome(open.url, AppContext.provideConfig())) {
+                        main.runWithWebEngine(switchToOpen)
+                    } else {
+                        switchToOpen()
+                    }
                 } else {
                     host.openInNewTab(tab.url, controller.tabsStates.size)
                 }
@@ -868,13 +946,22 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private val syncScreenCallback = object : TvSyncScreenView.Callback {
-        override val pairingLink get() = syncServer.pairingLink
+        override val pairingLink get() = getOrCreateSyncServer().pairingLink
         override val phones get() = SimpleBrowser.container.data.pairedDevices.observe(PairedDevice.KIND_PHONE)
         override val canUndoBookmarks: Boolean get() = bookmarks.canRestore
 
-        override fun startPairing() = syncServer.startPairing()
+        override fun startPairing() {
+            syncPairingOpen = true
+            val server = getOrCreateSyncServer()
+            server.startPairing()
+            updateSyncServerRunning()
+        }
 
-        override fun stopPairing() = syncServer.stopPairing()
+        override fun stopPairing() {
+            syncPairingOpen = false
+            syncServerInstance?.stopPairing()
+            updateSyncServerRunning()
+        }
 
         override fun forget(phone: PairedDevice) {
             AlertDialog.Builder(activity)
@@ -955,48 +1042,49 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.vTabs.listener = tabsListener
 
         vb.vActionBar.callback = this
-        vb.vHomeScreen.attach(activity, controller, settingsModel, compact = false, callback = object : HomeScreenView.Callback {
-            override fun openUrl(url: String) = host.navigate(url)
-            override fun openInNewTab(url: String) {
-                host.openInNewTab(url, controller.tabsStates.size)
-            }
-            override fun search(text: String) = host.search(text)
-            override fun startVoiceSearch() = host.commands.startVoiceSearch()
-        })
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                syncServer.start()
+                activityStarted = true
+                updateSyncServerRunning()
                 playerScreen?.onStart()
             }
             override fun onPause(owner: LifecycleOwner) {
                 playerScreen?.onPause()
                 syncPageCoveredListener(attachedAllowed = false)
+                syncTabOptionsHintFocusListener(attachedAllowed = false)
                 pageVideoHint.setBlocked(true)
             }
             override fun onResume(owner: LifecycleOwner) {
                 playerScreen?.onResume()
                 syncPageCoveredListener()
+                syncTabOptionsHintFocusListener()
                 updatePageCovered()
             }
             override fun onStop(owner: LifecycleOwner) {
-                syncServer.stop()
+                activityStarted = false
+                syncServerInstance?.stop()
                 playerScreen?.onStop()
             }
             override fun onDestroy(owner: LifecycleOwner) {
+                activityStarted = false
                 syncPageCoveredListener(attachedAllowed = false)
                 syncTabOptionsHintListener(attachedAllowed = false)
-                val observer = vb.rlRoot.viewTreeObserver
-                if (observer.isAlive) {
-                    observer.removeOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
-                }
+                syncTabOptionsHintFocusListener(attachedAllowed = false)
                 uiHandler.removeCallbacksAndMessages(null)
                 vb.rlActionBar.animate().cancel()
-                syncServer.destroy()
+                syncServerInstance?.destroy()
                 playerScreen?.close()
             }
         })
+        lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                SimpleBrowser.container.data.pairedDevices.observe(PairedDevice.KIND_PHONE).collect { phones ->
+                    hasPairedPhones = phones.isNotEmpty()
+                    updateSyncServerRunning()
+                }
+            }
+        }
         lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
-        vb.rlRoot.viewTreeObserver.addOnGlobalFocusChangeListener(tabOptionsHintFocusListener)
 
         //TV screens do not rotate, but large screens may ignore the requested orientation:
         //the thumbnail under the open menu has the height of the screen it was shown on
@@ -1089,24 +1177,28 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         val previewingOtherTab = vb.ivMiniatures.isVisible || vb.llMiniaturePlaceholder.isVisible
         val coveredByPlayer = playerScreen?.isOpen == true
         if (!previewingOtherTab && !coveredByPlayer) {
-            vb.vHomeScreen.visibility = if (home) View.VISIBLE else View.GONE
+            if (home) {
+                getOrCreateHomeScreen().visibility = View.VISIBLE
+            } else {
+                homeScreen?.visibility = View.GONE
+            }
             vb.flWebViewContainer.visibility = if (home) View.GONE else View.VISIBLE
         }
         if (changed) {
             if (home) {
-                vb.vHomeScreen.onShown()
+                getOrCreateHomeScreen().onShown()
                 if (!previewingOtherTab && !coveredByPlayer) {
-                    vb.vHomeScreen.focusDefault()
+                    homeScreen?.focusDefault()
                 }
             } else {
-                vb.vHomeScreen.onHidden()
+                homeScreen?.onHidden()
             }
         }
     }
 
     private fun focusCurrentContent() {
         if (showingHome) {
-            vb.vHomeScreen.focusDefault()
+            getOrCreateHomeScreen().focusDefault()
         } else {
             controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.getView()?.requestFocus()
         }
@@ -1321,13 +1413,18 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         menuWantedVisible = true
         vb.ivMiniatures.visibility = View.INVISIBLE
         vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
-        vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
+        if (showingHome) {
+            getOrCreateHomeScreen().visibility = View.VISIBLE
+        } else {
+            homeScreen?.visibility = View.GONE
+        }
         vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
 
         vb.vActionBar.cancelEditing()
 
         vb.rlActionBar.animate().cancel()
         vb.rlActionBar.visibility = View.VISIBLE
+        syncTabOptionsHintFocusListener()
 
         if (!areAnimatorsEnabled()) {
             vb.rlActionBar.translationY = 0f
@@ -1377,12 +1474,16 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
                 vb.ivMiniatures.setImageResource(0)
                 vb.ivMiniatures.visibility = View.INVISIBLE
-                vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
+                if (showingHome) {
+                    getOrCreateHomeScreen().visibility = View.VISIBLE
+                } else {
+                    homeScreen?.visibility = View.GONE
+                }
                 vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
                 return
             }
             vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
-            vb.vHomeScreen.visibility = View.GONE
+            homeScreen?.visibility = View.GONE
             vb.flWebViewContainer.visibility = View.INVISIBLE
             positionUnderMenu(vb.ivMiniatures)
             vb.ivMiniatures.visibility = View.VISIBLE
@@ -1393,7 +1494,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 vb.ivMiniatures.setImageResource(0)
             }
         } else {
-            vb.vHomeScreen.visibility = View.GONE
+            homeScreen?.visibility = View.GONE
             vb.flWebViewContainer.visibility = View.INVISIBLE
             positionUnderMenu(vb.llMiniaturePlaceholder, (vb.rlRoot.height - vb.rlActionBar.height).coerceAtLeast(0))
             vb.llMiniaturePlaceholder.visibility = View.VISIBLE
@@ -1407,6 +1508,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             return
         }
         menuWantedVisible = false
+        syncTabOptionsHintFocusListener(attachedAllowed = false)
         uiHandler.removeCallbacks(displayThumbnailRunnable)
         sitePanel?.hide()
         tabMenu?.hide()
@@ -1422,7 +1524,11 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             vb.ivMiniatures.setImageResource(0)
         }
         returnToCurrentTab()
-        vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
+        if (showingHome) {
+            getOrCreateHomeScreen().visibility = View.VISIBLE
+        } else {
+            homeScreen?.visibility = View.GONE
+        }
         vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
         focusCurrentContent()
 
@@ -1461,7 +1567,12 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         if (tab == null) {
             host.openInNewTab(settingsModel.homePage, if (vb.vTabs.current < 0) 0 else controller.tabsStates.size)
         } else if (!tab.selected) {
-            controller.changeTab(tab)
+            val main = host as? MainActivity
+            if (main != null && !HomePageUrl.isBuiltInHome(tab.url, AppContext.provideConfig())) {
+                main.runWithWebEngine { controller.changeTab(tab) }
+            } else {
+                controller.changeTab(tab)
+            }
         }
     }
 }

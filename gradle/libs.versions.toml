@@ -11,8 +11,8 @@ junit = "4.13.2"
 
 # AndroidX
 appcompat = "1.8.0"
+core-ktx = "1.13.0"
 webkit = "1.17.1"
-constraintlayout = "2.2.2"
 recyclerview = "1.4.0"
 coroutines-android = "1.11.0"
 lifecycle-runtime-ktx = "2.11.0"
@@ -35,8 +35,9 @@ kotlin-gradle-plugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-p
 
 # AndroidX
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core-ktx" }
+androidx-lifecycle-common = { group = "androidx.lifecycle", name = "lifecycle-common", version.ref = "lifecycle-runtime-ktx" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
-androidx-constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "constraintlayout" }
 androidx-recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "recyclerview" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle-runtime-ktx" }
 

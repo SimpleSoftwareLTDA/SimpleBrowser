@@ -25,6 +25,8 @@ import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
+import com.simplesoftware.browser.activity.main.UiMode
+import com.simplesoftware.browser.activity.main.UiModeSelector
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -68,6 +70,7 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
     private val _cursorModes = MutableStateFlow(CursorModes())
     override val cursorModes: StateFlow<CursorModes> = _cursorModes.asStateFlow()
     private var fullScreenView: View? = null
+    private var fullScreenViewParent: ViewGroup? = null
     private val _mediaState = MutableStateFlow<MediaState?>(null)
     override val mediaState: StateFlow<MediaState?> = _mediaState.asStateFlow()
     private val _pageVideos = MutableStateFlow<List<PageVideo>>(emptyList())
@@ -213,13 +216,20 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         if (webView == null) {
             val webView = WebViewEx(activityContext, webViewCallback, jsInterface, profile)
             if (appliedView != SiteView.MOBILE || appliedUserAgent != null) webView.setSiteView(appliedView, appliedUserAgent)
-            cursorLayout = CursorLayout(activityContext).apply {
-                addView(webView)
-                cursorDrawerDelegate.callback = this@WebViewWebEngine
+            val useVirtualCursor = UiModeSelector.select(activityContext, AppContext.provideConfig().interfaceMode) == UiMode.TV
+            if (useVirtualCursor) {
+                cursorLayout = CursorLayout(activityContext).apply {
+                    addView(webView)
+                    cursorDrawerDelegate.callback = this@WebViewWebEngine
+                }
+                applyPointerMode()
+                //a new cursor surface starts in the cursor mode
+                _cursorModes.value = CursorModes()
+            } else {
+                cursorLayout = null
+                webView.setVirtualCursorMode(false)
+                _cursorModes.value = CursorModes(directNavigation = true)
             }
-            applyPointerMode()
-            //a new cursor surface starts in the cursor mode
-            _cursorModes.value = CursorModes()
             this.webView = webView
             lostPage?.let {
                 lostPage = null
@@ -298,12 +308,12 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 
     override fun onAttachToWindow(callback: WebEngineCallbacks, parent: ViewGroup) {
         this.callback = callback
-        val cursorLayout = cursorLayout ?: throw IllegalStateException("WebView is null")
-        (cursorLayout.parent as? ViewGroup)?.removeView(cursorLayout)
+        val content: View = cursorLayout ?: webView ?: throw IllegalStateException("WebView is null")
+        (content.parent as? ViewGroup)?.removeView(content)
         parent.removeAllViews()
-        parent.addView(cursorLayout)
+        parent.addView(content)
         onResume()
-        takeFocusIfWindowHasNone(cursorLayout)
+        takeFocusIfWindowHasNone(content)
     }
 
     /**
@@ -311,16 +321,16 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
      * only giving focus to the page. The page takes the focus when the window has none; when another view
      * (the menu, a dialog, the URL bar) holds it, that view keeps it.
      */
-    private fun takeFocusIfWindowHasNone(cursorLayout: CursorLayout) {
+    private fun takeFocusIfWindowHasNone(content: View) {
         val webView = webView ?: return
-        if (!cursorLayout.isAttachedToWindow) return
-        if (cursorLayout.rootView.findFocus() != null) return
+        if (!content.isAttachedToWindow) return
+        if (content.rootView.findFocus() != null) return
         webView.requestFocus()
     }
 
     override fun onDetachFromWindow(completely: Boolean, destroyTab: Boolean) {
         onPause()
-        cursorLayout?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        (cursorLayout ?: webView)?.let { (it.parent as? ViewGroup)?.removeView(it) }
         callback = null
         if (completely) {
             dropView(destroyView = true, clearHistory = destroyTab)
@@ -337,9 +347,19 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
     /** Forgets the view and its cursor surface (taking them out of the window); a new one is created when needed */
     private fun dropView(destroyView: Boolean = true, clearHistory: Boolean = false) {
         val oldWebView = webView
-        cursorLayout?.let {
-            (it.parent as? ViewGroup)?.removeView(it)
-            it.removeAllViews()
+        val oldFullScreen = fullScreenView
+        val oldFullScreenParent = fullScreenViewParent
+        if (oldFullScreen != null) {
+            (oldFullScreenParent ?: oldFullScreen.parent as? ViewGroup)?.removeView(oldFullScreen)
+        }
+        fullScreenView = null
+        fullScreenViewParent = null
+        val oldCursorLayout = cursorLayout
+        if (oldCursorLayout != null) {
+            (oldCursorLayout.parent as? ViewGroup)?.removeView(oldCursorLayout)
+            oldCursorLayout.removeAllViews()
+        } else if (oldWebView != null) {
+            (oldWebView.parent as? ViewGroup)?.removeView(oldWebView)
         }
         webView = null
         cursorLayout = null
@@ -369,7 +389,7 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
     }
 
     override fun isVirtualCursorMode(): Boolean {
-        return cursorLayout?.cursorEnabled ?: true
+        return cursorLayout?.cursorEnabled ?: false
     }
 
     override fun setVirtualCursorMode(enabled: Boolean) {
@@ -409,17 +429,18 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         override fun onShowCustomView(view: View) {
             callback?.onPrepareForFullscreen()
             webView?.visibility = View.GONE
-            cursorLayout?.apply {
-                addView(view)
-            }
+            val container = cursorLayout ?: (webView?.parent as? ViewGroup)
+            container?.addView(view)
+            fullScreenViewParent = container
             fullScreenView = view
         }
 
         override fun onHideCustomView() {
-            if (fullScreenView != null) {
-                cursorLayout?.removeView(fullScreenView)
+            fullScreenView?.let { fs ->
+                (fullScreenViewParent ?: cursorLayout ?: (fs.parent as? ViewGroup))?.removeView(fs)
                 fullScreenView = null
             }
+            fullScreenViewParent = null
             webView?.visibility = View.VISIBLE
             callback?.onExitFullscreen()
         }
@@ -427,11 +448,11 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
         override fun onRenderProcessGone(didCrash: Boolean) {
             val webView = webView ?: return
             val url = webView.url ?: tab.url
-            if (fullScreenView != null) {
-                fullScreenView = null
+            val hadFullscreen = fullScreenView != null
+            dropView(destroyView = true)
+            if (hadFullscreen) {
                 callback?.onExitFullscreen()
             }
-            dropView(destroyView = true)
             // A background tab gets a new view, restored from its saved state, when it is shown.
             val callback = callback ?: return
             this@WebViewWebEngine.callback = null
@@ -558,18 +579,43 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
             _mediaVideo.value = video
         }
 
-        override fun onContextMenu(baseUrl:String?, href: String?, x: Int, y: Int) {
-            callback?.onContextMenu(
-                cursorLayout!!.cursorDrawerDelegate,
-                baseUri = baseUrl,
-                linkUri = href,
-                srcUri = null,
-                title = null,
-                altText = null,
-                textContent = null,
-                x = x,
-                y = y
-            )
+        override fun onContextMenu(baseUrl: String?, href: String?, x: Int, y: Int) {
+            val cb = callback ?: return
+            val drawer = cursorLayout?.cursorDrawerDelegate
+            if (drawer != null) {
+                cb.onContextMenu(
+                    drawer,
+                    baseUri = baseUrl,
+                    linkUri = href,
+                    srcUri = null,
+                    title = null,
+                    altText = null,
+                    textContent = null,
+                    x = x,
+                    y = y
+                )
+            } else {
+                // On phone UI there is no CursorLayout; delegate directly to link actions
+                val view = webView ?: return
+                val action = {
+                    callback?.suggestActionsForLink(
+                        baseUri = baseUrl,
+                        linkUri = href,
+                        srcUri = null,
+                        title = null,
+                        altText = null,
+                        textContent = null,
+                        x = x,
+                        y = y
+                    )
+                    Unit
+                }
+                if (view.isAttachedToWindow) {
+                    view.post { action() }
+                } else {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { action() }
+                }
+            }
         }
     }
 

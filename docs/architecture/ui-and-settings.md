@@ -44,10 +44,20 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ### Asynchronous startup
 
-- `SimpleBrowser.onCreate` starts leftover incognito directory cleanup, then calls
-  `WebEngineFactory.warmUp(this)` once that cleanup finishes.
-- `MainActivity` waits for the same cleanup (`WebEngineFactory.awaitEngineReady`), then initializes the web
-  engine (`WebEngineFactory.initialize`) in parallel with `BrowserController.loadState()`.
+- `SimpleBrowser.onCreate` keeps process startup minimal (AppContext, container, ActiveModelsRepository,
+  night mode) so non-browser entrypoints such as `ChannelPostersProvider` do not pay for browser startup.
+- `SimpleBrowser.ensureBrowserStarted()` runs lazily on the first access to `SimpleBrowser.container`
+  (or from `MainActivity.onCreate`), starting proxy setup, one-time legacy incognito directory cleanup,
+  engine registration, ad blocking, update temp cleanup, and notification channel creation.
+- `WebViewProfiles.startLegacyCleanup()` persists completion in `Config.legacyIncognitoCleanupDone` so
+  subsequent cold starts do not spawn a cleanup thread or stat legacy directories.
+- `MainActivity` waits for that cleanup (`WebEngineFactory.awaitEngineReady`). When the start tab is a web
+  page (or a web intent arrives), it warms up and initializes the web engine in parallel with
+  `BrowserController.loadState()`. When the start tab is the built-in native `HomeScreenView`,
+  `WebEngineFactory.warmUp`, `WebEngineFactory.initialize`, and `WebViewProfiles.prepare()` are deferred
+  until a web page, non-home tab, or Settings is opened.
+- `AutoUpdateModel` is instantiated by `MainActivity` only when `BuildConfig.BUILT_IN_AUTO_UPDATE` is true
+  (`generic` flavor).
 - Inside `BrowserController.loadState()`, site settings, ad-block readiness, and pending tab writes plus tab
   database load run concurrently, and the start tab's saved engine state file is prefetched off the main
   thread (`TabFilesStore.prefetchEngineState`) so restoring it does not block UI startup.
@@ -140,8 +150,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - `MainActivity` does what both looks share (the browser core, intents, navigation, incognito, downloads,
   keys and Back) and leaves the look to a `BrowserShell`, which it creates in `onCreate`:
   - `TvShell` (`activity_main.xml`): the bar of the redesign over the page, the virtual cursor;
-  - `PhoneShell` (`activity_main_phone.xml`): touch only, the virtual cursor is turned off for every tab
-    view, the bottom `PhoneBar`, which `ScrollAwayBar` slides away while the user scrolls the page down
+  - `PhoneShell` (`activity_main_phone.xml`): touch only, `WebViewWebEngine` skips wrapping `WebViewEx`
+    in `CursorLayout` (long presses invoke link actions directly), the bottom `PhoneBar`, which
+    `ScrollAwayBar` slides away while the user scrolls the page down
     (touches are tracked by the tabs container, `TouchTrackingFrameLayout`), the `PhoneMenuSheet`, the
     `PhoneSiteSheet`, the `PhoneTabSwitcher`, the `PhoneBookmarksView`, the `PhoneDownloadsView` and the
     `PhoneSettingsView` over the window, the `PhoneSnackbar` over the page.
@@ -153,7 +164,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - The activity is not recreated on rotation or size changes (`configChanges`), so the engine views stay.
 - The phone window is drawn edge to edge and `PhoneShell` applies the insets.
 - The phone settings have no Remote and cursor category (see [Settings](#settings)).
-- The built-in home page is a native view (`HomeScreenView`) shared by both shells, adapting its grid columns and spacing for phones and TVs.
+- The built-in home page is a native view (`HomeScreenView`) shared by both shells, inflated lazily from a
+  `ViewStub` on first show and collecting links only while visible, adapting its grid columns and spacing
+  for phones and TVs.
 - Heavy screens of both shells are inflated lazily from `ViewStub`s
   (see [Lazy screens](cursor-and-back.md#lazy-screens)).
 
@@ -384,7 +397,11 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   (`requestChannelBrowsable`; turning one on in the settings asks the system dialog when it is not shown yet)
   and a disabled one deleted, found by `COLUMN_INTERNAL_PROVIDER_ID` (no ids in prefs, so cleared data or a
   race leaves nothing behind; duplicate channels and programs are deleted).
-- `ChannelPublisher` writes only the programs that differ, and a weight (the launcher puts heavier programs
+- `HomeChannels.sync` caches `isSupported(context)` and fast-returns on non-TV devices or when
+  `Config.homeChannelsMayExist` is false and requested channels are disabled (defaulting to true so fresh
+  installs or cleared prefs still clean up once).
+- `ChannelPublisher` queries `channels()` once per sync (including `COLUMN_APP_LINK_INTENT_URI`) instead of
+  querying per kind or per channel, writes only the programs that differ, and a weight (the launcher puts heavier programs
   first) follows the place in the list, so a program added at the end changes no other. Downloads, whose new
   ones come first, weigh their id.
 - Syncs run one at a time in all processes (a mutex and a lock on `channels.lock`).

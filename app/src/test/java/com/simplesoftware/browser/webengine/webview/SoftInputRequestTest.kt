@@ -5,6 +5,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
+import com.simplesoftware.browser.AppContext
+import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.webengine.EnginePolicies
@@ -12,6 +14,7 @@ import com.simplesoftware.browser.webengine.EngineUiHost
 import com.simplesoftware.browser.webengine.TabEngineEvents
 import com.simplesoftware.browser.webengine.WebEngineCallbacks
 import com.simplesoftware.browser.widgets.cursor.CursorLayout
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -41,7 +44,13 @@ class SoftInputRequestTest {
         }
     } as T
 
+    @After
+    fun tearDown() {
+        AppContext.provideConfig().interfaceMode = Config.InterfaceMode.AUTO
+    }
+
     private fun shownTab(): ShownTab {
+        AppContext.provideConfig().interfaceMode = Config.InterfaceMode.TV
         val activity = Robolectric.buildActivity(AppCompatActivity::class.java).setup().get()
         activity.setTheme(R.style.Theme_SimpleBrowser)
         val engine = WebViewWebEngine(BrowserTab())

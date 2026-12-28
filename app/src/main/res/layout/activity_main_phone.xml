@@ -22,12 +22,13 @@ bookmarks and the downloads over the whole window.
             android:layout_height="match_parent"
             android:layout_above="@+id/vPhoneBar" />
 
-        <com.simplesoftware.browser.activity.main.view.HomeScreenView
-            android:id="@+id/vHomeScreen"
+        <ViewStub
+            android:id="@+id/stubHomeScreen"
+            android:inflatedId="@+id/vHomeScreen"
+            android:layout="@layout/stub_home_screen"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_above="@+id/vPhoneBar"
-            android:visibility="gone" />
+            android:layout_above="@+id/vPhoneBar" />
 
         <com.simplesoftware.browser.activity.main.view.PhoneBar
             android:id="@+id/vPhoneBar"

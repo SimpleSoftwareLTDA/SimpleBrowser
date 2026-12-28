@@ -4,7 +4,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
-import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.RecyclerView
 import androidx.room.Room
 import com.simplesoftware.browser.Config
@@ -68,7 +67,7 @@ class TabsViewLayoutTest {
             val tabsView = TabsView(activity)
             assertFalse(
                 "TabsView should not inherit ConstraintLayout",
-                ConstraintLayout::class.java.isInstance(tabsView)
+                tabsView.javaClass.superclass?.name?.contains("ConstraintLayout") == true
             )
 
             val heightPx = activity.resources.getDimensionPixelSize(R.dimen.ds_size_tab_height)

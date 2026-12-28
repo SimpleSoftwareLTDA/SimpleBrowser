@@ -50,6 +50,7 @@ import com.simplesoftware.browser.browser.BrowserUiEvent
 import com.simplesoftware.browser.browser.CurrentTabState
 import com.simplesoftware.browser.browser.DownloadEvent
 import com.simplesoftware.browser.browser.DownloadsModel
+import com.simplesoftware.browser.browser.HomePageUrl
 import com.simplesoftware.browser.databinding.ActivityMainPhoneBinding
 import com.simplesoftware.browser.model.BrowserTab
 import com.simplesoftware.browser.model.Download
@@ -92,6 +93,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     private var history: PhoneHistoryView? = null
     private var sync: PhoneSyncView? = null
     private var settings: PhoneSettingsView? = null
+    private var homeScreen: HomeScreenView? = null
     private var lastTabState: CurrentTabState? = null
 
     private var lastBarsLeft = 0
@@ -141,6 +143,21 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         vb.root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) scrollAwayBar.show(animate = false)
         }
+    }
+
+    private fun getOrCreateHomeScreen(): HomeScreenView =
+        homeScreen ?: (vb.stubHomeScreen.inflate() as HomeScreenView).also { view ->
+            view.attach(activity, controller, host.settingsModel, compact = true, callback = homeScreenCallback)
+            homeScreen = view
+        }
+
+    private val homeScreenCallback = object : HomeScreenView.Callback {
+        override fun openUrl(url: String) = host.navigate(url)
+        override fun openInNewTab(url: String) {
+            host.openInNewTab(url, controller.tabsStates.size)
+        }
+        override fun search(text: String) = host.search(text)
+        override fun startVoiceSearch() = host.commands.startVoiceSearch()
     }
 
     private fun getOrCreateActionsSheet(): PhoneActionsSheet = actionsSheet ?: (vb.stubActionsSheet.inflate() as PhoneActionsSheet).also { view ->
@@ -273,7 +290,9 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     override fun showSettings(category: SettingsNavigator.Category?) {
         vb.vPhoneBar.stopEditing()
         menuSheet?.hide()
-        getOrCreateSettings().show(category)
+        val open = { getOrCreateSettings().show(category) }
+        val main = host as? MainActivity
+        if (main != null) main.runWithWebEngine(open) else open()
     }
 
     private val settingsCallback by lazy {
@@ -360,8 +379,16 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     /** The switcher stays open when tabs are closed, it closes when a tab is chosen or opened */
     private val tabSwitcherCallback = object : PhoneTabSwitcher.Callback {
         override fun selectTab(tab: BrowserTab) {
-            controller.changeTab(tab)
-            tabSwitcher?.hide()
+            val main = host as? MainActivity
+            if (main != null && !HomePageUrl.isBuiltInHome(tab.url, AppContext.provideConfig())) {
+                main.runWithWebEngine {
+                    controller.changeTab(tab)
+                    tabSwitcher?.hide()
+                }
+            } else {
+                controller.changeTab(tab)
+                tabSwitcher?.hide()
+            }
         }
 
         override fun closeTab(tab: BrowserTab) = controller.closeTab(tab)
@@ -549,14 +576,6 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     //after the callbacks: properties are initialized in their order
     init {
         vb.vPhoneBar.callback = barCallback
-        vb.vHomeScreen.attach(activity, controller, host.settingsModel, compact = true, callback = object : HomeScreenView.Callback {
-            override fun openUrl(url: String) = host.navigate(url)
-            override fun openInNewTab(url: String) {
-                host.openInNewTab(url, controller.tabsStates.size)
-            }
-            override fun search(text: String) = host.search(text)
-            override fun startVoiceSearch() = host.commands.startVoiceSearch()
-        })
         activity.lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
         controller.tabsStates.subscribe(activity, observer = { vb.vPhoneBar.setTabCount(it.size) })
     }
@@ -649,14 +668,18 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
         lastTabState = state
         val homeChanged = state.isHomePage != showingHome
         showingHome = state.isHomePage
-        vb.vHomeScreen.visibility = if (state.isHomePage) View.VISIBLE else View.GONE
+        if (state.isHomePage) {
+            getOrCreateHomeScreen().visibility = View.VISIBLE
+        } else {
+            homeScreen?.visibility = View.GONE
+        }
         vb.flWebViewContainer.visibility = if (state.isHomePage) View.GONE else View.VISIBLE
         if (homeChanged) {
             if (state.isHomePage) {
                 scrollAwayBar.show(animate = false)
-                vb.vHomeScreen.onShown()
+                getOrCreateHomeScreen().onShown()
             } else {
-                vb.vHomeScreen.onHidden()
+                homeScreen?.onHidden()
             }
         }
         //another tab or page, or the page starts loading

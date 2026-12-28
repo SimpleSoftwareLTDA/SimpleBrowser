@@ -38,7 +38,9 @@ class SyncSettings(private val context: Context, private val prefs: SharedPrefer
     var serverPort: Int
         get() = prefs.getInt(SERVER_PORT_KEY, 0)
         set(value) {
-            prefs.edit().putInt(SERVER_PORT_KEY, value).apply()
+            if (prefs.getInt(SERVER_PORT_KEY, 0) != value) {
+                prefs.edit().putInt(SERVER_PORT_KEY, value).apply()
+            }
         }
 
     /**

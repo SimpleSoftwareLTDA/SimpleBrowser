@@ -106,11 +106,14 @@ internal object WebViewProfiles {
     /** Starts deleting leftover process-isolation directories off the main thread */
     fun startLegacyCleanup(context: Context) {
         if (legacyCleanup != null) return
+        val config = AppContext.provideConfig()
+        if (config.legacyIncognitoCleanupDone) return
         val done = CompletableDeferred<Unit>()
         legacyCleanup = done
         Thread({
             try {
                 deleteLegacyIncognitoDirectories(context)
+                config.legacyIncognitoCleanupDone = true
             } catch (e: Exception) {
                 Log.e(TAG, "Can not delete leftover incognito directories", e)
             } finally {

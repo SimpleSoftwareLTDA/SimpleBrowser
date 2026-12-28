@@ -5,8 +5,10 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ## Roles
 
-- The TV shell runs a `SyncServer` while the activity is started (on the same port each time if it is free,
-  advertised with NSD by `SyncDiscovery`).
+- The TV shell constructs sync components lazily and runs `SyncServer` (and NSD advertising via
+  `SyncDiscovery`) only while the activity is started and there is at least one paired phone or pairing is
+  open (starting immediately when pairing opens). `SyncSettings` writes `serverPort` only when it changes
+  and generates `sync_device_id` only when advertising, pairing, or a session needs it.
 - The phone is only a client (`SyncClient`).
 
 ## Pairing

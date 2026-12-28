@@ -5,7 +5,6 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
-import android.os.Bundle
 import android.util.Log
 import androidx.appcompat.app.AppCompatDelegate
 import com.simplesoftware.browser.browser.ProxySetup
@@ -24,14 +23,18 @@ import java.net.CookieManager
 /**
  * Created by PDT on 09.09.2016.
  */
-class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
+class SimpleBrowser : Application() {
     companion object {
         lateinit var instance: SimpleBrowser
             private set
 
-        /** Application-wide objects of this process */
+        /** Application-wide objects of this process; lazily triggers browser startup on first access. */
         val container: AppContainer
-            get() = instance.container
+            get() = instance.also { it.ensureBrowserStarted() }.container
+
+        fun ensureBrowserStarted() {
+            instance.ensureBrowserStarted()
+        }
 
         /**
          * Restarts [MainActivity] after pending tab writes and model release while [activity] is
@@ -60,6 +63,10 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
     lateinit var container: AppContainer
         private set
 
+    @Volatile
+    internal var isBrowserStarted: Boolean = false
+        private set
+
     override fun onCreate() {
         Log.i(TAG, "onCreate")
         super.onCreate()
@@ -84,6 +91,24 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
             getSharedPreferences(Config.CREDENTIALS_PREFS_NAME, MODE_PRIVATE)
         })
 
+        ActiveModelsRepository.init(this)
+
+        when (AppContext.provideConfig().theme.value) {
+            Config.Theme.BLACK -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            Config.Theme.WHITE -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        }
+    }
+
+    /**
+     * Runs browser startup work lazily so non-browser entrypoints (such as [com.simplesoftware.browser.channels.ChannelPostersProvider])
+     * do not pay for WebView cleanup, ad blocking, proxy setup, or notification channel creation.
+     */
+    @Synchronized
+    internal fun ensureBrowserStarted() {
+        if (isBrowserStarted) return
+        isBrowserStarted = true
+
         ProxySetup.start(AppContext.provideConfig())
 
         //files only: leftover directories of the versions that ran incognito in a process of its own.
@@ -96,21 +121,6 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
         clearUpdateFilesAfterAppUpdate()
 
         initNotificationChannels()
-
-        ActiveModelsRepository.init(this)
-
-        when (AppContext.provideConfig().theme.value) {
-            Config.Theme.BLACK -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-            Config.Theme.WHITE -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        }
-
-        registerActivityLifecycleCallbacks(this)
-
-        container.appScope.launch {
-            WebViewProfiles.awaitLegacyCleanup()
-            WebEngineFactory.warmUp(this@SimpleBrowser)
-        }
     }
 
     private fun clearUpdateFilesAfterAppUpdate() {
@@ -127,7 +137,9 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
     private fun initAdBlocking() {
         val config = AppContext.provideConfig()
         container.adBlock.start(scheduleUpdates = Build.FINGERPRINT != "robolectric")
-        WebEngineFactory.adBlocker = AppEngineAdBlocker(container.adBlock, container.data.hostConfigs, config)
+        if (Build.FINGERPRINT != "robolectric" || WebEngineFactory.adBlocker == null) {
+            WebEngineFactory.adBlocker = AppEngineAdBlocker(container.adBlock, container.data.hostConfigs, config)
+        }
     }
 
     private fun initWebEngineStuff() {
@@ -142,12 +154,16 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
 
         val cookieManager = CookieManager()
         CookieHandler.setDefault(cookieManager)
-        FaviconsPool.databaseDelegate = object : FaviconsPool.DatabaseDelegate {
-            override suspend fun findFavicon(host: String): String? =
-                container.data.hostConfigs.find(host)?.favicon
+        val shouldInstallFaviconsDelegate = Build.FINGERPRINT != "robolectric" ||
+            FaviconsPool.databaseDelegate.javaClass.name == "${FaviconsPool::class.java.name}\$databaseDelegate\$1"
+        if (shouldInstallFaviconsDelegate) {
+            FaviconsPool.databaseDelegate = object : FaviconsPool.DatabaseDelegate {
+                override suspend fun findFavicon(host: String): String? =
+                    container.data.hostConfigs.find(host)?.favicon
 
-            override suspend fun setFavicon(host: String, fileName: String) {
-                container.data.hostConfigs.setFavicon(host, fileName)
+                override suspend fun setFavicon(host: String, fileName: String) {
+                    container.data.hostConfigs.setFavicon(host, fileName)
+                }
             }
         }
     }
@@ -162,16 +178,5 @@ class SimpleBrowser : Application(), Application.ActivityLifecycleCallbacks {
             val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
         }
-    }
-
-    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-    override fun onActivityStarted(activity: Activity) {}
-    override fun onActivityResumed(activity: Activity) {}
-    override fun onActivityPaused(activity: Activity) {}
-    override fun onActivityStopped(activity: Activity) {}
-    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-
-    override fun onActivityDestroyed(activity: Activity) {
-        Log.i(TAG, "onActivityDestroyed: " + activity.javaClass.simpleName)
     }
 }
