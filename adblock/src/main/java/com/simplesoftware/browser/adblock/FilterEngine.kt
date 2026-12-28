@@ -34,10 +34,19 @@ object MatchResult {
  */
 class FilterEngine internal constructor(
     private val flags: IntBuffer,
-    private val patternOffsets: IntBuffer,
-    private val patternLengths: IntBuffer,
-    /** The offset of the domain list of each filter in [domainLists], -1 for none */
-    private val domainRefs: IntBuffer,
+    /**
+     * Packed per filter: bits 0..22 pool offset (up to 8 MiB), bits 23..30 length (0..254, 255 sentinel for
+     * [longPatternIds]), bit 31 = [PATTERN_HAS_DOMAINS].
+     */
+    private val patternMeta: IntBuffer,
+    /** Sorted filter ids whose pool offset >= 8 MiB or pattern length >= 255 */
+    private val longPatternIds: IntBuffer,
+    private val longPatternOffsets: IntBuffer,
+    private val longPatternLengths: IntBuffer,
+    /** Sorted filter ids that have a domain list in [domainLists] (matching [PATTERN_HAS_DOMAINS]) */
+    private val domainRefIds: IntBuffer,
+    /** Offset in [domainLists] for each id in [domainRefIds] */
+    private val domainRefValues: IntBuffer,
     private val pool: ByteBuffer,
     /** Per list: the start and size of its included domains, the start and size of its excluded ones in [domainHashes] */
     private val domainLists: IntBuffer,
@@ -90,7 +99,8 @@ class FilterEngine internal constructor(
     private fun bufferBytes(directFilter: Boolean?): Long {
         fun add(buffer: Any): Long =
             if (directFilter == null || EngineFile.isDirectBuffer(buffer) == directFilter) EngineFile.byteSize(buffer) else 0L
-        var bytes = add(flags) + add(patternOffsets) + add(patternLengths) + add(domainRefs) +
+        var bytes = add(flags) + add(patternMeta) + add(longPatternIds) + add(longPatternOffsets) +
+                add(longPatternLengths) + add(domainRefIds) + add(domainRefValues) +
                 add(pool) + add(domainLists) + add(domainHashes) + add(regexIds) + add(regexLiterals)
         for (t in tables) for (buffer in t.buffers()) bytes += add(buffer)
         return bytes + when (directFilter) {
@@ -143,7 +153,7 @@ class FilterEngine internal constructor(
             var k = c.firstIndex(c.specificKeys, key)
             while (k < specificCount && c.specificKeys.get(k) == key) {
                 val selector = c.specificSelectors.get(k)
-                val exclusions = c.specificExclusions.get(k)
+                val exclusions = c.exclusionOf(c.specificExclusionIndices, c.specificExclusionRefs, k)
                 if ((exclusions < 0 || domainsMatch(s, exclusions)) && (excepted == null || selector !in excepted)) {
                     selectors += selector
                 }
@@ -152,24 +162,36 @@ class FilterEngine internal constructor(
         }
         if (!generic) return HidingStyles(css(selectors), false)
         val highCount = c.highSelectors.capacity()
+        val highExclCount = c.highExclusionIndices.capacity()
         if (excepted == null) {
             //the selectors without exclusions are the same on every page
-            for (k in 0 until highCount) {
-                val exclusions = c.highExclusions.get(k)
-                if (exclusions >= 0 && domainsMatch(s, exclusions)) selectors += c.highSelectors.get(k)
+            for (e in 0 until highExclCount) {
+                if (domainsMatch(s, c.highExclusionRefs.get(e))) {
+                    selectors += c.highSelectors.get(c.highExclusionIndices.get(e))
+                }
             }
             val common = highCss ?: css(
                 ArrayList<Int>().apply {
+                    var e = 0
                     for (k in 0 until highCount) {
-                        if (c.highExclusions.get(k) < 0) add(c.highSelectors.get(k))
+                        if (e < highExclCount && c.highExclusionIndices.get(e) == k) {
+                            e++
+                        } else {
+                            add(c.highSelectors.get(k))
+                        }
                     }
                 }
             ).also { highCss = it }
             return HidingStyles(common + css(selectors), c.hasGeneric)
         }
+        var e = 0
         for (k in 0 until highCount) {
             val selector = c.highSelectors.get(k)
-            val exclusions = c.highExclusions.get(k)
+            val exclusions = if (e < highExclCount && c.highExclusionIndices.get(e) == k) {
+                c.highExclusionRefs.get(e++)
+            } else {
+                -1
+            }
             if ((exclusions < 0 || domainsMatch(s, exclusions)) && selector !in excepted) selectors += selector
         }
         return HidingStyles(css(selectors), c.hasGeneric)
@@ -188,7 +210,7 @@ class FilterEngine internal constructor(
             var k = c.firstIndex(c.genericKeys, key)
             while (k < genericCount && c.genericKeys.get(k) == key) {
                 val selector = c.genericSelectors.get(k)
-                val exclusions = c.genericExclusions.get(k)
+                val exclusions = c.exclusionOf(c.genericExclusionIndices, c.genericExclusionRefs, k)
                 if ((exclusions < 0 || domainsMatch(s, exclusions)) && (excepted == null || selector !in excepted)) {
                     selectors += selector
                 }
@@ -352,29 +374,43 @@ class FilterEngine internal constructor(
         val starts = table.bucketStarts
         val filters = table.bucketFilters
         for (i in 0 until s.hostSuffixCount) {
-            val slot = table.hostSlot(s.hostSuffixHashes[i])
-            if (slot == 0) continue
             //the host of a host filter must be the suffix, not just have its hash
             val from = s.hostSuffixStarts[i]
-            if (slot < 0) {
-                val id = -slot - 1
-                if (hostEquals(id, s.host, from) && check(id, -1)) return
-            } else {
-                for (k in starts.get(slot - 1) until starts.get(slot)) {
-                    val id = filters.get(k)
-                    if (hostEquals(id, s.host, from) && check(id, -1)) return
+            val matched = table.forEachHostSlot(s.hostSuffixHashes[i]) { slot ->
+                if (slot < 0) {
+                    val id = -slot - 1
+                    hostEquals(id, s.host, from) && check(id, -1)
+                } else {
+                    var hit = false
+                    for (k in starts.get(slot - 1) until starts.get(slot)) {
+                        val id = filters.get(k)
+                        if (hostEquals(id, s.host, from) && check(id, -1)) {
+                            hit = true
+                            break
+                        }
+                    }
+                    hit
                 }
             }
+            if (matched) return
         }
         for (i in 0 until s.tokenCount) {
-            val slot = table.tokenSlot(s.tokens[i])
-            if (slot == 0) continue
             val position = s.tokenPositions[i]
-            if (slot < 0) {
-                if (check(-slot - 1, position)) return
-            } else {
-                for (k in starts.get(slot - 1) until starts.get(slot)) if (check(filters.get(k), position)) return
+            val matched = table.forEachTokenSlot(s.tokens[i]) { slot ->
+                if (slot < 0) {
+                    check(-slot - 1, position)
+                } else {
+                    var hit = false
+                    for (k in starts.get(slot - 1) until starts.get(slot)) {
+                        if (check(filters.get(k), position)) {
+                            hit = true
+                            break
+                        }
+                    }
+                    hit
+                }
             }
+            if (matched) return
         }
         val noToken = table.noTokenBucket
         if (noToken >= 0) {
@@ -382,12 +418,21 @@ class FilterEngine internal constructor(
         }
     }
 
-    private fun hostEquals(id: Int, host: String, from: Int): Boolean {
-        val off = patternOffsets.get(id)
-        val len = patternLengths.get(id)
-        if (host.length - from != len) return false
-        for (i in 0 until len) if (pool.get(off + i).toInt() != host[from + i].code) return false
-        return true
+    private inline fun <R> withPattern(id: Int, block: (offset: Int, length: Int) -> R): R {
+        val meta = patternMeta.get(id)
+        val inlineLen = (meta ushr PATTERN_LENGTH_SHIFT) and PATTERN_LENGTH_MASK
+        return if (inlineLen != LONG_PATTERN_LENGTH) {
+            block(meta and PATTERN_OFFSET_MASK, inlineLen)
+        } else {
+            val slot = binarySearch(longPatternIds, id)
+            block(longPatternOffsets.get(slot), longPatternLengths.get(slot))
+        }
+    }
+
+    private fun hostEquals(id: Int, host: String, from: Int): Boolean = withPattern(id) { off, len ->
+        if (host.length - from != len) return@withPattern false
+        for (i in 0 until len) if (pool.get(off + i).toInt() != host[from + i].code) return@withPattern false
+        true
     }
 
     /** The party and the domains of the filter */
@@ -398,8 +443,9 @@ class FilterEngine internal constructor(
             if (f and FilterFlags.THIRD_PARTY != 0 && !thirdParty) return false
             if (f and FilterFlags.FIRST_PARTY != 0 && thirdParty) return false
         }
-        val domains = domainRefs.get(id)
-        return domains < 0 || domainsMatch(s, domains)
+        if (patternMeta.get(id) and PATTERN_HAS_DOMAINS == 0) return true
+        val slot = binarySearch(domainRefIds, id)
+        return domainsMatch(s, domainRefValues.get(slot))
     }
 
     /**
@@ -457,13 +503,17 @@ class FilterEngine internal constructor(
         val offset = FilterFlags.tokenOffset(f)
         if (position >= 0 && offset != FilterFlags.TOKEN_OFFSET_UNKNOWN) {
             //the pattern can only start that far before the token
-            return PatternMatcher.matchesAt(url, position - offset, pool, patternOffsets.get(id), patternLengths.get(id),
+            return withPattern(id) { off, len ->
+                PatternMatcher.matchesAt(url, position - offset, pool, off, len,
+                    f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
+                    f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
+            }
+        }
+        return withPattern(id) { off, len ->
+            PatternMatcher.matches(url, pool, off, len,
                 f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
                 f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
         }
-        return PatternMatcher.matches(url, pool, patternOffsets.get(id), patternLengths.get(id),
-            f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
-            f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
     }
 
     private fun matchesRegex(s: Scratch, id: Int, f: Int): Boolean {
@@ -476,13 +526,13 @@ class FilterEngine internal constructor(
         }
         var regex = regexes.get(slot)
         if (regex == null) {
-            val off = patternOffsets.get(id)
-            val len = patternLengths.get(id)
-            val bytes = ByteArray(len)
-            val dup = pool.duplicate()
-            dup.position(off)
-            dup.get(bytes)
-            val source = String(bytes, Charsets.UTF_8)
+            val source = withPattern(id) { off, len ->
+                val bytes = ByteArray(len)
+                val dup = pool.duplicate()
+                dup.position(off)
+                dup.get(bytes)
+                String(bytes, Charsets.UTF_8)
+            }
             val options = if (f and FilterFlags.MATCH_CASE != 0) 0 else Pattern.CASE_INSENSITIVE
             regex = try {
                 Pattern.compile(source, options)
@@ -515,9 +565,12 @@ class FilterEngine internal constructor(
     private fun sections(): Map<Int, Any> {
         val sections = HashMap<Int, Any>()
         sections[EngineFile.FLAGS] = flags
-        sections[EngineFile.PATTERN_OFFSETS] = patternOffsets
-        sections[EngineFile.PATTERN_LENGTHS] = patternLengths
-        sections[EngineFile.DOMAIN_REFS] = domainRefs
+        sections[EngineFile.PATTERN_META] = patternMeta
+        sections[EngineFile.LONG_PATTERN_IDS] = longPatternIds
+        sections[EngineFile.LONG_PATTERN_OFFSETS] = longPatternOffsets
+        sections[EngineFile.LONG_PATTERN_LENGTHS] = longPatternLengths
+        sections[EngineFile.DOMAIN_REF_IDS] = domainRefIds
+        sections[EngineFile.DOMAIN_REF_VALUES] = domainRefValues
         sections[EngineFile.POOL] = pool
         sections[EngineFile.DOMAIN_LISTS] = domainLists
         sections[EngineFile.DOMAIN_HASHES] = domainHashes
@@ -537,10 +590,27 @@ class FilterEngine internal constructor(
         /** Bits of [pageExceptions] (besides [ResourceType.DOCUMENT]) */
         const val ELEMHIDE = 1 shl 12
         const val GENERICHIDE = 1 shl 13
+        internal const val PATTERN_OFFSET_MASK = 0x7F_FFFF
+        internal const val PATTERN_LENGTH_SHIFT = 23
+        internal const val PATTERN_LENGTH_MASK = 0xFF
+        internal const val LONG_PATTERN_LENGTH = 0xFF
+        internal const val PATTERN_HAS_DOMAINS = Int.MIN_VALUE
         private const val MAX_REGEX_URL_LENGTH = 4096
         private const val SELECTORS_PER_RULE = 50
         private const val HIDE_DECLARATION = "{display:none!important}\n"
         private val NEVER: Pattern = Pattern.compile("a^")
+
+        internal fun isLongPattern(offset: Int, length: Int): Boolean =
+            offset < 0 || offset > PATTERN_OFFSET_MASK || length < 0 || length >= LONG_PATTERN_LENGTH
+
+        internal fun packPatternMeta(offset: Int, length: Int, hasDomains: Boolean): Int {
+            val domainsBit = if (hasDomains) PATTERN_HAS_DOMAINS else 0
+            return if (isLongPattern(offset, length)) {
+                domainsBit or (LONG_PATTERN_LENGTH shl PATTERN_LENGTH_SHIFT)
+            } else {
+                domainsBit or (length shl PATTERN_LENGTH_SHIFT) or offset
+            }
+        }
 
         /** Reads only the 32-byte header and returns the stored fingerprint after validating magic and version. */
         fun peekFingerprint(file: File): Long = EngineFile.readHeader(file).fingerprint
@@ -562,9 +632,12 @@ class FilterEngine internal constructor(
                 }
                 val engine = FilterEngine(
                     flags = s.getValue(EngineFile.FLAGS) as IntBuffer,
-                    patternOffsets = s.getValue(EngineFile.PATTERN_OFFSETS) as IntBuffer,
-                    patternLengths = s.getValue(EngineFile.PATTERN_LENGTHS) as IntBuffer,
-                    domainRefs = s.getValue(EngineFile.DOMAIN_REFS) as IntBuffer,
+                    patternMeta = s.getValue(EngineFile.PATTERN_META) as IntBuffer,
+                    longPatternIds = s.getValue(EngineFile.LONG_PATTERN_IDS) as IntBuffer,
+                    longPatternOffsets = s.getValue(EngineFile.LONG_PATTERN_OFFSETS) as IntBuffer,
+                    longPatternLengths = s.getValue(EngineFile.LONG_PATTERN_LENGTHS) as IntBuffer,
+                    domainRefIds = s.getValue(EngineFile.DOMAIN_REF_IDS) as IntBuffer,
+                    domainRefValues = s.getValue(EngineFile.DOMAIN_REF_VALUES) as IntBuffer,
                     pool = s.getValue(EngineFile.POOL) as ByteBuffer,
                     domainLists = s.getValue(EngineFile.DOMAIN_LISTS) as IntBuffer,
                     domainHashes = s.getValue(EngineFile.DOMAIN_HASHES) as LongBuffer,
@@ -596,14 +669,39 @@ class FilterEngine internal constructor(
         fun check(ok: Boolean, what: String) {
             if (!ok) throw AdblockFormatException("bad engine file: $what")
         }
-        check(patternOffsets.capacity() == n && patternLengths.capacity() == n && domainRefs.capacity() == n, "filter arrays")
+        check(patternMeta.capacity() == n, "filter arrays")
+        check(
+            longPatternIds.capacity() == longPatternOffsets.capacity() &&
+                longPatternIds.capacity() == longPatternLengths.capacity() &&
+                longPatternIds.capacity() <= n,
+            "long patterns",
+        )
+        check(domainRefIds.capacity() == domainRefValues.capacity() && domainRefIds.capacity() <= n, "domain refs")
         check(domainLists.capacity() % 4 == 0, "domain lists")
         check(regexLiterals.capacity() == regexIds.capacity() * 2 && regexIds.capacity() <= n, "regex")
         for (t in tables) {
             check(t.bucketStarts.capacity() > 0 && t.bucketStarts.get(t.bucketStarts.capacity() - 1) == t.bucketFilters.capacity(), "buckets")
-            check(t.hostKeys.capacity() == t.hostSlots.capacity() && t.tokenKeys.capacity() == t.tokenSlots.capacity(), "slots")
+            check(t.hostTags.capacity() == t.hostSlots.capacity() && t.tokenTags.capacity() == t.tokenSlots.capacity(), "slots")
             check(t.noTokenBucket in -1 until t.bucketStarts.capacity() - 1, "no-token bucket")
         }
+        check(cosmetics.specificKeys.capacity() == cosmetics.specificSelectors.capacity(), "cosmetic specific")
+        check(cosmetics.exceptionKeys.capacity() == cosmetics.exceptionSelectors.capacity(), "cosmetic exceptions")
+        check(cosmetics.genericKeys.capacity() == cosmetics.genericSelectors.capacity(), "cosmetic generic")
+        check(
+            cosmetics.specificExclusionIndices.capacity() == cosmetics.specificExclusionRefs.capacity() &&
+                cosmetics.specificExclusionIndices.capacity() <= cosmetics.specificSelectors.capacity(),
+            "cosmetic specific exclusions",
+        )
+        check(
+            cosmetics.genericExclusionIndices.capacity() == cosmetics.genericExclusionRefs.capacity() &&
+                cosmetics.genericExclusionIndices.capacity() <= cosmetics.genericSelectors.capacity(),
+            "cosmetic generic exclusions",
+        )
+        check(
+            cosmetics.highExclusionIndices.capacity() == cosmetics.highExclusionRefs.capacity() &&
+                cosmetics.highExclusionIndices.capacity() <= cosmetics.highSelectors.capacity(),
+            "cosmetic high exclusions",
+        )
     }
 
     /** What a thread knows about the request it checks, reused from request to request */

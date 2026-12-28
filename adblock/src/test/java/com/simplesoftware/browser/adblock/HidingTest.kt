@@ -108,12 +108,25 @@ class HidingTest {
     @Test
     fun hidingSurvivesTheFile() {
         val file = File(temp.root, "engine.bin")
-        compile("example.com##.banner", "##.ad-box", "##[data-ad]", "example.com#@#[data-ad]").writeTo(file)
+        compile(
+            "example.com,~sub.example.com##.banner",
+            "~other.org##.ad-box",
+            "~excluded.net##[data-ad]",
+            "##[data-keep]",
+            "example.com#@#[data-ad]",
+        ).writeTo(file)
         val e = FilterEngine.load(file, psl)
-        assertEquals(".banner{display:none!important}\n", e.page("example.com").css)
+        assertTrue(e.page("example.com").css.contains(".banner"))
+        assertFalse(e.page("sub.example.com").css.contains(".banner"))
         assertTrue(e.page("site.com").css.contains("[data-ad]"))
+        assertTrue(e.page("site.com").css.contains("[data-keep]"))
+        assertFalse(e.page("excluded.net").css.contains("[data-ad]"))
+        assertTrue(e.page("excluded.net").css.contains("[data-keep]"))
+        assertFalse(e.page("example.com").css.contains("[data-ad]"))
+        assertTrue(e.page("example.com").css.contains("[data-keep]"))
         assertTrue(e.generic("site.com", classes = listOf("ad-box")).contains(".ad-box"))
-        assertEquals(3, e.hidingSelectorCount)
+        assertEquals("", e.generic("other.org", classes = listOf("ad-box")))
+        assertEquals(4, e.hidingSelectorCount)
     }
 
     @Test

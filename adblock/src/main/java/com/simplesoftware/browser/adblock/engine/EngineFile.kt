@@ -9,6 +9,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.IntBuffer
 import java.nio.LongBuffer
+import java.nio.ShortBuffer
 import java.nio.channels.FileChannel
 import java.util.zip.CRC32
 
@@ -17,23 +18,24 @@ import java.util.zip.CRC32
  *
  * Header (32 bytes): magic `TVBA`, format version (int), fingerprint of the lists (long), creation time
  * (long), length of the body (int), CRC32 of the body (int).
- * A section: id, kind (1 bytes, 2 ints, 3 longs), number of elements, a zero int, then the elements, padded
- * to 8 bytes. Every section body is 8-byte aligned so [read] can slice [ByteBuffer], [IntBuffer], and
- * [LongBuffer] views directly over a read-only [java.nio.MappedByteBuffer].
+ * A section: id, kind (1 bytes, 2 ints, 3 longs, 4 shorts), number of elements, a zero int, then the elements,
+ * padded to 8 bytes. Every section body is 8-byte aligned so [read] can slice [ByteBuffer], [ShortBuffer],
+ * [IntBuffer], and [LongBuffer] views directly over a read-only [java.nio.MappedByteBuffer].
  */
 internal object EngineFile {
     /** Raise it whenever what is written changes: older files are compiled again from the lists */
-    const val FORMAT_VERSION = 2
+    const val FORMAT_VERSION = 3
     private const val MAGIC = 0x41425654 // "TVBA" in little-endian bytes
     private const val HEADER_SIZE = 32
     private const val KIND_BYTES = 1
     private const val KIND_INTS = 2
     private const val KIND_LONGS = 3
+    private const val KIND_SHORTS = 4
 
     const val FLAGS = 1
-    const val PATTERN_OFFSETS = 2
-    const val PATTERN_LENGTHS = 3
-    const val DOMAIN_REFS = 4
+    const val PATTERN_META = 2
+    const val LONG_PATTERN_IDS = 3
+    const val DOMAIN_REF_IDS = 4
     const val POOL = 5
     const val DOMAIN_LISTS = 6
     const val DOMAIN_HASHES = 7
@@ -41,6 +43,9 @@ internal object EngineFile {
     const val REGEX_LITERALS = 9
     /** Small numbers: the count of page blocking filters */
     const val INFO = 10
+    const val LONG_PATTERN_OFFSETS = 11
+    const val LONG_PATTERN_LENGTHS = 12
+    const val DOMAIN_REF_VALUES = 13
     /** The buffers of an [IndexTable] ([IndexTable.buffers]) */
     const val TABLE_ARRAYS = 7
 
@@ -74,6 +79,13 @@ internal object EngineFile {
                     copy.clear()
                     buffer.putInt(KIND_BYTES).putInt(copy.capacity()).putInt(0)
                     buffer.put(copy)
+                }
+                is ShortBuffer -> {
+                    val copy = section.duplicate()
+                    copy.clear()
+                    buffer.putInt(KIND_SHORTS).putInt(copy.capacity()).putInt(0)
+                    buffer.asShortBuffer().put(copy)
+                    buffer.position(buffer.position() + copy.capacity() * 2)
                 }
                 is IntBuffer -> {
                     val copy = section.duplicate()
@@ -188,6 +200,7 @@ internal object EngineFile {
             position += 16
             val elementSize = when (kind) {
                 KIND_BYTES -> 1
+                KIND_SHORTS -> 2
                 KIND_INTS -> 4
                 KIND_LONGS -> 8
                 else -> throw AdblockFormatException("section $id of kind $kind")
@@ -197,6 +210,7 @@ internal object EngineFile {
             val view = slice(buffer, position, dataBytes.toInt())
             sections[id] = when (kind) {
                 KIND_BYTES -> view
+                KIND_SHORTS -> view.asShortBuffer()
                 KIND_INTS -> view.asIntBuffer()
                 else -> view.asLongBuffer()
             }
@@ -233,6 +247,7 @@ internal object EngineFile {
 
     fun byteSize(section: Any): Long = when (section) {
         is ByteBuffer -> section.capacity().toLong()
+        is ShortBuffer -> section.capacity() * 2L
         is IntBuffer -> section.capacity() * 4L
         is LongBuffer -> section.capacity() * 8L
         else -> throw IllegalArgumentException(section.javaClass.toString())
@@ -240,6 +255,7 @@ internal object EngineFile {
 
     fun isDirectBuffer(section: Any): Boolean = when (section) {
         is ByteBuffer -> section.isDirect
+        is ShortBuffer -> section.isDirect
         is IntBuffer -> section.isDirect
         is LongBuffer -> section.isDirect
         else -> false

@@ -2,6 +2,9 @@ package com.simplesoftware.browser.adblock
 
 import com.simplesoftware.browser.adblock.TestPsl.psl
 import com.simplesoftware.browser.adblock.engine.EngineFile
+import com.simplesoftware.browser.adblock.engine.Hashing
+import com.simplesoftware.browser.adblock.engine.IndexTable
+import com.simplesoftware.browser.adblock.engine.IntList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,7 +106,9 @@ class EngineFileTest {
         val content = EngineFile.read(file.readBytes())
         val sections = HashMap(content.sections)
         val flagsCount = (sections[EngineFile.FLAGS] as IntBuffer).capacity()
-        sections[EngineFile.PATTERN_OFFSETS] = IntBuffer.wrap(IntArray(flagsCount) { 1_000_000_000 })
+        sections[EngineFile.PATTERN_META] = IntBuffer.wrap(
+            IntArray(flagsCount) { FilterEngine.packPatternMeta(0x7F_FFFF, 100, hasDomains = false) }
+        )
         EngineFile.write(file, content.fingerprint, content.createdAt, sections)
         val engine = FilterEngine.load(file, psl)
         assertEquals(MatchResult.NONE, engine.check("https://x.com/top-advert-1.gif"))
@@ -185,6 +190,135 @@ class EngineFileTest {
         } catch (e: AdblockFormatException) {
             //expected
         }
+    }
+
+    @Test
+    fun indexTableHandlesSixteenBitTagCollisionsAndZeroTags() {
+        val h1 = 0x0001_0001 // tag 0, bucket 1 mod 4
+        val h2 = 0x0005_0005 // tag 0, bucket 1 mod 4
+        val h3 = 0x0009_0009 // tag 0, bucket 1 mod 4
+        val missingSameTag = 0x000D_000D // tag 0, bucket 1 mod 4
+        assertEquals(0.toShort(), IndexTable.tagOf(h1))
+        assertEquals(IndexTable.tagOf(h1), IndexTable.tagOf(h2))
+        assertEquals(IndexTable.tagOf(h1), IndexTable.tagOf(h3))
+
+        val keyed = mapOf(
+            h1 to IntList(2).apply { add(10) },
+            h2 to IntList(2).apply { add(20) },
+            h3 to IntList(2).apply { add(30) },
+        )
+        val table = IndexTable.build(keyed, keyed, IntArray(0))
+        // 3 + 3/5 + 1 = 4 slots (1 empty guaranteed)
+        assertEquals(4, table.hostSlots.capacity())
+        assertEquals(4, table.tokenSlots.capacity())
+
+        val seen = ArrayList<Int>()
+        val found = table.forEachTokenSlot(h3) { slot ->
+            val id = -slot - 1
+            seen += id
+            id == 30
+        }
+        assertTrue(found)
+        assertEquals(listOf(10, 20, 30), seen)
+
+        val seenAll = ArrayList<Int>()
+        assertFalse(table.forEachHostSlot(missingSameTag) { slot ->
+            seenAll += -slot - 1
+            false
+        })
+        assertEquals(listOf(10, 20, 30), seenAll)
+
+        // End-to-end FilterEngine check with two real tokens sharing the same 16-bit tag and bucket (size 3)
+        val byTagAndBucket = HashMap<Int, String>()
+        var first = ""
+        var second = ""
+        var n = 0
+        while (first.isEmpty()) {
+            val tok = "tk$n"
+            val h = Hashing.token(tok, 0, tok.length)
+            val key = ((IndexTable.tagOf(h).toInt() and 0xFFFF) shl 2) or ((h and Int.MAX_VALUE) % 3)
+            val prev = byTagAndBucket.putIfAbsent(key, tok)
+            if (prev != null && h != Hashing.token(prev, 0, prev.length)) {
+                first = prev
+                second = tok
+            }
+            n++
+        }
+        val file = File(temp.root, "tag-collision.bin")
+        TestPsl.compile("-$first-", "-$second-\$image").writeTo(file)
+        val loaded = FilterEngine.load(file, psl)
+        assertEquals(0, loaded.regexCount)
+        assertEquals(0, loaded.unkeyedFilterCounts.sum())
+        assertEquals(MatchResult.BLOCK, loaded.check("https://x.com/-$first-/", types = ResourceType.SCRIPT))
+        assertEquals(MatchResult.NONE, loaded.check("https://x.com/-$second-/", types = ResourceType.SCRIPT))
+        assertEquals(MatchResult.BLOCK, loaded.check("https://x.com/-$second-/", types = ResourceType.IMAGE))
+    }
+
+    @Test
+    fun patternMetaAndLongPatternOverflowRoundTripThroughFile() {
+        assertFalse(FilterEngine.isLongPattern(0x7F_FFFF, 254))
+        assertTrue(FilterEngine.isLongPattern(0x80_0000, 1))
+        assertTrue(FilterEngine.isLongPattern(0, 255))
+
+        val inlineMeta = FilterEngine.packPatternMeta(0x7F_FFFF, 254, hasDomains = true)
+        assertTrue((inlineMeta and FilterEngine.PATTERN_HAS_DOMAINS) != 0)
+        assertEquals(254, (inlineMeta ushr FilterEngine.PATTERN_LENGTH_SHIFT) and FilterEngine.PATTERN_LENGTH_MASK)
+        assertEquals(0x7F_FFFF, inlineMeta and FilterEngine.PATTERN_OFFSET_MASK)
+
+        val overflowMeta = FilterEngine.packPatternMeta(123, 255, hasDomains = true)
+        assertTrue((overflowMeta and FilterEngine.PATTERN_HAS_DOMAINS) != 0)
+        assertEquals(FilterEngine.LONG_PATTERN_LENGTH,
+            (overflowMeta ushr FilterEngine.PATTERN_LENGTH_SHIFT) and FilterEngine.PATTERN_LENGTH_MASK)
+        assertEquals(0, overflowMeta and FilterEngine.PATTERN_OFFSET_MASK)
+
+        val exact254 = "/" + "a".repeat(253)
+        val long255 = "/" + "b".repeat(254)
+        val longWithDomain = "/" + "c".repeat(300) + "\$domain=example.com|~sub.example.com"
+        val longRegex = "/" + "d".repeat(260) + "\\d+/"
+        val compiled = TestPsl.compile(exact254, long255, longWithDomain, longRegex)
+        val file = File(temp.root, "long-patterns.bin")
+        compiled.writeTo(file)
+        val loaded = FilterEngine.load(file, psl)
+        val content = EngineFile.read(file.readBytes())
+        assertEquals(3, (content.sections[EngineFile.LONG_PATTERN_IDS] as IntBuffer).capacity())
+        assertEquals(1, (content.sections[EngineFile.DOMAIN_REF_IDS] as IntBuffer).capacity())
+        assertEquals(1, (content.sections[EngineFile.DOMAIN_REF_VALUES] as IntBuffer).capacity())
+
+        for (engine in listOf(compiled, loaded)) {
+            assertEquals(MatchResult.BLOCK, engine.check("https://x.com$exact254"))
+            assertEquals(MatchResult.BLOCK, engine.check("https://x.com$long255"))
+            assertEquals(MatchResult.NONE, engine.check("https://x.com/" + "b".repeat(253)))
+            assertEquals(MatchResult.BLOCK,
+                engine.check("https://x.com/" + "c".repeat(300), page = "https://www.example.com/"))
+            assertEquals(MatchResult.NONE,
+                engine.check("https://x.com/" + "c".repeat(300), page = "https://sub.example.com/"))
+            assertEquals(MatchResult.BLOCK, engine.check("https://x.com/" + "d".repeat(260) + "42"))
+            assertEquals(MatchResult.NONE, engine.check("https://x.com/" + "d".repeat(260) + "zz"))
+        }
+    }
+
+    @Test
+    fun validationRejectsMismatchedSparseTables() {
+        val file = File(temp.root, "engine.bin")
+        TestPsl.compile(*lines, "~example.com##[data-ad]").writeTo(file)
+        val content = EngineFile.read(file.readBytes())
+
+        fun assertInvalid(mutator: (MutableMap<Int, Any>) -> Unit) {
+            val sections = HashMap(content.sections)
+            mutator(sections)
+            val bad = File(temp.root, "bad-${System.nanoTime()}.bin")
+            EngineFile.write(bad, content.fingerprint, content.createdAt, sections)
+            try {
+                FilterEngine.load(bad, psl)
+                fail("accepted mismatched sparse table")
+            } catch (e: AdblockFormatException) {
+                //expected
+            }
+        }
+
+        assertInvalid { it[EngineFile.DOMAIN_REF_VALUES] = IntBuffer.wrap(IntArray(0)) }
+        assertInvalid { it[EngineFile.LONG_PATTERN_OFFSETS] = IntBuffer.wrap(IntArray(1)) }
+        assertInvalid { it[EngineFile.cosmeticSection(14)] = IntBuffer.wrap(IntArray(0)) } // highExclusionRefs
     }
 
     @Test

@@ -15,7 +15,7 @@ import java.nio.LongBuffer
  * - generic: the selectors of all sites that need an element with a class or id (`##.ad-box`, `##div#ad >
  *   a`), found by the classes and ids a page has (the page asks for them as they appear);
  * - high: the other generic selectors (`##[data-ad]`), hidden on every page.
- * Exclusions are offsets of domain lists of the engine (-1: none).
+ * Exclusions are stored sparsely as sorted (entry index, domain list offset) pairs (-1 when absent).
  *
  * Read-only access uses absolute buffer reads so lookups never mutate buffer positions across threads.
  */
@@ -24,14 +24,17 @@ internal class CosmeticIndex(
     val selectorOffsets: IntBuffer,
     val specificKeys: LongBuffer,
     val specificSelectors: IntBuffer,
-    val specificExclusions: IntBuffer,
+    val specificExclusionIndices: IntBuffer,
+    val specificExclusionRefs: IntBuffer,
     val exceptionKeys: LongBuffer,
     val exceptionSelectors: IntBuffer,
     val genericKeys: LongBuffer,
     val genericSelectors: IntBuffer,
-    val genericExclusions: IntBuffer,
+    val genericExclusionIndices: IntBuffer,
+    val genericExclusionRefs: IntBuffer,
     val highSelectors: IntBuffer,
-    val highExclusions: IntBuffer,
+    val highExclusionIndices: IntBuffer,
+    val highExclusionRefs: IntBuffer,
 ) {
     val selectorCount: Int get() = selectorOffsets.capacity() - 1
     val hasGeneric: Boolean get() = genericKeys.capacity() > 0
@@ -60,8 +63,30 @@ internal class CosmeticIndex(
         return low
     }
 
-    fun buffers(): List<Any> = listOf(selectorPool, selectorOffsets, specificKeys, specificSelectors, specificExclusions,
-        exceptionKeys, exceptionSelectors, genericKeys, genericSelectors, genericExclusions, highSelectors, highExclusions)
+    /** The domain list offset for [entryIndex] from sparse sorted [indices]/[refs], or -1 if none */
+    fun exclusionOf(indices: IntBuffer, refs: IntBuffer, entryIndex: Int): Int {
+        var high = indices.capacity() - 1
+        if (high < 0) return -1
+        var low = 0
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val midVal = indices.get(mid)
+            when {
+                midVal < entryIndex -> low = mid + 1
+                midVal > entryIndex -> high = mid - 1
+                else -> return refs.get(mid)
+            }
+        }
+        return -1
+    }
+
+    fun buffers(): List<Any> = listOf(
+        selectorPool, selectorOffsets,
+        specificKeys, specificSelectors, specificExclusionIndices, specificExclusionRefs,
+        exceptionKeys, exceptionSelectors,
+        genericKeys, genericSelectors, genericExclusionIndices, genericExclusionRefs,
+        highSelectors, highExclusionIndices, highExclusionRefs,
+    )
 
     val memoryBytes: Long get() = buffers().sumOf { EngineFile.byteSize(it) }
 
@@ -70,12 +95,24 @@ internal class CosmeticIndex(
     val heapBufferBytes: Long get() = buffers().sumOf { if (EngineFile.isDirectBuffer(it)) 0L else EngineFile.byteSize(it) }
 
     companion object {
-        const val ARRAYS = 12
+        const val ARRAYS = 15
 
         fun of(buffers: List<Any>) = CosmeticIndex(
-            buffers[0] as ByteBuffer, buffers[1] as IntBuffer, buffers[2] as LongBuffer, buffers[3] as IntBuffer,
-            buffers[4] as IntBuffer, buffers[5] as LongBuffer, buffers[6] as IntBuffer, buffers[7] as LongBuffer,
-            buffers[8] as IntBuffer, buffers[9] as IntBuffer, buffers[10] as IntBuffer, buffers[11] as IntBuffer,
+            selectorPool = buffers[0] as ByteBuffer,
+            selectorOffsets = buffers[1] as IntBuffer,
+            specificKeys = buffers[2] as LongBuffer,
+            specificSelectors = buffers[3] as IntBuffer,
+            specificExclusionIndices = buffers[4] as IntBuffer,
+            specificExclusionRefs = buffers[5] as IntBuffer,
+            exceptionKeys = buffers[6] as LongBuffer,
+            exceptionSelectors = buffers[7] as IntBuffer,
+            genericKeys = buffers[8] as LongBuffer,
+            genericSelectors = buffers[9] as IntBuffer,
+            genericExclusionIndices = buffers[10] as IntBuffer,
+            genericExclusionRefs = buffers[11] as IntBuffer,
+            highSelectors = buffers[12] as IntBuffer,
+            highExclusionIndices = buffers[13] as IntBuffer,
+            highExclusionRefs = buffers[14] as IntBuffer,
         )
 
         /**
@@ -148,33 +185,59 @@ internal class CosmeticCompiler(private val domainRef: (DomainList) -> Int) {
 
     fun build(): CosmeticIndex {
         selectorIds.clear()
-        fun buildUsable(entries: ArrayList<Entry>): Triple<LongArray, IntArray, IntArray> {
+        class SparseGroup(
+            val keys: LongArray,
+            val selectors: IntArray,
+            val exclusionIndices: IntArray,
+            val exclusionRefs: IntArray,
+        )
+        fun buildUsable(entries: ArrayList<Entry>): SparseGroup {
             val sorted = entries.filter { it.selector !in globalExceptions }.sortedBy { it.key }
             entries.clear()
             val keys = LongArray(sorted.size) { sorted[it].key }
             val selectors = IntArray(sorted.size) { sorted[it].selector }
-            val exclusions = IntArray(sorted.size) { sorted[it].exclusions }
-            return Triple(keys, selectors, exclusions)
+            var exclIndices: IntList? = null
+            var exclRefs: IntList? = null
+            for (i in sorted.indices) {
+                val excl = sorted[i].exclusions
+                if (excl >= 0) {
+                    if (exclIndices == null) {
+                        exclIndices = IntList(16)
+                        exclRefs = IntList(16)
+                    }
+                    exclIndices.add(i)
+                    exclRefs!!.add(excl)
+                }
+            }
+            return SparseGroup(
+                keys = keys,
+                selectors = selectors,
+                exclusionIndices = exclIndices?.toArray() ?: IntArray(0),
+                exclusionRefs = exclRefs?.toArray() ?: IntArray(0),
+            )
         }
-        val (specificKeys, specificSelectors, specificExclusions) = buildUsable(specific)
-        val (genericKeys, genericSelectors, genericExclusions) = buildUsable(generic)
-        val (_, highSelectors, highExclusions) = buildUsable(high)
+        val specificGroup = buildUsable(specific)
+        val genericGroup = buildUsable(generic)
+        val highGroup = buildUsable(high)
         globalExceptions.clear()
         val exceptionEntries = exceptions.sortedBy { it.key }
         exceptions.clear()
         return CosmeticIndex(
             selectorPool = ByteBuffer.wrap(pool.toArray()).order(ByteOrder.LITTLE_ENDIAN),
             selectorOffsets = IntBuffer.wrap(offsets.toArray()),
-            specificKeys = LongBuffer.wrap(specificKeys),
-            specificSelectors = IntBuffer.wrap(specificSelectors),
-            specificExclusions = IntBuffer.wrap(specificExclusions),
+            specificKeys = LongBuffer.wrap(specificGroup.keys),
+            specificSelectors = IntBuffer.wrap(specificGroup.selectors),
+            specificExclusionIndices = IntBuffer.wrap(specificGroup.exclusionIndices),
+            specificExclusionRefs = IntBuffer.wrap(specificGroup.exclusionRefs),
             exceptionKeys = LongBuffer.wrap(LongArray(exceptionEntries.size) { exceptionEntries[it].key }),
             exceptionSelectors = IntBuffer.wrap(IntArray(exceptionEntries.size) { exceptionEntries[it].selector }),
-            genericKeys = LongBuffer.wrap(genericKeys),
-            genericSelectors = IntBuffer.wrap(genericSelectors),
-            genericExclusions = IntBuffer.wrap(genericExclusions),
-            highSelectors = IntBuffer.wrap(highSelectors),
-            highExclusions = IntBuffer.wrap(highExclusions),
+            genericKeys = LongBuffer.wrap(genericGroup.keys),
+            genericSelectors = IntBuffer.wrap(genericGroup.selectors),
+            genericExclusionIndices = IntBuffer.wrap(genericGroup.exclusionIndices),
+            genericExclusionRefs = IntBuffer.wrap(genericGroup.exclusionRefs),
+            highSelectors = IntBuffer.wrap(highGroup.selectors),
+            highExclusionIndices = IntBuffer.wrap(highGroup.exclusionIndices),
+            highExclusionRefs = IntBuffer.wrap(highGroup.exclusionRefs),
         )
     }
 }
