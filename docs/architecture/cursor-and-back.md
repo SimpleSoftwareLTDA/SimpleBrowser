@@ -15,7 +15,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   next to it:
   - `CursorRenderer` draws;
   - a `PointerEmulator` talks to the page;
-  - `CursorScroller` scrolls at the edges (the engine's `customScrollCallback`, then the "scroll hack", a
+  - `CursorScroller` scrolls at the edges (wheel events in mouse mode; in touch mode, the view scroll,
+    the engine's `customScrollCallback`, then a mouse wheel `ACTION_SCROLL` fallback — never a synthetic
     touch drag);
   - `PinchZoomGesture` zooms.
 - The appear animation of the cursor keeps its `ValueAnimator`, cancels the previous one before starting a new
