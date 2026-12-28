@@ -25,15 +25,17 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 import java.util.zip.CRC32
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /**
  * The ad blocker of the app: the [engine] compiled
  * from the enabled filter lists, its file, and the updates of the lists.
  *
- * Files in [dir]: `lists.json` ([FilterListsStore]), `lists/<id>.txt` (the downloaded lists, kept to build the
- * engine again without the network) and `engine.bin` (the compiled engine, written atomically). The engine is
- * replaced by a write of a volatile reference: checks running on the threads of the web engines finish with
- * the old one.
+ * Files in [dir]: `lists.json` ([FilterListsStore]), `lists/<id>.txt.gz` (the downloaded lists, kept gzipped
+ * to save flash space and build the engine again without the network) and `engine.bin` (the compiled engine,
+ * written atomically). The engine is replaced by a write of a volatile reference: checks running on the
+ * threads of the web engines finish with the old one.
  *
  * A failed download keeps the list and its date and is tried again later (1 h, 6 h, then a day after); the
  * engine of the lists already there stays.
@@ -202,19 +204,23 @@ class AdBlockService(
         var ok = true
         var downloaded = false
         try {
+            listsDir.listFiles { f -> f.isFile && (f.name.endsWith(".txt.tmp") || f.name.endsWith(".gz.tmp")) }
+                ?.forEach { it.delete() }
             for (source in store.enabledSources()) {
                 if (only != null && source.id != only) continue
                 val meta = store.meta(source.id)
                 val file = listFile(source.id)
                 if (!force && !isDue(meta, file.exists())) continue
                 val temp = File(listsDir, source.id + ".txt.tmp")
+                val gzTemp = File(listsDir, source.id + ".txt.gz.tmp")
                 try {
                     listsDir.mkdirs()
                     val result = fetcher.fetch(source.url, meta.etag.takeIf { file.exists() },
                         meta.lastModified.takeIf { file.exists() }, temp)
                     if (result is ListFetcher.Result.Downloaded) {
                         checkList(temp)
-                        replace(temp, file)
+                        compress(temp, gzTemp)
+                        replace(gzTemp, file)
                         meta.etag = result.etag
                         meta.lastModified = result.lastModified
                         downloaded = true
@@ -223,10 +229,12 @@ class AdBlockService(
                     meta.failures = 0
                 } catch (e: IOException) {
                     Log.w(TAG, "Can not update ${source.id}: $e")
-                    temp.delete()
                     meta.failures++
                     meta.lastAttempt = now()
                     ok = false
+                } finally {
+                    temp.delete()
+                    gzTemp.delete()
                 }
                 store.save()
             }
@@ -259,6 +267,16 @@ class AdBlockService(
         if (start.trimStart().startsWith("<")) throw IOException("not a filter list (HTML)")
     }
 
+    private fun compress(source: File, destination: File) {
+        source.inputStream().use { input ->
+            destination.outputStream().use { raw ->
+                GZIPOutputStream(raw, IO_BUFFER_BYTES).use { gzip ->
+                    input.copyTo(gzip, IO_BUFFER_BYTES)
+                }
+            }
+        }
+    }
+
     private fun replace(temp: File, file: File) {
         if (temp.renameTo(file)) return
         file.delete()
@@ -280,7 +298,9 @@ class AdBlockService(
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             val compiler = FilterCompiler()
             for (source in sources) {
-                val stats = listFile(source.id).bufferedReader().useLines { compiler.addList(it) }
+                val stats = listFile(source.id).inputStream().use { raw ->
+                    GZIPInputStream(raw, IO_BUFFER_BYTES).bufferedReader().useLines { compiler.addList(it) }
+                }
                 val meta = store.meta(source.id)
                 meta.filters = stats.network
                 meta.skipped = stats.skippedTotal
@@ -321,7 +341,7 @@ class AdBlockService(
         return (text.hashCode().toLong() shl 32) xor crc.value
     }
 
-    private fun listFile(id: String) = File(listsDir, "$id.txt")
+    private fun listFile(id: String) = File(listsDir, "$id.txt.gz")
 
     private fun setUpdating(value: Boolean) {
         updating = value
@@ -366,6 +386,7 @@ class AdBlockService(
         const val OLD_LIST_URL_KEY = "adblock_list_url"
         const val OLD_LAST_UPDATE_KEY = "adblock_last_update"
 
+        private const val IO_BUFFER_BYTES = 32 * 1024
         private const val HOUR_MS = 60 * 60 * 1000L
         private const val START_DELAY_MS = 30_000L
         private const val CHECK_INTERVAL_MS = 6 * HOUR_MS
