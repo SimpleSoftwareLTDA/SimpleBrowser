@@ -10,6 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.IntBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -101,11 +102,72 @@ class EngineFileTest {
         //as a buggy version could write it: offsets out of the pool, then a correct CRC
         val content = EngineFile.read(file.readBytes())
         val sections = HashMap(content.sections)
-        sections[EngineFile.PATTERN_OFFSETS] = IntArray((sections[EngineFile.FLAGS] as IntArray).size) { 1_000_000_000 }
+        val flagsCount = (sections[EngineFile.FLAGS] as IntBuffer).capacity()
+        sections[EngineFile.PATTERN_OFFSETS] = IntBuffer.wrap(IntArray(flagsCount) { 1_000_000_000 })
         EngineFile.write(file, content.fingerprint, content.createdAt, sections)
         val engine = FilterEngine.load(file, psl)
         assertEquals(MatchResult.NONE, engine.check("https://x.com/top-advert-1.gif"))
         assertTrue(engine.errors > 0)
+    }
+
+    @Test
+    fun loadedEngineUsesMappedBuffersAndCanBeWrittenAgain() {
+        val compiled = TestPsl.compile(*lines, "example.com##.banner", "##.ad-box")
+        assertEquals(0L, compiled.mappedBytes)
+        assertEquals(compiled.memoryBytes, compiled.heapBufferBytes)
+
+        val file = File(temp.root, "engine.bin")
+        compiled.writeTo(file)
+        val loaded = FilterEngine.load(file, psl)
+        assertTrue(loaded.mappedBytes > 0L)
+        assertEquals(loaded.memoryBytes, loaded.mappedBytes + loaded.heapBufferBytes)
+        assertEquals(32L, loaded.heapBufferBytes) // 4 IndexTable (noTokenBucket, filterCount) pairs
+
+        val fromBytes = FilterEngine.read(file.readBytes(), psl)
+        assertEquals(0L, fromBytes.mappedBytes)
+        assertEquals(fromBytes.memoryBytes, fromBytes.heapBufferBytes)
+        assertEquals(results(loaded), results(fromBytes))
+
+        val rewritten = File(temp.root, "rewritten.bin")
+        loaded.writeTo(rewritten)
+        val reloaded = FilterEngine.load(rewritten, psl)
+        assertEquals(results(loaded), results(reloaded))
+        assertEquals(
+            loaded.hidingStyles("https://example.com/", "example.com").css,
+            reloaded.hidingStyles("https://example.com/", "example.com").css,
+        )
+    }
+
+    @Test
+    fun concurrentReadsOnMappedEngineShareNoPosition() {
+        val file = File(temp.root, "engine.bin")
+        TestPsl.compile(*lines, "example.com##.banner", "##.ad-box", "##[data-ad]").writeTo(file)
+        val engine = FilterEngine.load(file, psl)
+        val expected = results(engine)
+        val expectedHiding = engine.hidingStyles("https://example.com/", "example.com").css
+        val expectedGeneric = engine.genericHidingStyles("https://site.com/", "site.com", listOf("ad-box"), emptyList())
+        val start = CountDownLatch(1)
+        val failures = AtomicReference<Throwable?>(null)
+        val threads = (1..8).map {
+            thread {
+                start.await()
+                try {
+                    repeat(200) {
+                        assertEquals(expected, results(engine))
+                        assertEquals(expectedHiding, engine.hidingStyles("https://example.com/", "example.com").css)
+                        assertEquals(
+                            expectedGeneric,
+                            engine.genericHidingStyles("https://site.com/", "site.com", listOf("ad-box"), emptyList()),
+                        )
+                    }
+                } catch (e: Throwable) {
+                    failures.compareAndSet(null, e)
+                }
+            }
+        }
+        start.countDown()
+        threads.forEach { it.join() }
+        failures.get()?.let { throw it }
     }
 
     private fun assertRejected(bytes: ByteArray) {

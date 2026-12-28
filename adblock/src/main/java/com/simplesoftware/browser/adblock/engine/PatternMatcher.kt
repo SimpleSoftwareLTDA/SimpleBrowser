@@ -1,5 +1,7 @@
 package com.simplesoftware.browser.adblock.engine
 
+import java.nio.ByteBuffer
+
 /**
  * Matches the patterns of filters (stored as ASCII bytes in the pool) against urls without regular
  * expressions and without allocating: `*` matches any characters, `^` a separator ([Hashing.isSeparator])
@@ -14,7 +16,7 @@ internal object PatternMatcher {
      * [hostStart] and [hostEnd] are where the host is in the url (-1 if it is not there), for [anchorHost].
      */
     fun matches(
-        url: String, pool: ByteArray, off: Int, len: Int,
+        url: String, pool: ByteBuffer, off: Int, len: Int,
         anchorStart: Boolean, anchorHost: Boolean, anchorEnd: Boolean, wildcard: Boolean,
         hostStart: Int, hostEnd: Int,
     ): Boolean {
@@ -34,7 +36,7 @@ internal object PatternMatcher {
                 return false
             }
             else -> {
-                val first = pool[off]
+                val first = pool.get(off)
                 var p = 0
                 while (p <= url.length) {
                     if (first != CARET) {
@@ -54,7 +56,7 @@ internal object PatternMatcher {
      * is indexed by, less the offset of that token in the pattern)
      */
     fun matchesAt(
-        url: String, start: Int, pool: ByteArray, off: Int, len: Int,
+        url: String, start: Int, pool: ByteBuffer, off: Int, len: Int,
         anchorStart: Boolean, anchorHost: Boolean, anchorEnd: Boolean, wildcard: Boolean,
         hostStart: Int, hostEnd: Int,
     ): Boolean {
@@ -69,7 +71,7 @@ internal object PatternMatcher {
     }
 
     /** Whether the pattern matches with its first segment ([off] until [firstEnd]) at [p] */
-    private fun tryAt(url: String, p: Int, pool: ByteArray, off: Int, firstEnd: Int, end: Int, anchorEnd: Boolean): Boolean {
+    private fun tryAt(url: String, p: Int, pool: ByteBuffer, off: Int, firstEnd: Int, end: Int, anchorEnd: Boolean): Boolean {
         val e = matchSegment(url, p, pool, off, firstEnd)
         if (e < 0) return false
         return matchRest(url, e, pool, firstEnd, end, anchorEnd)
@@ -79,7 +81,7 @@ internal object PatternMatcher {
      * Matches the segments after the first one, from [segStart] (a '*' or the end): each one at its leftmost
      * place, which leaves the most room to the next ones; the last one of an [anchorEnd] pattern at the end.
      */
-    private fun matchRest(url: String, from: Int, pool: ByteArray, segStart: Int, end: Int, anchorEnd: Boolean): Boolean {
+    private fun matchRest(url: String, from: Int, pool: ByteBuffer, segStart: Int, end: Int, anchorEnd: Boolean): Boolean {
         if (segStart == end) return !anchorEnd || from == url.length
         var position = from
         var star = segStart
@@ -111,11 +113,11 @@ internal object PatternMatcher {
     }
 
     /** Matches `pool[from until to]` (no '*') at [p] of the url; returns where it ends there, -1 if it does not */
-    private fun matchSegment(url: String, p: Int, pool: ByteArray, from: Int, to: Int): Int {
+    private fun matchSegment(url: String, p: Int, pool: ByteBuffer, from: Int, to: Int): Int {
         var u = p
         val length = url.length
         for (k in from until to) {
-            val c = pool[k]
+            val c = pool.get(k)
             if (c == CARET) {
                 //a separator, or the end of the url
                 if (u < length) {
@@ -130,8 +132,8 @@ internal object PatternMatcher {
         return u
     }
 
-    private fun indexOfStar(pool: ByteArray, from: Int, to: Int): Int {
-        for (i in from until to) if (pool[i] == STAR) return i
+    private fun indexOfStar(pool: ByteBuffer, from: Int, to: Int): Int {
+        for (i in from until to) if (pool.get(i) == STAR) return i
         return to
     }
 }
