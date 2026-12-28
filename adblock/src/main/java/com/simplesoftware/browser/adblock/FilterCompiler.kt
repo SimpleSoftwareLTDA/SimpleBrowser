@@ -33,9 +33,16 @@ import java.nio.LongBuffer
 class FilterCompiler(private val keepTexts: Boolean = false) {
 
     private val flags = IntList()
-    private val patternOffsets = IntList()
-    private val patternLengths = IntList()
-    private val domainRefs = IntList()
+    /**
+     * Packed per filter: bits 0..22 pool offset, bits 23..30 length (0..254, 255 = sparse overflow),
+     * bit 31 = HAS_DOMAINS.
+     */
+    private val patternMeta = IntList()
+    private val longPatternIds = IntList(16)
+    private val longPatternOffsets = IntList(16)
+    private val longPatternLengths = IntList(16)
+    private val domainRefIds = IntList(16)
+    private val domainRefValues = IntList(16)
     private val pool = ByteList()
     /** The candidate tokens of filter i are `tokens[tokenStarts[i] until tokenStarts[i + 1]]` */
     private var tokenStarts: IntList? = IntList()
@@ -86,12 +93,13 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
         if (!filter.isRegex && pattern.contains('*')) f = f or FilterFlags.WILDCARD
         //a filter indexed by a token gets its offset in build()
         f = f or (FilterFlags.TOKEN_OFFSET_UNKNOWN shl FilterFlags.TOKEN_OFFSET_SHIFT)
+        val id = flags.size
         flags.add(f)
 
         val bytes = pattern.toByteArray(Charsets.UTF_8)
-        patternOffsets.add(pool.size)
+        val offset = pool.size
+        val length = bytes.size
         pool.addAll(bytes)
-        patternLengths.add(bytes.size)
         if (filter.isRegex) {
             //checked before the regular expression, which is slow on Android (ICU through JNI)
             val literal = RegexLiterals.required(pattern)?.let { if (filter.matchCase) it else it.lowercase() }
@@ -104,7 +112,18 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
                 regexLiteralRefs.add(0)
             }
         }
-        domainRefs.add(filter.domains?.let(::domainList) ?: -1)
+        val domainRef = filter.domains?.let(::domainList) ?: -1
+        val hasDomains = domainRef >= 0
+        if (hasDomains) {
+            domainRefIds.add(id)
+            domainRefValues.add(domainRef)
+        }
+        if (FilterEngine.isLongPattern(offset, length)) {
+            longPatternIds.add(id)
+            longPatternOffsets.add(offset)
+            longPatternLengths.add(length)
+        }
+        patternMeta.add(FilterEngine.packPatternMeta(offset, length, hasDomains))
 
         val tokenStarts = checkNotNull(tokenStarts) { "FilterCompiler already built" }
         val tokens = checkNotNull(tokens) { "FilterCompiler already built" }
@@ -173,8 +192,10 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
         val n = flags.size
         val poolBytes = pool.toArray()
         val flagArray = flags.toArray()
-        val offsets = patternOffsets.toArray()
-        val lengths = patternLengths.toArray()
+        val metaArray = patternMeta.toArray()
+        val longIds = longPatternIds.toArray()
+        val longOffsets = longPatternOffsets.toArray()
+        val longLengths = longPatternLengths.toArray()
 
         //the members of each table, keyed by host, by token or by nothing
         val hostKeyed = arrayOfNulls<HashMap<Int, IntList>>(Tables.COUNT).also {
@@ -193,7 +214,19 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
             var hostHash = 0
             var token = 0
             val kind = if (f and FilterFlags.HOST_ONLY != 0) {
-                val host = String(poolBytes, offsets[id], lengths[id], Charsets.US_ASCII)
+                val meta = metaArray[id]
+                val inlineLen = (meta ushr FilterEngine.PATTERN_LENGTH_SHIFT) and FilterEngine.PATTERN_LENGTH_MASK
+                val off: Int
+                val len: Int
+                if (inlineLen != FilterEngine.LONG_PATTERN_LENGTH) {
+                    off = meta and FilterEngine.PATTERN_OFFSET_MASK
+                    len = inlineLen
+                } else {
+                    val longSlot = longIds.binarySearch(id)
+                    off = longOffsets[longSlot]
+                    len = longLengths[longSlot]
+                }
+                val host = String(poolBytes, off, len, Charsets.US_ASCII)
                 hostHash = Hashing.host(host, 0, host.length)
                 KEY_HOST
             } else {
@@ -230,9 +263,12 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
         }
         return FilterEngine(
             flags = IntBuffer.wrap(flagArray),
-            patternOffsets = IntBuffer.wrap(offsets),
-            patternLengths = IntBuffer.wrap(lengths),
-            domainRefs = IntBuffer.wrap(domainRefs.toArray()),
+            patternMeta = IntBuffer.wrap(metaArray),
+            longPatternIds = IntBuffer.wrap(longIds),
+            longPatternOffsets = IntBuffer.wrap(longOffsets),
+            longPatternLengths = IntBuffer.wrap(longLengths),
+            domainRefIds = IntBuffer.wrap(domainRefIds.toArray()),
+            domainRefValues = IntBuffer.wrap(domainRefValues.toArray()),
             pool = ByteBuffer.wrap(poolBytes).order(ByteOrder.LITTLE_ENDIAN),
             domainLists = IntBuffer.wrap(domainLists.toArray()),
             domainHashes = LongBuffer.wrap(domainHashes.toArray()),
@@ -279,7 +315,7 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
          * Raise it whenever the compiler gives other arrays for the same lists (the parser too): apps mix it
          * into the fingerprint of their lists, so an engine file of an older compiler is built again.
          */
-        const val VERSION = 5
+        const val VERSION = 6
 
         private const val KEY_NONE = 0
         private const val KEY_HOST = 1

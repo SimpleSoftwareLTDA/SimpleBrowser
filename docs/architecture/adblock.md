@@ -31,9 +31,14 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
 
 ### Compiled engine
 
-- `FilterCompiler` turns the request filters into a `FilterEngine`: flat arrays (flags with the type bits,
-  pattern offsets into one byte pool, domain lists as sorted 64-bit hashes) and four `engine/IndexTable`s
-  (page exceptions, `important`, blocking with the important ones too, exceptions).
+- `FilterCompiler` turns the request filters into a `FilterEngine`: flat buffers (flags with the type bits,
+  packed `patternMeta` encoding pool offset, pattern length, and `HAS_DOMAINS` with a sparse overflow table
+  for patterns longer than 254 bytes or at offsets ≥ 8 MiB, sparse `(id, domainListOffset)` domain refs,
+  domain lists as sorted 64-bit hashes) and four `engine/IndexTable`s (page exceptions, `important`, blocking
+  with the important ones too, exceptions).
+- Each `IndexTable` stores folded 16-bit hash tags (`ShortBuffer`) alongside 32-bit slots (`IntBuffer`) at
+  ~1.20 slots per key (6 bytes per slot); lookups probe until an empty slot and verify every candidate whose
+  tag matches so decisions stay identical despite 16-bit tag collisions.
 - A filter is found by the hash of its host (`||host^`) or of its rarest whole token (hashed from its first
   16 characters; urls are tokenized in their first 2048), or sits in the small bucket every request checks.
 - A filter found by a token keeps where the token is in its pattern (bits of its flags), so the pattern is
@@ -50,8 +55,9 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   - the selectors of sites, by the hash of each domain;
   - the generic selectors that start with a class or an id, by the hash of that name;
   - the rest (high generic), as one list.
-- Excluded domains (`~site.com##`) and the exceptions of a site (`site.com#@#`) apply to all of them.
-  An exception without domains drops its selector everywhere.
+- Excluded domains (`~site.com##`) are stored sparsely as sorted `(entryIndex, domainListOffset)` pairs;
+  exceptions of a site (`site.com#@#`) apply to all of them. An exception without domains drops its selector
+  everywhere.
 - `FilterEngine.hidingStyles` gives the CSS of a page (its site's selectors and the high generic ones, the
   latter cached) in rules of 50 selectors, so one bad selector loses only its rule. It also says whether to
   ask for the generic ones.
@@ -61,16 +67,17 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
 ### Engine file
 
 - `engine/EngineFile` writes the engine atomically (temporary file, fsync, rename) with a header: magic,
-  `FORMAT_VERSION`, the fingerprint of the lists, and the CRC32 of the body. `read(file)` maps the file
+  `FORMAT_VERSION` (3), the fingerprint of the lists, and the CRC32 of the body. Sections support bytes,
+  shorts (kind 4, 2-byte elements), ints, and longs, each padded to 8 bytes. `read(file)` maps the file
   read-only with `FileChannel.MapMode.READ_ONLY`, validates the header and streaming CRC32 through a fixed
   scratch buffer (for `minSdk 24`, since `CRC32.update(ByteBuffer)` requires API 26), and slices
-  little-endian `ByteBuffer`/`IntBuffer`/`LongBuffer` views directly over the mapping with no section
-  copies onto the Java heap; `read(bytes)` wraps the array in a little-endian `ByteBuffer` and shares the
-  same slicing path. All buffer reads use absolute indices so lookups never mutate positions across threads.
-  `readHeader(file)` validates magic and version from only the 32-byte header.
+  little-endian `ByteBuffer`/`ShortBuffer`/`IntBuffer`/`LongBuffer` views directly over the mapping with no
+  section copies onto the Java heap; `read(bytes)` wraps the array in a little-endian `ByteBuffer` and shares
+  the same slicing path. All buffer reads use absolute indices so lookups never mutate positions across
+  threads. `readHeader(file)` validates magic and version from only the 32-byte header.
 - A file of another version, damaged or truncated raises `AdblockFormatException`.
 - **Raise `FORMAT_VERSION` whenever what is written changes.**
-- **Raise `FilterCompiler.VERSION` whenever the parser or the compiler give other arrays for the same lists.**
+- **Raise `FilterCompiler.VERSION` (6) whenever the parser or the compiler give other arrays for the same lists.**
   The app mixes it into the fingerprint of its lists, so older engine files are built again.
 
 ### Benchmarks and oracle

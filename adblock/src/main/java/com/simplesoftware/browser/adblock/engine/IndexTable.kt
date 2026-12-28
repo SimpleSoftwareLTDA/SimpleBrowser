@@ -1,22 +1,25 @@
 package com.simplesoftware.browser.adblock.engine
 
 import java.nio.IntBuffer
+import java.nio.ShortBuffer
 
 /**
- * An index of filters: the filters found by the 32-bit hash of a host ([hostKeys]) or of a token
- * ([tokenKeys]), plus the bucket of filters without either ([noTokenBucket]), which every request checks.
+ * An index of filters: the filters found by the folded 16-bit tag of a host ([hostTags]) or of a token
+ * ([tokenTags]), plus the bucket of filters without either ([noTokenBucket]), which every request checks.
  *
- * The keys are open addressing tables (linear probing, about 1.5 slots per key). A slot holds 0 when empty,
+ * The tags are open addressing tables (linear probing, about 1.20 slots per key). A slot holds 0 when empty,
  * `-(id + 1)` for a key of a single filter (most keys), or `bucket + 1` for a key of several: bucket b is
  * `bucketFilters[bucketStarts[b] until bucketStarts[b + 1]]`.
- * Host keys are only hashes: the engine compares the host of the filter itself.
+ * Tags are lossy fingerprints (16 bits of the 32-bit hash), so callers must verify every candidate with a
+ * matching tag and continue probing until an empty slot is reached (or a match stops the search).
  *
- * Read-only access uses absolute [IntBuffer.get] so lookups never mutate buffer positions across threads.
+ * Read-only access uses absolute [IntBuffer.get] and [ShortBuffer.get] so lookups never mutate buffer
+ * positions across threads.
  */
 internal class IndexTable(
-    val hostKeys: IntBuffer,
+    val hostTags: ShortBuffer,
     val hostSlots: IntBuffer,
-    val tokenKeys: IntBuffer,
+    val tokenTags: ShortBuffer,
     val tokenSlots: IntBuffer,
     val bucketStarts: IntBuffer,
     val bucketFilters: IntBuffer,
@@ -24,18 +27,23 @@ internal class IndexTable(
     /** The number of filters in the table */
     val filterCount: Int,
 ) {
-    /** The slot value of the host key [hash] (see the class), 0 if none */
-    fun hostSlot(hash: Int): Int = find(hostKeys, hostSlots, hash)
+    /** Calls [action] with each slot whose host tag matches [hash] until it returns true or probing ends */
+    inline fun forEachHostSlot(hash: Int, action: (Int) -> Boolean): Boolean =
+        forEachSlot(hostTags, hostSlots, hash, action)
 
-    fun tokenSlot(hash: Int): Int = find(tokenKeys, tokenSlots, hash)
+    /** Calls [action] with each slot whose token tag matches [hash] until it returns true or probing ends */
+    inline fun forEachTokenSlot(hash: Int, action: (Int) -> Boolean): Boolean =
+        forEachSlot(tokenTags, tokenSlots, hash, action)
 
-    private fun find(keys: IntBuffer, slots: IntBuffer, hash: Int): Int {
+    inline fun forEachSlot(tags: ShortBuffer, slots: IntBuffer, hash: Int, action: (Int) -> Boolean): Boolean {
         val size = slots.capacity()
-        if (size == 0) return 0
+        if (size == 0) return false
+        val tag = tagOf(hash)
         var i = (hash and Int.MAX_VALUE) % size
         while (true) {
             val value = slots.get(i)
-            if (value == 0 || keys.get(i) == hash) return value
+            if (value == 0) return false
+            if (tags.get(i) == tag && action(value)) return true
             i++
             if (i == size) i = 0
         }
@@ -44,14 +52,16 @@ internal class IndexTable(
     val noTokenSize: Int
         get() = if (noTokenBucket < 0) 0 else bucketStarts.get(noTokenBucket + 1) - bucketStarts.get(noTokenBucket)
 
-    fun buffers(): List<IntBuffer> = listOf(hostKeys, hostSlots, tokenKeys, tokenSlots, bucketStarts, bucketFilters,
+    fun buffers(): List<Any> = listOf(hostTags, hostSlots, tokenTags, tokenSlots, bucketStarts, bucketFilters,
         IntBuffer.wrap(intArrayOf(noTokenBucket, filterCount)))
 
     companion object {
+        fun tagOf(hash: Int): Short = ((hash ushr 16) xor hash).toShort()
+
         /** From the buffers of [buffers], in their order */
         fun of(buffers: List<Any>): IndexTable {
             val info = buffers[6] as IntBuffer
-            return IndexTable(buffers[0] as IntBuffer, buffers[1] as IntBuffer, buffers[2] as IntBuffer,
+            return IndexTable(buffers[0] as ShortBuffer, buffers[1] as IntBuffer, buffers[2] as ShortBuffer,
                 buffers[3] as IntBuffer, buffers[4] as IntBuffer, buffers[5] as IntBuffer, info.get(0), info.get(1))
         }
 
@@ -75,20 +85,21 @@ internal class IndexTable(
             }
             fun slotValue(ids: IntList) = if (ids.size == 1) -(ids[0] + 1) else addBucket(ids) + 1
 
-            val (hostKeys, hostSlots) = fill(hostKeyed, ::slotValue)
-            val (tokenKeys, tokenSlots) = fill(tokenKeyed, ::slotValue)
+            val (hostTags, hostSlots) = fill(hostKeyed, ::slotValue)
+            val (tokenTags, tokenSlots) = fill(tokenKeyed, ::slotValue)
             val noTokenBucket = if (unkeyed.isEmpty()) -1 else addBucket(unkeyed)
             starts.add(filters.size)
             val count = hostKeyed.values.sumOf { it.size } + tokenKeyed.values.sumOf { it.size } + unkeyed.size
-            return IndexTable(IntBuffer.wrap(hostKeys), IntBuffer.wrap(hostSlots), IntBuffer.wrap(tokenKeys),
+            return IndexTable(ShortBuffer.wrap(hostTags), IntBuffer.wrap(hostSlots), ShortBuffer.wrap(tokenTags),
                 IntBuffer.wrap(tokenSlots), IntBuffer.wrap(starts.toArray()), IntBuffer.wrap(filters.toArray()),
                 noTokenBucket, count)
         }
 
-        private fun fill(keyed: Map<Int, IntList>, slotValue: (IntList) -> Int): Pair<IntArray, IntArray> {
-            if (keyed.isEmpty()) return IntArray(0) to IntArray(0)
-            val size = keyed.size + keyed.size / 2 + 1
-            val keys = IntArray(size)
+        private fun fill(keyed: Map<Int, IntList>, slotValue: (IntList) -> Int): Pair<ShortArray, IntArray> {
+            if (keyed.isEmpty()) return ShortArray(0) to IntArray(0)
+            // ~83.3% load factor; + 1 guarantees at least one empty slot so linear probing always terminates
+            val size = maxOf(1, keyed.size + keyed.size / 5 + 1)
+            val tags = ShortArray(size)
             val slots = IntArray(size)
             //sorted, so that the same filters give the same file
             for (hash in keyed.keys.sorted()) {
@@ -98,9 +109,9 @@ internal class IndexTable(
                     if (i == size) i = 0
                 }
                 slots[i] = slotValue(keyed.getValue(hash))
-                keys[i] = hash
+                tags[i] = tagOf(hash)
             }
-            return keys to slots
+            return tags to slots
         }
     }
 }
