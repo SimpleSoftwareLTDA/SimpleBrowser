@@ -11,7 +11,7 @@ junit = "4.13.2"
 
 # AndroidX
 appcompat = "1.8.0"
-core-ktx = "1.13.0"
+core-ktx = "1.13.1"
 webkit = "1.17.1"
 recyclerview = "1.4.0"
 coroutines-android = "1.11.0"
