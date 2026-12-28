@@ -1,8 +1,11 @@
 package com.simplesoftware.browser.browser.adblock
 
 import com.simplesoftware.browser.net.AppProxy
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -16,10 +19,52 @@ interface ListFetcher {
 
     /** Downloads the list at [url] into [destination], unless it did not change; [IOException] if it fails */
     fun fetch(url: String, etag: String?, lastModified: String?, destination: File): Result
+
+    /**
+     * Streams the downloaded body directly to [consume] without requiring an uncompressed temp file on flash.
+     * Implementations that override this avoid an extra disk write/read pass.
+     */
+    fun fetch(
+        url: String,
+        etag: String?,
+        lastModified: String?,
+        destination: File,
+        consume: (InputStream) -> Unit,
+    ): Result {
+        val result = fetch(url, etag, lastModified, destination)
+        if (result is Result.Downloaded) {
+            destination.inputStream().buffered(IO_BUFFER_BYTES).use(consume)
+        }
+        return result
+    }
+
+    companion object {
+        const val IO_BUFFER_BYTES = 32 * 1024
+    }
 }
 
 class HttpListFetcher : ListFetcher {
-    override fun fetch(url: String, etag: String?, lastModified: String?, destination: File): ListFetcher.Result {
+    override fun fetch(url: String, etag: String?, lastModified: String?, destination: File): ListFetcher.Result =
+        withConnection(url, etag, lastModified) { input ->
+            BufferedOutputStream(FileOutputStream(destination), ListFetcher.IO_BUFFER_BYTES).use { output ->
+                input.copyTo(output, ListFetcher.IO_BUFFER_BYTES)
+            }
+        }
+
+    override fun fetch(
+        url: String,
+        etag: String?,
+        lastModified: String?,
+        destination: File,
+        consume: (InputStream) -> Unit,
+    ): ListFetcher.Result = withConnection(url, etag, lastModified, consume)
+
+    private inline fun withConnection(
+        url: String,
+        etag: String?,
+        lastModified: String?,
+        consume: (InputStream) -> Unit,
+    ): ListFetcher.Result {
         val connection = try {
             AppProxy.open(URL(url)) as? HttpURLConnection ?: throw IOException("not an http address: $url")
         } catch (e: IllegalArgumentException) {
@@ -36,7 +81,7 @@ class HttpListFetcher : ListFetcher {
                 HttpURLConnection.HTTP_OK -> {}
                 else -> throw IOException("HTTP $code for $url")
             }
-            connection.inputStream.use { input -> destination.outputStream().use { input.copyTo(it) } }
+            connection.inputStream.buffered(ListFetcher.IO_BUFFER_BYTES).use(consume)
             return ListFetcher.Result.Downloaded(connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified"))
         } finally {
             connection.disconnect()

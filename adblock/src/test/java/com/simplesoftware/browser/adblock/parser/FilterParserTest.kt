@@ -364,4 +364,24 @@ class FilterParserTest {
         assertEquals(mapOf("option:csp" to 1, SkipReason.SCRIPTLET to 1), stats.skipped)
         assertEquals(3, filters.size)
     }
+
+    @Test
+    fun hashCommentAndHeaderFastPaths() {
+        val p = FilterParser()
+        assertNull(p.parse("# uBO comment mentioning ##.ad"))
+        assertEquals(1, p.stats.comments)
+        assertEquals(0, p.stats.cosmetic)
+
+        p.parse("! Title: First")
+        p.parse("! Version: 1")
+        p.parse("! Expires: 2 days")
+        p.parse("! Title: Ignored")
+        p.parse("! Version: 2")
+        p.parse("! Expires: 9 days")
+        assertEquals("First", p.stats.title)
+        assertEquals("1", p.stats.version)
+        assertEquals(48, p.stats.expiresHours)
+        assertEquals(SkipReason.CSS_INJECTION, skipReason("##.ad{display:block}"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##.ad{display:block"))
+    }
 }

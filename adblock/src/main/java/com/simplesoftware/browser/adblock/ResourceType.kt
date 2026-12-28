@@ -49,37 +49,78 @@ object ResourceType {
      */
     fun guessFromAccept(accept: String?, url: String, isMainFrame: Boolean): Int {
         if (isMainFrame) return DOCUMENT
-        val a = accept?.lowercase() ?: ""
-        when {
-            a.startsWith("text/html") || a.contains("application/xhtml") -> return SUBDOCUMENT
-            a.startsWith("image/") || a.contains("image/webp") || a.contains("image/avif") -> return IMAGE
-            a.startsWith("text/css") -> return STYLESHEET
-            a.startsWith("video/") || a.startsWith("audio/") -> return MEDIA
-            a.startsWith("application/json") -> return XHR
+        if (!accept.isNullOrEmpty()) {
+            when {
+                accept.startsWith("text/html", ignoreCase = true) ||
+                    accept.contains("application/xhtml", ignoreCase = true) -> return SUBDOCUMENT
+                accept.startsWith("image/", ignoreCase = true) ||
+                    accept.contains("image/webp", ignoreCase = true) ||
+                    accept.contains("image/avif", ignoreCase = true) -> return IMAGE
+                accept.startsWith("text/css", ignoreCase = true) -> return STYLESHEET
+                accept.startsWith("video/", ignoreCase = true) ||
+                    accept.startsWith("audio/", ignoreCase = true) -> return MEDIA
+                accept.startsWith("application/json", ignoreCase = true) -> return XHR
+            }
         }
-        return when (extensionOf(url)) {
-            "js", "mjs" -> SCRIPT
-            "css" -> STYLESHEET
-            "woff", "woff2", "ttf", "otf", "eot" -> FONT
-            "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "bmp" -> IMAGE
-            "mp4", "webm", "m3u8", "mpd", "m4s", "ts", "mp3", "aac", "ogg" -> MEDIA
-            "json" -> XHR
-            "html", "htm" -> SUBDOCUMENT or XHR
-            else -> SCRIPT or XHR or OTHER
-        }
+        return typeFromExtension(url)
     }
 
-    /** The extension of the last segment of the path of the [url], lowercase; "" if none */
-    private fun extensionOf(url: String): String {
+    /** Infers candidate request types from the extension of the last path segment without allocating */
+    private fun typeFromExtension(url: String): Int {
         var end = url.length
-        val query = url.indexOf('?')
-        if (query >= 0) end = query
-        val fragment = url.indexOf('#')
-        if (fragment in 0 until end) end = fragment
+        for (i in 0 until end) {
+            val c = url[i]
+            if (c == '?' || c == '#') {
+                end = i
+                break
+            }
+        }
         val slash = url.lastIndexOf('/', end - 1)
         val dot = url.lastIndexOf('.', end - 1)
-        if (dot <= slash || end - dot > 6) return ""
-        return url.substring(dot + 1, end).lowercase()
+        val extStart = dot + 1
+        val extLen = end - extStart
+        if (dot <= slash || extLen !in 2..5) return SCRIPT or XHR or OTHER
+        return when (extLen) {
+            2 -> when {
+                url.regionMatches(extStart, "js", 0, 2, ignoreCase = true) -> SCRIPT
+                url.regionMatches(extStart, "ts", 0, 2, ignoreCase = true) -> MEDIA
+                else -> SCRIPT or XHR or OTHER
+            }
+            3 -> when {
+                url.regionMatches(extStart, "css", 0, 3, ignoreCase = true) -> STYLESHEET
+                url.regionMatches(extStart, "mjs", 0, 3, ignoreCase = true) -> SCRIPT
+                url.regionMatches(extStart, "ttf", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "otf", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "eot", 0, 3, ignoreCase = true) -> FONT
+                url.regionMatches(extStart, "png", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "jpg", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "gif", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "svg", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "ico", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "bmp", 0, 3, ignoreCase = true) -> IMAGE
+                url.regionMatches(extStart, "mp4", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "mpd", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "m4s", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "mp3", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "aac", 0, 3, ignoreCase = true) ||
+                    url.regionMatches(extStart, "ogg", 0, 3, ignoreCase = true) -> MEDIA
+                url.regionMatches(extStart, "htm", 0, 3, ignoreCase = true) -> SUBDOCUMENT or XHR
+                else -> SCRIPT or XHR or OTHER
+            }
+            4 -> when {
+                url.regionMatches(extStart, "woff", 0, 4, ignoreCase = true) -> FONT
+                url.regionMatches(extStart, "jpeg", 0, 4, ignoreCase = true) ||
+                    url.regionMatches(extStart, "webp", 0, 4, ignoreCase = true) ||
+                    url.regionMatches(extStart, "avif", 0, 4, ignoreCase = true) -> IMAGE
+                url.regionMatches(extStart, "webm", 0, 4, ignoreCase = true) ||
+                    url.regionMatches(extStart, "m3u8", 0, 4, ignoreCase = true) -> MEDIA
+                url.regionMatches(extStart, "json", 0, 4, ignoreCase = true) -> XHR
+                url.regionMatches(extStart, "html", 0, 4, ignoreCase = true) -> SUBDOCUMENT or XHR
+                else -> SCRIPT or XHR or OTHER
+            }
+            5 -> if (url.regionMatches(extStart, "woff2", 0, 5, ignoreCase = true)) FONT else SCRIPT or XHR or OTHER
+            else -> SCRIPT or XHR or OTHER
+        }
     }
 
     /** The type options of filters (and the aliases of uBlock Origin) */

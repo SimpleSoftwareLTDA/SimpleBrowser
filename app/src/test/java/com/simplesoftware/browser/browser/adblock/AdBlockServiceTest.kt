@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,7 +26,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.zip.GZIPInputStream
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 class AdBlockServiceTest {
@@ -276,5 +281,117 @@ class AdBlockServiceTest {
         assertFalse(old.exists())
         assertFalse(prefs.contains(AdBlockService.OLD_LIST_URL_KEY))
         assertFalse(prefs.contains(AdBlockService.OLD_LAST_UPDATE_KEY))
+    }
+
+    @Test
+    fun startSkipsWorkWhenDisabledAndReactsToPreferenceToggle() = runBlocking {
+        val config = AppContext.provideConfig()
+        config.adBlockEnabled = false
+        try {
+            val s = service()
+            s.start(scheduleUpdates = false)
+            s.awaitLoaded(500)
+            assertNull(s.engine)
+            assertFalse(s.status.value.loaded)
+            assertTrue(fetcher.fetched.isEmpty())
+            assertFalse(File(dir, AdBlockService.ENGINE_FILE).exists())
+
+            // Turning ad blocking on starts loading/building through the pref listener
+            config.adBlockEnabled = true
+            s.awaitLoaded(2_000)
+            assertTrue(s.status.value.loaded)
+
+            // Turning it off clears active engine state safely
+            assertTrue(s.update(force = false))
+            assertNotNull(s.engine)
+            config.adBlockEnabled = false
+            assertNull(s.engine)
+        } finally {
+            config.adBlockEnabled = true
+        }
+    }
+
+    @Test
+    fun streamingFetcherWritesGzipWithoutRawTempFile() = runBlocking {
+        var sawRawTemp = false
+        val streamingFetcher = object : ListFetcher {
+            override fun fetch(url: String, etag: String?, lastModified: String?, destination: File): ListFetcher.Result {
+                throw AssertionError("expected streaming fetch overload")
+            }
+
+            override fun fetch(
+                url: String,
+                etag: String?,
+                lastModified: String?,
+                destination: File,
+                consume: (InputStream) -> Unit,
+            ): ListFetcher.Result {
+                val body = fetcher.lists[url] ?: throw IOException("404")
+                body.byteInputStream(Charsets.UTF_8).use(consume)
+                if (destination.exists()) sawRawTemp = true
+                return ListFetcher.Result.Downloaded(body.hashCode().toString(), null)
+            }
+        }
+        val s = AdBlockService(dir, scope, AppContext.provideConfig(), { psl }, streamingFetcher, { time }, "en")
+        s.initialize()
+        assertTrue(s.update(force = false))
+        assertFalse(sawRawTemp)
+        assertTrue(s.blocks("https://ads.example.net/a.js"))
+        assertTrue(s.blocks("https://tracker.example.org/t.js"))
+        assertTrue(tmpFiles().isEmpty())
+    }
+
+    @Test
+    fun updateWhenNothingIsDueSkipsUpdatingState() = runBlocking {
+        val s = started()
+        assertTrue(s.update(force = false))
+        val states = ArrayList<Boolean>()
+        val job = launch(Dispatchers.Unconfined) {
+            s.status.collect { states += it.updating }
+        }
+        try {
+            assertTrue(s.update(force = false))
+            assertTrue(states.none { it })
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun httpListFetcherStreamsWithoutCreatingDestinationFile() {
+        val body = "! Title: Local\n||local-ad.example^\n"
+        val bodyBytes = body.toByteArray(Charsets.UTF_8)
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            val thread = thread {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    val response = "HTTP/1.1 200 OK\r\n" +
+                        "ETag: \"v1\"\r\n" +
+                        "Content-Length: ${bodyBytes.size}\r\n" +
+                        "Connection: close\r\n\r\n"
+                    socket.getOutputStream().write(response.toByteArray(Charsets.US_ASCII))
+                    socket.getOutputStream().write(bodyBytes)
+                    socket.getOutputStream().flush()
+                }
+            }
+            val dest = File(temp.root, "should-not-exist.txt")
+            var received = ""
+            val result = HttpListFetcher().fetch(
+                "http://127.0.0.1:${server.localPort}/list.txt",
+                etag = null,
+                lastModified = null,
+                destination = dest,
+            ) { input ->
+                received = input.bufferedReader(Charsets.UTF_8).readText()
+            }
+            thread.join(5_000)
+            assertFalse(dest.exists())
+            assertEquals(body, received)
+            assertEquals(ListFetcher.Result.Downloaded("\"v1\"", null), result)
+        }
     }
 }

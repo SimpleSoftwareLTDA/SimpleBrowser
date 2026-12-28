@@ -90,14 +90,38 @@ internal object PatternMatcher {
             val segEnd = indexOfStar(pool, begin, end)
             val last = segEnd == end
             if (last && anchorEnd) {
-                for (q in position..url.length) {
-                    if (matchSegment(url, q, pool, begin, segEnd) == url.length) return true
+                val maxLen = segEnd - begin
+                var minLen = maxLen
+                var k = segEnd - 1
+                while (k >= begin && pool.get(k) == CARET) {
+                    minLen--
+                    k--
+                }
+                val urlLen = url.length
+                if (minLen == maxLen) {
+                    val q = urlLen - minLen
+                    return q >= position && matchSegment(url, q, pool, begin, segEnd) == urlLen
+                }
+                val startQ = maxOf(position, urlLen - maxLen)
+                val endQ = urlLen - minLen
+                for (q in startQ..endQ) {
+                    if (matchSegment(url, q, pool, begin, segEnd) == urlLen) return true
                 }
                 return false
             }
+            if (begin == segEnd) {
+                if (last) return true
+                star = segEnd
+                continue
+            }
+            val first = pool.get(begin)
             var found = -1
             var q = position
             while (q <= url.length) {
+                if (first != CARET) {
+                    q = url.indexOf(first.toInt().toChar(), q)
+                    if (q < 0) return false
+                }
                 val e = matchSegment(url, q, pool, begin, segEnd)
                 if (e >= 0) {
                     found = e

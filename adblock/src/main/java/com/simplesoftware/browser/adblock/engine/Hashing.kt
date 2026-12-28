@@ -38,6 +38,13 @@ internal object Hashing {
         return finishToken(h)
     }
 
+    /** Same as [host] for ASCII bytes in [bytes]`[from until to]`, avoiding String allocation in the compiler */
+    fun host(bytes: ByteArray, from: Int, to: Int): Int {
+        var h = FNV32_OFFSET
+        for (i in to - 1 downTo from) h = (h xor (bytes[i].toInt() and 0xFF)) * FNV32_PRIME
+        return finishToken(h)
+    }
+
     /**
      * The [host] in lowercase ASCII without a copy when it has no uppercase letter (as urls mostly do);
      * other characters stay as they are

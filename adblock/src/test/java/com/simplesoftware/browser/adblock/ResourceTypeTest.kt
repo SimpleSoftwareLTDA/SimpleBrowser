@@ -55,4 +55,16 @@ class ResourceTypeTest {
         assertTrue(TestPsl.compile("||bad.example^\$document").blocksPages)
         assertFalse(TestPsl.compile("||ads.example.net^", "@@||site.com^\$document").blocksPages)
     }
+
+    @Test
+    fun acceptHeadersAreCaseInsensitiveAndFragmentAfterQueryIsIgnored() {
+        assertEquals(IMAGE, guessFromAccept("IMAGE/WEBP,*/*;q=0.8", "https://x/a", false))
+        assertEquals(SUBDOCUMENT, guessFromAccept("Text/HTML,Application/XHTML+XML", "https://x/a", false))
+        assertEquals(FONT, guessFromAccept("*/*", "https://x/f.WOFF2", false))
+        assertEquals(MEDIA, guessFromAccept("*/*", "https://x/s.TS", false))
+        assertEquals(SCRIPT, guessFromAccept("*/*", "https://x/m.MJS", false))
+        // A '#' inside or after the query must not truncate the path extension lookup
+        assertEquals(IMAGE, guessFromAccept("*/*", "https://x/img.png?q=1#foo.js", false))
+        assertEquals(SCRIPT or XHR or OTHER, guessFromAccept("*/*", "https://x/page?ref=a.js#frag.css", false))
+    }
 }

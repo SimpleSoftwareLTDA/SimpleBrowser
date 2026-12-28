@@ -39,14 +39,16 @@ internal class CosmeticIndex(
     val selectorCount: Int get() = selectorOffsets.capacity() - 1
     val hasGeneric: Boolean get() = genericKeys.capacity() > 0
 
-    fun selector(id: Int): String {
+    fun selectorPoolDuplicateOrNull(): ByteBuffer? = if (selectorPool.hasArray()) null else selectorPool.duplicate()
+
+    fun selector(id: Int, poolDuplicate: ByteBuffer? = selectorPoolDuplicateOrNull()): String {
         val start = selectorOffsets.get(id)
         val len = selectorOffsets.get(id + 1) - start
         if (selectorPool.hasArray()) {
             return String(selectorPool.array(), selectorPool.arrayOffset() + start, len, Charsets.UTF_8)
         }
         val bytes = ByteArray(len)
-        val dup = selectorPool.duplicate()
+        val dup = poolDuplicate ?: selectorPool.duplicate()
         dup.position(start)
         dup.get(bytes)
         return String(bytes, Charsets.UTF_8)
@@ -144,11 +146,10 @@ internal class CosmeticIndex(
 
 /** Collects the element hiding filters of the lists for a [CosmeticIndex] */
 internal class CosmeticCompiler(private val domainRef: (DomainList) -> Int) {
-    private class Entry(val key: Long, val selector: Int, val exclusions: Int)
+    private class Entry(val key: Long, val selector: Int, val exclude: List<String>?)
 
     private val selectorIds = HashMap<String, Int>()
-    private val pool = ByteList(16 * 1024)
-    private val offsets = IntList(1024).apply { add(0) }
+    private val tempSelectors = ArrayList<String>(1024)
     private val specific = ArrayList<Entry>()
     private val exceptions = ArrayList<Entry>()
     private val generic = ArrayList<Entry>()
@@ -162,53 +163,79 @@ internal class CosmeticCompiler(private val domainRef: (DomainList) -> Int) {
         val exclude = filter.domains?.exclude.orEmpty()
         if (filter.isException) {
             if (include.isNotEmpty()) {
-                for (domain in include) exceptions += Entry(Hashing.domain(domain), selector, -1)
+                for (domain in include) exceptions += Entry(Hashing.domain(domain), selector, null)
             } else if (exclude.isEmpty()) {
                 globalExceptions += selector
             }
             return
         }
-        val exclusions = if (exclude.isEmpty()) -1 else domainRef(DomainList(emptyList(), exclude))
+        val excl = if (exclude.isEmpty()) null else exclude
         if (include.isNotEmpty()) {
-            for (domain in include) specific += Entry(Hashing.domain(domain), selector, exclusions)
+            for (domain in include) specific += Entry(Hashing.domain(domain), selector, excl)
             return
         }
         val key = CosmeticIndex.genericKey(filter.selector)
-        if (key != null) generic += Entry(key, selector, exclusions) else high += Entry(0, selector, exclusions)
+        if (key != null) generic += Entry(key, selector, excl) else high += Entry(0, selector, excl)
     }
 
     private fun selectorId(selector: String): Int = selectorIds.getOrPut(selector) {
-        pool.addAll(selector.toByteArray(Charsets.UTF_8))
-        offsets.add(pool.size)
-        offsets.size - 2
+        val id = tempSelectors.size
+        tempSelectors += selector
+        id
     }
 
     fun build(): CosmeticIndex {
         selectorIds.clear()
+        val pool = ByteList(16 * 1024)
+        val offsets = IntList(1024).apply { add(0) }
+        val remap = IntArray(tempSelectors.size) { -1 }
+        var nextSelectorId = 0
+
+        fun liveSelectorId(tempId: Int): Int {
+            var mapped = remap[tempId]
+            if (mapped < 0) {
+                mapped = nextSelectorId++
+                remap[tempId] = mapped
+                pool.addAll(tempSelectors[tempId].toByteArray(Charsets.UTF_8))
+                offsets.add(pool.size)
+            }
+            return mapped
+        }
+
         class SparseGroup(
             val keys: LongArray,
             val selectors: IntArray,
             val exclusionIndices: IntArray,
             val exclusionRefs: IntArray,
         )
+
         fun buildUsable(entries: ArrayList<Entry>): SparseGroup {
-            val sorted = entries.filter { it.selector !in globalExceptions }.sortedBy { it.key }
-            entries.clear()
-            val keys = LongArray(sorted.size) { sorted[it].key }
-            val selectors = IntArray(sorted.size) { sorted[it].selector }
+            var w = 0
+            for (i in 0 until entries.size) {
+                val entry = entries[i]
+                if (entry.selector !in globalExceptions) entries[w++] = entry
+            }
+            if (w < entries.size) entries.subList(w, entries.size).clear()
+            if (w > 1) entries.sortBy { it.key }
+            val keys = LongArray(w)
+            val selectors = IntArray(w)
             var exclIndices: IntList? = null
             var exclRefs: IntList? = null
-            for (i in sorted.indices) {
-                val excl = sorted[i].exclusions
-                if (excl >= 0) {
+            for (i in 0 until w) {
+                val entry = entries[i]
+                keys[i] = entry.key
+                selectors[i] = liveSelectorId(entry.selector)
+                val excl = entry.exclude
+                if (excl != null) {
                     if (exclIndices == null) {
                         exclIndices = IntList(16)
                         exclRefs = IntList(16)
                     }
                     exclIndices.add(i)
-                    exclRefs!!.add(excl)
+                    exclRefs!!.add(domainRef(DomainList(emptyList(), excl)))
                 }
             }
+            entries.clear()
             return SparseGroup(
                 keys = keys,
                 selectors = selectors,
@@ -216,12 +243,30 @@ internal class CosmeticCompiler(private val domainRef: (DomainList) -> Int) {
                 exclusionRefs = exclRefs?.toArray() ?: IntArray(0),
             )
         }
+
         val specificGroup = buildUsable(specific)
         val genericGroup = buildUsable(generic)
         val highGroup = buildUsable(high)
         globalExceptions.clear()
-        val exceptionEntries = exceptions.sortedBy { it.key }
+
+        // Drop unmatched domain#@#selector exceptions whose selector has no live hiding rule
+        var ew = 0
+        for (i in 0 until exceptions.size) {
+            val entry = exceptions[i]
+            if (remap[entry.selector] >= 0) exceptions[ew++] = entry
+        }
+        if (ew < exceptions.size) exceptions.subList(ew, exceptions.size).clear()
+        if (ew > 1) exceptions.sortBy { it.key }
+        val exceptionKeys = LongArray(ew)
+        val exceptionSelectors = IntArray(ew)
+        for (i in 0 until ew) {
+            val entry = exceptions[i]
+            exceptionKeys[i] = entry.key
+            exceptionSelectors[i] = remap[entry.selector]
+        }
         exceptions.clear()
+        tempSelectors.clear()
+
         return CosmeticIndex(
             selectorPool = ByteBuffer.wrap(pool.toArray()).order(ByteOrder.LITTLE_ENDIAN),
             selectorOffsets = IntBuffer.wrap(offsets.toArray()),
@@ -229,8 +274,8 @@ internal class CosmeticCompiler(private val domainRef: (DomainList) -> Int) {
             specificSelectors = IntBuffer.wrap(specificGroup.selectors),
             specificExclusionIndices = IntBuffer.wrap(specificGroup.exclusionIndices),
             specificExclusionRefs = IntBuffer.wrap(specificGroup.exclusionRefs),
-            exceptionKeys = LongBuffer.wrap(LongArray(exceptionEntries.size) { exceptionEntries[it].key }),
-            exceptionSelectors = IntBuffer.wrap(IntArray(exceptionEntries.size) { exceptionEntries[it].selector }),
+            exceptionKeys = LongBuffer.wrap(exceptionKeys),
+            exceptionSelectors = IntBuffer.wrap(exceptionSelectors),
             genericKeys = LongBuffer.wrap(genericGroup.keys),
             genericSelectors = IntBuffer.wrap(genericGroup.selectors),
             genericExclusionIndices = IntBuffer.wrap(genericGroup.exclusionIndices),
