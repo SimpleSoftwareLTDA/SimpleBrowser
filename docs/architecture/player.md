@@ -79,6 +79,12 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
   the media plays and the videos of its frame).
 - The page pauses its media (`MediaPlaybackSupport.pausePlayback`) and leaves fullscreen when the player
   opens.
+- After `PlayerScreenView.show` reads the page's cookies, `TvShell` hides the WebView container
+  (`View.INVISIBLE`, also kept hidden by `updateContentVisibility`) and calls
+  `BrowserController.setPageSuspendedByOverlay(true)` to pause the engine behind the player.
+  `BrowserController.onActivityResume` keeps the page paused while suspended (re-pausing after restoring a
+  dropped view), and switching tabs clears the flag. Closing the player restores visibility and calls
+  `setPageSuspendedByOverlay(false)`, which resumes the engine only while the activity is resumed.
 - An error offers the video to another app.
 
 ## Screen on

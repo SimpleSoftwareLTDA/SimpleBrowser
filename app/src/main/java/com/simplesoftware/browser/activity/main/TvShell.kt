@@ -441,6 +441,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         engine?.mediaPlayback?.pausePlayback()
         if (fullscreen) engine?.hideFullscreenView()
         getOrCreatePlayerScreen().show(video, startPosition)
+        if (!showingHome) vb.flWebViewContainer.visibility = View.INVISIBLE
+        controller.setPageSuspendedByOverlay(true)
     }
 
     private val playerCallback = object : PlayerScreenView.Callback {
@@ -449,6 +451,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         override fun openInOtherApp(video: PageVideo): Boolean = this@TvShell.openInOtherApp(video)
 
         override fun onClosed() {
+            vb.vHomeScreen.visibility = if (showingHome) View.VISIBLE else View.GONE
+            vb.flWebViewContainer.visibility = if (showingHome) View.GONE else View.VISIBLE
+            controller.setPageSuspendedByOverlay(false)
             focusCurrentContent()
         }
     }
@@ -1082,14 +1087,15 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         val changed = home != showingHome
         showingHome = home
         val previewingOtherTab = vb.ivMiniatures.isVisible || vb.llMiniaturePlaceholder.isVisible
-        if (!previewingOtherTab) {
+        val coveredByPlayer = playerScreen?.isOpen == true
+        if (!previewingOtherTab && !coveredByPlayer) {
             vb.vHomeScreen.visibility = if (home) View.VISIBLE else View.GONE
             vb.flWebViewContainer.visibility = if (home) View.GONE else View.VISIBLE
         }
         if (changed) {
             if (home) {
                 vb.vHomeScreen.onShown()
-                if (!previewingOtherTab) {
+                if (!previewingOtherTab && !coveredByPlayer) {
                     vb.vHomeScreen.focusDefault()
                 }
             } else {

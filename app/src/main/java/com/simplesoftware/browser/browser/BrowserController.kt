@@ -113,6 +113,8 @@ class BrowserController : ActiveModel() {
     private var pausedTab: BrowserTab? = null
     private var pausedTabUrl: String? = null
     private var activityStopped = false
+    private var activityResumed = false
+    private var pageSuspendedByOverlay = false
     private val pendingThumbnails = HashMap<BrowserTab, Bitmap>()
 
     init {
@@ -325,10 +327,27 @@ class BrowserController : ActiveModel() {
         activityStopped = true
     }
 
+    /**
+     * Suspends or resumes the active page engine while an opaque fullscreen overlay (such as the
+     * built-in player) covers it. Resuming only takes effect while the activity is resumed.
+     */
+    fun setPageSuspendedByOverlay(suspended: Boolean) {
+        if (pageSuspendedByOverlay == suspended) return
+        pageSuspendedByOverlay = suspended
+        val tab = currentTab.value ?: return
+        if (HomePageUrl.isBuiltInHomeUrl(tab.url) || !tab.isWebEngineCreated) return
+        if (suspended) {
+            tab.webEngine.onPause()
+        } else if (activityResumed && tab.webEngine.getView() != null) {
+            tab.webEngine.onResume()
+        }
+    }
+
     fun onActivityResume() {
         pausedTab = null
         pausedTabUrl = null
         activityStopped = false
+        activityResumed = true
         val tab = currentTab.value ?: return
         if (HomePageUrl.isBuiltInHomeUrl(tab.url) || !tab.isWebEngineCreated) return
         if (tab.webEngine.getView() == null) {
@@ -336,13 +355,19 @@ class BrowserController : ActiveModel() {
             // recreate and restore it cleanly instead of calling onResume() on a missing view.
             tab.loading = false
             changeTab(tab)
+            if (pageSuspendedByOverlay && !HomePageUrl.isBuiltInHomeUrl(tab.url) &&
+                tab.isWebEngineCreated && tab.webEngine.getView() != null
+            ) {
+                tab.webEngine.onPause()
+            }
             publishState()
-        } else {
+        } else if (!pageSuspendedByOverlay) {
             tab.webEngine.onResume()
         }
     }
 
     fun onActivityPause() {
+        activityResumed = false
         currentTab.value?.apply {
             if (HomePageUrl.isBuiltInHomeUrl(url) || !isWebEngineCreated) {
                 saveTab(this@apply, withFiles = false, defer = !activityStopped)
@@ -783,6 +808,7 @@ class BrowserController : ActiveModel() {
         if (currentTab.value == newTab && (newTabIsHome || (newTab.isWebEngineCreated && newTab.webEngine.getView() != null))) return
         val switched = currentTab.value != newTab
         if (switched) {
+            pageSuspendedByOverlay = false
             tabsStates.forEach {
                 it.selected = false
             }
@@ -1139,6 +1165,9 @@ class BrowserController : ActiveModel() {
             if (host.createTabView(tab) == null) return
             applySiteView(tab)
             tab.webEngine.onAttachToWindow(engineCallback(tab, host), host.tabsContainer)
+            if (pageSuspendedByOverlay) {
+                tab.webEngine.onPause()
+            }
             tab.webEngine.setNetworkAvailable(Utils.isNetworkConnected(AppContext.get()))
             publishState()
         }
