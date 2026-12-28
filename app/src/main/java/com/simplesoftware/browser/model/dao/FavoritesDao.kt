@@ -22,8 +22,19 @@ interface FavoritesDao {
     @Query("SELECT * FROM favorites WHERE url IS NULL AND home_page_bookmark=0")
     suspend fun getFolders(): List<FavoriteItem>
 
+    data class FolderBookmarkCount(
+        @ColumnInfo(name = "PARENT") val parent: Long?,
+        val count: Int
+    )
+
     @Query("SELECT COUNT(*) FROM favorites WHERE parent=:parent AND home_page_bookmark=0 AND url IS NOT NULL")
     suspend fun countBookmarks(parent: Long): Int
+
+    @Query("SELECT COUNT(*) FROM favorites WHERE parent=0 AND home_page_bookmark=1 AND url IS NOT NULL")
+    suspend fun countHomePageBookmarks(): Int
+
+    @Query("SELECT PARENT, COUNT(*) AS count FROM favorites WHERE HOME_PAGE_BOOKMARK=0 AND URL IS NOT NULL GROUP BY PARENT")
+    suspend fun bookmarkCountsByParent(): List<FolderBookmarkCount>
 
     @Query("SELECT * FROM favorites WHERE url=:url ORDER BY home_page_bookmark ASC, id DESC LIMIT 1")
     suspend fun findByUrl(url: String): FavoriteItem?
@@ -51,7 +62,4 @@ interface FavoritesDao {
 
     @Query("SELECT * FROM favorites WHERE id=:id")
     suspend fun getById(id: Long): FavoriteItem?
-
-    @Query("UPDATE favorites SET useful=1 WHERE id=:favoriteId")
-    suspend fun markAsUseful(favoriteId: Long)
 }

@@ -11,6 +11,7 @@ import com.simplesoftware.browser.databinding.ViewDatedListHeaderBinding
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 
 /** A row of a list grouped by days: the header of a day or an item */
 sealed class DatedRow<out T : Any> {
@@ -29,10 +30,12 @@ sealed class DatedRow<out T : Any> {
  * that are [pinned] (they come first) are a group of their own before the days.
  */
 fun <T : Any> buildDatedRows(items: List<T>, pinned: (T) -> Boolean = { false }, timeOf: (T) -> Long): List<DatedRow<T>> {
+    if (items.isEmpty()) return emptyList()
     val rows = ArrayList<DatedRow<T>>(items.size + 8)
+    val calendar = Calendar.getInstance()
     var lastDay = Long.MIN_VALUE
     for (item in items) {
-        val day = if (pinned(item)) DatedRow.PINNED_GROUP else startOfDay(timeOf(item))
+        val day = if (pinned(item)) DatedRow.PINNED_GROUP else startOfDay(timeOf(item), calendar)
         if (day != lastDay) {
             rows.add(DatedRow.Header(day))
             lastDay = day
@@ -51,7 +54,9 @@ fun headerPositions(rows: List<DatedRow<*>>): IntArray {
     }
 }
 
-fun startOfDay(time: Long): Long = Calendar.getInstance().run {
+fun startOfDay(time: Long): Long = startOfDay(time, Calendar.getInstance())
+
+private fun startOfDay(time: Long, calendar: Calendar): Long = calendar.run {
     timeInMillis = time
     set(Calendar.HOUR_OF_DAY, 0)
     set(Calendar.MINUTE, 0)
@@ -73,6 +78,10 @@ abstract class DatedListAdapter<T : Any>(itemDiff: DiffUtil.ItemCallback<T>) :
 
     /** For each row, the position of the header of its day */
     private var headerPositions = IntArray(0)
+    private var dateFormat: DateFormat? = null
+    private var formattedLocale: Locale? = null
+    private val formattedDays = HashMap<Long, String>()
+    private val reusableDate = Date()
 
     protected abstract fun timeOf(item: T): Long
     /** The items of the group before the days: they come first */
@@ -94,7 +103,22 @@ abstract class DatedListAdapter<T : Any>(itemDiff: DiffUtil.ItemCallback<T>) :
     fun headerPositionFor(position: Int): Int = headerPositions.getOrElse(position) { -1 }
 
     override fun onCurrentListChanged(previousList: List<DatedRow<T>>, currentList: List<DatedRow<T>>) {
+        if (headerLayoutUnchanged(previousList, currentList)) return
         headerPositions = headerPositions(currentList)
+    }
+
+    private fun headerLayoutUnchanged(previousList: List<DatedRow<T>>, currentList: List<DatedRow<T>>): Boolean {
+        if (headerPositions.size != currentList.size || previousList.size != currentList.size) return false
+        for (i in currentList.indices) {
+            val prev = previousList[i]
+            val curr = currentList[i]
+            if (prev is DatedRow.Header) {
+                if (curr !is DatedRow.Header || prev.day != curr.day) return false
+            } else if (curr is DatedRow.Header) {
+                return false
+            }
+        }
+        return true
     }
 
     override fun getItemViewType(position: Int) = if (isHeader(position)) VIEW_TYPE_HEADER else VIEW_TYPE_ITEM
@@ -118,7 +142,18 @@ abstract class DatedListAdapter<T : Any>(itemDiff: DiffUtil.ItemCallback<T>) :
     }
 
     /** The title of the header of the [day] (or of the [DatedRow.PINNED_GROUP]) */
-    protected open fun headerTitle(day: Long): String = DateFormat.getDateInstance().format(Date(day))
+    protected open fun headerTitle(day: Long): String {
+        val locale = Locale.getDefault()
+        if (dateFormat == null || formattedLocale != locale) {
+            dateFormat = DateFormat.getDateInstance()
+            formattedLocale = locale
+            formattedDays.clear()
+        }
+        return formattedDays.getOrPut(day) {
+            reusableDate.time = day
+            dateFormat!!.format(reusableDate)
+        }
+    }
 
     class HeaderViewHolder(view: View, private val title: TextView, private val titleOf: (Long) -> String) :
         RecyclerView.ViewHolder(view) {

@@ -20,14 +20,33 @@ class ListDividerDecoration(
 ) : RecyclerView.ItemDecoration() {
     private val paint = Paint().apply { color = recyclerView.context.themeColor(colorAttr) }
     private val height = recyclerView.resources.getDimensionPixelSize(heightRes)
+    private var lastItemCount = adapter.itemCount
 
     init {
-        //the row that was the last one gets its divider when rows are added after it
+        //only invalidate when the row that holds the last position (no divider) could have changed
         adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-            override fun onChanged() = invalidate()
-            override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = invalidate()
-            override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) = invalidate()
-            override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) = invalidate()
+            override fun onChanged() {
+                lastItemCount = adapter.itemCount
+                invalidate()
+            }
+
+            override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
+                val prevCount = lastItemCount
+                lastItemCount = adapter.itemCount
+                if (prevCount == 0 || positionStart >= prevCount) invalidate()
+            }
+
+            override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) {
+                val prevCount = lastItemCount
+                lastItemCount = adapter.itemCount
+                if (positionStart + itemCount >= prevCount) invalidate()
+            }
+
+            override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) {
+                val count = adapter.itemCount
+                lastItemCount = count
+                if (fromPosition + itemCount >= count || toPosition + itemCount >= count) invalidate()
+            }
         })
     }
 

@@ -171,4 +171,53 @@ class PlaybackPositionsTest {
         assertEquals(max + 1, prefs.all.size) //the entries and the list of the recent keys
         assertFalse(positions.recentKeys().contains(PlaybackPositions.keyOf(video(title = "Video 3"))))
     }
+
+    @Test
+    fun repeatedSaveForLatestVideoSkipsRecentJsonWrite() {
+        val backing = RuntimeEnvironment.getApplication().getSharedPreferences(PlaybackPositions.PREFS_NAME, Context.MODE_PRIVATE)
+        val writtenKeys = ArrayList<String>()
+        var applyCalls = 0
+        val recordingPrefs = object : android.content.SharedPreferences by backing {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val realEditor = backing.edit()
+                return object : android.content.SharedPreferences.Editor by realEditor {
+                    override fun putLong(key: String?, value: Long): android.content.SharedPreferences.Editor {
+                        if (key != null) writtenKeys += key
+                        realEditor.putLong(key, value)
+                        return this
+                    }
+
+                    override fun putString(key: String?, value: String?): android.content.SharedPreferences.Editor {
+                        if (key != null) writtenKeys += key
+                        realEditor.putString(key, value)
+                        return this
+                    }
+
+                    override fun apply() {
+                        applyCalls++
+                        realEditor.apply()
+                    }
+                }
+            }
+        }
+        val recorded = PlaybackPositions(recordingPrefs)
+        val v = video(title = "Episode 1")
+
+        recorded.save(v, 10_000)
+        assertTrue("recent" in writtenKeys)
+        assertEquals(1, applyCalls)
+        writtenKeys.clear()
+        applyCalls = 0
+
+        recorded.save(v, 15_000)
+        assertFalse("recent" in writtenKeys)
+        assertEquals(1, applyCalls)
+        assertEquals(15_000L, recorded.load(v))
+        writtenKeys.clear()
+        applyCalls = 0
+
+        recorded.save(v, 15_000)
+        assertTrue(writtenKeys.isEmpty())
+        assertEquals(0, applyCalls)
+    }
 }

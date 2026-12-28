@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.os.BundleCompat
+import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.activity.main.MainActivity
@@ -55,6 +56,8 @@ class DownloadService : Service() {
         const val DOWNLOAD_NOTIFICATION_ID = 101101
         /** How long the service waits after the last browser unbound before it stops when idle */
         private const val IDLE_STOP_DELAY = 1000L
+        private const val NOTIFICATION_PERCENT_INDETERMINATE = -1
+        private const val NOTIFICATION_PERCENT_UNSET = -2
     }
 
     private val repository get() = SimpleBrowser.container.data.downloads
@@ -71,6 +74,8 @@ class DownloadService : Service() {
     private var channelSyncs = 0
     /** The browser is bound */
     private var bound = false
+    /** The service has been started with startService and not yet asked to stopSelf */
+    private var started = false
     private val stopWhenIdle = Runnable { stopIfIdle() }
     private var destroyed = false
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { onCommand(it); true })
@@ -78,6 +83,9 @@ class DownloadService : Service() {
     private lateinit var notificationManager: NotificationManager
     private var notificationBuilder: NotificationCompat.Builder? = null
     private var lastNotificationTime = 0L
+    private var lastNotificationTitle: String? = null
+    private var lastNotificationText: String? = null
+    private var lastNotificationPercent = NOTIFICATION_PERCENT_UNSET
 
     private val taskListener = object : DownloadTask.Listener {
         override fun onProgress(task: DownloadTask) {
@@ -134,15 +142,24 @@ class DownloadService : Service() {
     private fun onBound() {
         bound = true
         handler.removeCallbacks(stopWhenIdle)
+        ensureStarted()
+    }
+
+    private fun ensureStarted() {
+        if (started) return
         try {
             startService(Intent(this, DownloadService::class.java))
+            started = true
         } catch (e: IllegalStateException) {
             //the app is in the background: the service lives while it is bound
             Log.w(TAG, "The service can not be started", e)
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        started = true
+        return START_NOT_STICKY
+    }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.w(TAG, "The downloads ran out of the time of a data sync service")
@@ -178,7 +195,7 @@ class DownloadService : Service() {
     private fun start(id: Long, cookies: String?, referer: String?, install: Boolean, stream: ParcelFileDescriptor?,
                       proxy: ProxySettings?, folder: Uri?) {
         //the service is started too, so that it keeps running when the browser unbinds
-        startService(Intent(this, DownloadService::class.java))
+        ensureStarted()
         startForeground()
         pendingStarts++
         scope.launch {
@@ -211,7 +228,7 @@ class DownloadService : Service() {
 
     /** Continues a paused download from the bytes its file has */
     private fun resume(id: Long, cookies: String?, referer: String?, proxy: ProxySettings?, folder: Uri?) {
-        startService(Intent(this, DownloadService::class.java))
+        ensureStarted()
         startForeground()
         pendingStarts++
         scope.launch {
@@ -223,9 +240,9 @@ class DownloadService : Service() {
                     Log.w(TAG, "Download $id can not be resumed")
                     return@launch
                 }
+                // DownloadTask.run() writes the IN_PROGRESS row once input/output open (avoid double DB write).
                 download.status = Download.Status.IN_PROGRESS
                 download.error = null
-                repository.setStatus(id, Download.Status.IN_PROGRESS)
                 download.cookies = cookies
                 download.refererHeader = referer
                 if (BuildConfig.DEBUG) Log.d(TAG, "Resume to download ${download.url} from ${download.bytesReceived}")
@@ -277,6 +294,7 @@ class DownloadService : Service() {
      * Only a channel that is there is refreshed: the service never brings back a channel the user turned off.
      */
     private fun refreshHomeChannel() {
+        if (!AppContext.provideConfig().channelDownloads) return
         channelSyncs++
         scope.launch {
             try {
@@ -293,7 +311,10 @@ class DownloadService : Service() {
         //the starts cancelled by onDestroy end later; a new instance may run by then
         if (destroyed || tasks.isNotEmpty()) return
         stopForeground(STOP_FOREGROUND_REMOVE)
-        if (!bound && pendingStarts == 0 && channelSyncs == 0) stopSelf()
+        if (!bound && pendingStarts == 0 && channelSyncs == 0) {
+            started = false
+            stopSelf()
+        }
     }
 
     private fun canInstallPackages(): Boolean {
@@ -308,18 +329,19 @@ class DownloadService : Service() {
 
     private fun startForeground() {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        ServiceCompat.startForeground(this, DOWNLOAD_NOTIFICATION_ID, buildNotification(), type)
+        ServiceCompat.startForeground(this, DOWNLOAD_NOTIFICATION_ID, buildNotification()!!, type)
     }
 
     private fun updateNotification(force: Boolean = false) {
         if (tasks.isEmpty()) return
         val now = System.currentTimeMillis()
         if (!force && now - lastNotificationTime < DownloadTask.PROGRESS_INTERVAL) return
+        val notification = buildNotification(skipIfUnchanged = !force) ?: return
         lastNotificationTime = now
-        notificationManager.notify(DOWNLOAD_NOTIFICATION_ID, buildNotification())
+        notificationManager.notify(DOWNLOAD_NOTIFICATION_ID, notification)
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(skipIfUnchanged: Boolean = false): Notification? {
         var downloaded = 0L
         var total = 0L
         var hasUnknownSizedFiles = false
@@ -332,12 +354,24 @@ class DownloadService : Service() {
             }
         }
         val title = tasks.values.joinToString(", ") { it.download.filename }
-        val description = if (hasUnknownSizedFiles || total == 0L) {
+        val indeterminate = hasUnknownSizedFiles || total == 0L
+        val description = if (indeterminate) {
             Formatter.formatShortFileSize(this, downloaded)
         } else {
             getString(R.string.downloaded_of, Formatter.formatShortFileSize(this, downloaded),
                 Formatter.formatShortFileSize(this, total))
         }
+        val percent = if (indeterminate) NOTIFICATION_PERCENT_INDETERMINATE else (downloaded * 100 / total).toInt()
+        if (skipIfUnchanged &&
+            title == lastNotificationTitle &&
+            description == lastNotificationText &&
+            percent == lastNotificationPercent
+        ) {
+            return null
+        }
+        lastNotificationTitle = title
+        lastNotificationText = description
+        lastNotificationPercent = percent
         val builder = notificationBuilder ?: NotificationCompat.Builder(this, SimpleBrowser.CHANNEL_ID_DOWNLOADS)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -349,10 +383,10 @@ class DownloadService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .also { notificationBuilder = it }
         builder.setContentTitle(title).setContentText(description)
-        if (hasUnknownSizedFiles || total == 0L) {
+        if (indeterminate) {
             builder.setProgress(0, 0, true)
         } else {
-            builder.setProgress(100, (downloaded * 100 / total).toInt(), false)
+            builder.setProgress(100, percent, false)
         }
         return builder.build()
     }

@@ -110,6 +110,7 @@ class BrowserController : ActiveModel() {
     val homePageLinks = HomePageLinks(config, data.history, data.favorites)
     private val historyLogger = VisitedHistoryLogger(modelScope, data.history)
     private var historyLoaded = false
+    private var homePageLinksLoaded = false
     private var pausedTab: BrowserTab? = null
     private var pausedTabUrl: String? = null
     private var activityStopped = false
@@ -120,33 +121,36 @@ class BrowserController : ActiveModel() {
     init {
         currentTab.subscribe({ publishState() }, false)
         tabsStates.subscribe({
-            //auto-update positions on any list change
-            var positionsChanged = false
+            //auto-update positions only for tabs whose position actually changed
+            val changedTabs = ArrayList<BrowserTab>()
             tabsStates.forEachIndexed { index, webTabState ->
                 if (webTabState.position != index) {
                     webTabState.position = index
-                    positionsChanged = true
+                    changedTabs.add(webTabState)
                 }
             }
-            if (positionsChanged) {
+            if (changedTabs.isNotEmpty()) {
                 writes.enqueue {
                     //ids of new tabs are known only when their inserts (enqueued earlier) are done
-                    val positions = tabsStates.filter { it.id != 0L }.associate { it.id to it.position }
-                    data.tabs.updatePositions(positions)
+                    val positions = HashMap<Long, Int>(changedTabs.size)
+                    for (tab in changedTabs) {
+                        if (tab.id != 0L) positions[tab.id] = tab.position
+                    }
+                    if (positions.isNotEmpty()) {
+                        data.tabs.updatePositions(positions)
+                    }
                 }
             }
         }, false)
     }
 
     fun loadState() = modelScope.launch(Dispatchers.Main) {
-        val shouldLoadHistory = !historyLoaded
         if (loaded) {
             // Reload if the incognito mode changed since the last load.
             if (incognitoMode != config.incognitoMode) {
                 incognitoMode = config.incognitoMode
                 loaded = false
             } else {
-                if (shouldLoadHistory) startBackgroundHistoryLoad()
                 return@launch
             }
         }
@@ -160,7 +164,7 @@ class BrowserController : ActiveModel() {
                 writes.awaitPending()
                 val tabs = data.tabs.load(config.incognitoMode).map(BrowserTab::fromEntity)
                 val startTab = tabs.firstOrNull { it.selected } ?: tabs.firstOrNull()
-                val stateFile = startTab?.wvStateFileName
+                val stateFile = startTab?.takeIf { !HomePageUrl.isBuiltInHome(it.url, config) }?.wvStateFileName
                 if (stateFile != null) {
                     withContext(Dispatchers.IO) { tabFiles.prefetchEngineState(stateFile) }
                 }
@@ -172,22 +176,28 @@ class BrowserController : ActiveModel() {
         }
         tabsStates.replaceAll(loadedTabs)
         loaded = true
-        if (shouldLoadHistory) startBackgroundHistoryLoad()
     }
 
-    private fun startBackgroundHistoryLoad() {
+    private fun ensureHomePageLinksLoaded() {
+        if (homePageLinksLoaded) return
+        homePageLinksLoaded = true
+        modelScope.launch { homePageLinks.load() }
+    }
+
+    private fun ensureHistoryLoaded() {
+        if (historyLoaded) return
         historyLoaded = true
-        modelScope.launch {
-            initHistory()
-            homePageLinks.load()
-        }
+        modelScope.launch { initHistory() }
     }
 
     private suspend fun initHistory() {
         Log.d(TAG, "initHistory")
         try {
-            //its title changes when the page shown again gets one
-            historyLogger.lastHistoryItem = data.history.last(1).firstOrNull()?.also { it.saved = true }
+            //its title changes when the page shown again gets one; do not overwrite a visit recorded while loading
+            val last = data.history.last(1).firstOrNull()?.also { it.saved = true }
+            if (historyLogger.lastHistoryItem == null) {
+                historyLogger.lastHistoryItem = last
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -353,14 +363,17 @@ class BrowserController : ActiveModel() {
         if (tab.webEngine.getView() == null) {
             // The engine view was dropped while paused (for example, the OS killed the renderer):
             // recreate and restore it cleanly instead of calling onResume() on a missing view.
+            val wasLoading = tab.loading
             tab.loading = false
             changeTab(tab)
-            if (pageSuspendedByOverlay && !HomePageUrl.isBuiltInHomeUrl(tab.url) &&
-                tab.isWebEngineCreated && tab.webEngine.getView() != null
-            ) {
-                tab.webEngine.onPause()
+            if (tab.webEngine.getView() != null) {
+                if (pageSuspendedByOverlay && !HomePageUrl.isBuiltInHomeUrl(tab.url) && tab.isWebEngineCreated) {
+                    tab.webEngine.onPause()
+                }
+                publishState()
+            } else if (wasLoading) {
+                publishState()
             }
-            publishState()
         } else if (!pageSuspendedByOverlay) {
             tab.webEngine.onResume()
         }
@@ -548,7 +561,7 @@ class BrowserController : ActiveModel() {
                 tab.engineBackFromHome = false
                 tab.engineForwardFromHome = false
             }
-            if (!ensureEngineAttached(tab, host)) return
+            if (!ensureEngineAttached(tab, host, applyView = false)) return
             tab.certificateErrorHost = null
             tab.url = url
             publishState()
@@ -559,14 +572,14 @@ class BrowserController : ActiveModel() {
         }
     }
 
-    private fun ensureEngineAttached(tab: BrowserTab, host: TabViewHost): Boolean {
+    private fun ensureEngineAttached(tab: BrowserTab, host: TabViewHost, applyView: Boolean = true): Boolean {
         val created = !tab.isWebEngineCreated || tab.webEngine.getView() == null
         if (created) {
             host.createTabView(tab) ?: return false
         }
         val wasDetached = created || tab.webEngine.getView()?.parent == null || HomePageUrl.isBuiltInHomeUrl(tab.url)
         if (wasDetached) {
-            applySiteView(tab)
+            if (applyView) applySiteView(tab)
             tab.webEngine.onAttachToWindow(engineCallback(tab, host), host.tabsContainer)
             tab.webEngine.setNetworkAvailable(Utils.isNetworkConnected(AppContext.get()))
         }
@@ -591,6 +604,7 @@ class BrowserController : ActiveModel() {
         tab.blockedAds = 0
         tab.blockedPopups = 0
         tab.certificateErrorHost = null
+        ensureHomePageLinksLoaded()
         publishState()
     }
 
@@ -864,8 +878,17 @@ class BrowserController : ActiveModel() {
             //its files did not change: the engine state was just restored from them
             saveTab(newTab, withFiles = false, defer = !activityStopped)
             //the site settings of a page that is not loaded again
-            modelScope.launch {
-                loadHostConfig(newTab)
+            refreshHostConfigIfUncached(newTab)
+        }
+    }
+
+    private fun refreshHostConfigIfUncached(tab: BrowserTab) {
+        val host = hostNameOf(tab) ?: return
+        if (hostConfigs.isCached(host)) return
+        modelScope.launch {
+            val loadedConfig = hostConfigs.find(host)
+            val popup = loadedConfig?.popupBlockLevel ?: HostConfig.DEFAULT_BLOCK_POPUPS_VALUE
+            if (currentTab.value === tab && popup != HostConfig.DEFAULT_BLOCK_POPUPS_VALUE) {
                 publishState()
             }
         }
@@ -969,40 +992,47 @@ class BrowserController : ActiveModel() {
             _currentTabState.value = CurrentTabState()
             return
         }
-        val isHome = HomePageUrl.isBuiltInHomeUrl(tab.url)
+        val url = tab.url
+        val isHome = HomePageUrl.isBuiltInHomeUrl(url)
         val hasEngine = tab.isWebEngineCreated
+        val uri = if (isHome) null else url.toUri()
+        val host = if (isHome || url.startsWith(Config.HOME_PAGE_URL)) null else uri?.host?.takeIf { it.isNotEmpty() }
+        val adBlockEnabled = host?.let { hostConfigs.adBlockSetting(it) } ?: config.adBlockEnabled
+        val popupBlockLevel = host?.let { hostConfigs.cached(it)?.popupBlockLevel }
+            ?: HostConfig.DEFAULT_BLOCK_POPUPS_VALUE
+        val siteViewSetting = host?.let { hostConfigs.siteViewSetting(it) }
+        val connection = if (host == null || uri == null) {
+            SiteConnection.NONE
+        } else {
+            when {
+                host == tab.certificateErrorHost -> SiteConnection.CERTIFICATE_ERROR
+                uri.scheme.equals("https", ignoreCase = true) -> SiteConnection.SECURE
+                uri.scheme.equals("http", ignoreCase = true) -> SiteConnection.HTTP
+                else -> SiteConnection.NONE
+            }
+        }
+        val sitePermissions = if (isHome || host == null) emptySet() else WebEngineFactory.sitePermissionsOf(host)
         _currentTabState.value = CurrentTabState(
             tabIdentity = System.identityHashCode(tab),
             hasTab = true,
-            url = tab.url,
-            host = if (isHome) "" else (hostNameOf(tab) ?: ""),
+            url = url,
+            host = host ?: "",
             title = tab.title,
             loading = if (isHome) false else tab.loading,
             canGoBack = if (isHome) tab.engineBackFromHome else (hasEngine && tab.webEngine.canGoBack()) || tab.homeBehindEngine,
             canGoForward = if (isHome) tab.engineForwardFromHome else hasEngine && tab.webEngine.canGoForward(),
-            adBlockEnabled = isAdBlockEnabled(tab),
+            adBlockEnabled = adBlockEnabled,
             blockedAds = tab.blockedAds,
             blockedPopups = tab.blockedPopups,
-            popupBlockLevel = findHostConfig(tab)?.popupBlockLevel ?: HostConfig.DEFAULT_BLOCK_POPUPS_VALUE,
-            connection = if (isHome) SiteConnection.NONE else connectionOf(tab),
+            popupBlockLevel = popupBlockLevel,
+            connection = connection,
             siteViewAvailable = !isHome && hasEngine && tab.webEngine.siteView != null,
-            siteView = siteViewOf(tab.url),
-            siteViewIsDefault = hostNameOf(tab)?.let { hostConfigs.siteViewSetting(it) } == null,
+            siteView = siteViewSetting ?: defaultSiteView,
+            siteViewIsDefault = siteViewSetting == null,
             siteDataClearable = WebEngineFactory.supportsSiteDataClearing(),
-            sitePermissions = if (isHome) emptySet() else hostNameOf(tab)?.let { WebEngineFactory.sitePermissionsOf(it) }.orEmpty(),
+            sitePermissions = sitePermissions,
             isHomePage = isHome
         )
-    }
-
-    private fun connectionOf(tab: BrowserTab): SiteConnection {
-        val host = hostNameOf(tab) ?: return SiteConnection.NONE
-        val uri = tab.url.toUri()
-        return when {
-            host == tab.certificateErrorHost -> SiteConnection.CERTIFICATE_ERROR
-            uri.scheme.equals("https", ignoreCase = true) -> SiteConnection.SECURE
-            uri.scheme.equals("http", ignoreCase = true) -> SiteConnection.HTTP
-            else -> SiteConnection.NONE
-        }
     }
 
     private fun needsLocalNetworkPermission(url: String): Boolean =
@@ -1035,6 +1065,7 @@ class BrowserController : ActiveModel() {
         }
 
         override fun onReceivedTitle(title: String) {
+            if (tab.title == title) return
             tab.title = title
             sendUiEvent(BrowserUiEvent.TabUpdated(tab))
             if (!config.incognitoMode) {
@@ -1046,10 +1077,19 @@ class BrowserController : ActiveModel() {
 
         override fun onReceivedIcon(icon: Bitmap) {
             val url = tab.url
+            val host = hostNameOf(url)
             modelScope.launch {
-                //shown at once, then again if the page has a bigger one
-                FaviconsPool.onEngineIcon(url, icon) { sendUiEvent(BrowserUiEvent.TabUpdated(tab)) }
-                sendUiEvent(BrowserUiEvent.TabUpdated(tab))
+                val before = host?.let { FaviconsPool.cachedBitmap(it) }
+                var shownBitmap: Bitmap? = null
+                //shown at once, then again only if the page gave a different/bigger icon
+                FaviconsPool.onEngineIcon(url, icon) {
+                    shownBitmap = host?.let { FaviconsPool.cachedBitmap(it) }
+                    sendUiEvent(BrowserUiEvent.TabUpdated(tab))
+                }
+                val after = host?.let { FaviconsPool.cachedBitmap(it) }
+                if (after != null && after !== shownBitmap && after !== before) {
+                    sendUiEvent(BrowserUiEvent.TabUpdated(tab))
+                }
             }
         }
 
@@ -1122,12 +1162,9 @@ class BrowserController : ActiveModel() {
                 siteViewCorrected = false
             }
             publishState()
+            if (!config.incognitoMode) ensureHistoryLoaded()
             //for the popup blocking of this page
-            modelScope.launch {
-                loadHostConfig(tab)
-                //the site settings shown for the page
-                publishState()
-            }
+            refreshHostConfigIfUncached(tab)
         }
 
         override fun onPageFinished(url: String?) {
@@ -1138,11 +1175,13 @@ class BrowserController : ActiveModel() {
             updateUrl(url)
             publishState()
 
-            //keep only the thumbnail of this tab in memory; skip synchronous software readback while video is playing
+            //keep only the thumbnail of this tab in memory; skip synchronous software readback while video is playing,
+            //the activity is not resumed, or an opaque overlay covers the page
             tabsStates.onEach { if (it != tab) it.thumbnail = null }
             val playingVideo = tab.webEngine.mediaPlayback?.mediaState?.value?.playing == true
-            if (!playingVideo) {
+            if (!playingVideo && activityResumed && !pageSuspendedByOverlay) {
                 modelScope.launch {
+                    if (!activityResumed || pageSuspendedByOverlay || currentTab.value !== tab) return@launch
                     val newThumbnail = tab.webEngine.renderThumbnail(tab.thumbnail)
                     if (newThumbnail != null) {
                         tab.updateThumbnail(newThumbnail)
@@ -1201,6 +1240,7 @@ class BrowserController : ActiveModel() {
 
         override fun onVisited(url: String) {
             if (!config.incognitoMode) {
+                ensureHistoryLoaded()
                 //the title of the tab may still be the one of the previous page
                 historyLogger.logVisited(url) {
                     //asked later: the tab may be closed by then (its engine released)

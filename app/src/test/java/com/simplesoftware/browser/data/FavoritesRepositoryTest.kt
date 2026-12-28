@@ -309,4 +309,27 @@ class FavoritesRepositoryTest {
         //each folder's bookmarks before its folders, then the home page; "a again" has the url of "a"
         assertEquals(listOf("b", "a", "c", "d", "h1", "h2"), channel(Config.ChannelBookmarksSource.ALL))
     }
+
+    @Test
+    fun bookmarkCountsByParentGroupsAllNonHomePageFolders() = runBlocking {
+        val (f, g) = channelTree()
+        val counts = favorites.bookmarkCountsByParent()
+        assertEquals(2, counts[ROOT])
+        assertEquals(2, counts[f.id])
+        assertEquals(1, counts[g.id])
+        assertEquals(2, favorites.countBookmarks(HOME_PAGE))
+    }
+
+    @Test
+    fun mergeDeduplicatesDuplicateSiblingFoldersInSameFile() = runBlocking {
+        val result = favorites.importBookmarks(listOf(
+            BookmarksHtml.Folder("News", listOf(link("a"))),
+            BookmarksHtml.Folder(" news ", listOf(link("b"))),
+        ), FavoritesRepository.ImportMode.MERGE, "file")
+        assertEquals(2, result.added)
+        assertEquals(1, favorites.folders().count { it.title.equals("News", ignoreCase = true) })
+        val newsFolder = favorites.folders().single()
+        // Each merged sibling group inserts its new items at the top of the folder.
+        assertEquals(listOf("b", "a"), titles(newsFolder.id))
+    }
 }

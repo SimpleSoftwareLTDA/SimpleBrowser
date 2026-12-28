@@ -47,6 +47,8 @@ object FaviconsPool {
     const val MIN_SHARP_SIZE = 64
     private const val MAX_DOWNLOAD_ATTEMPTS = 4
     private const val MAX_ICON_BYTES = 1024 * 1024
+    /** Max file size for skipping the bounds pre-pass when decoding an already-saved favicon. */
+    private const val SINGLE_PASS_DECODE_MAX_BYTES = 64 * 1024L
     private const val MAX_PARALLEL_FETCHES = 4
     /** A host whose page gave no icon is not asked again for this long (lists bind its rows often) */
     private const val FAILURE_MEMORY_MS = 10 * 60 * 1000L
@@ -235,7 +237,7 @@ object FaviconsPool {
             return cache.get(host)?.bitmap
         }
         failures.remove(host)
-        store(host, fetched)
+        store(host, fetched, previousFileName = fileName, knownPrevious = true)
         return fetched
     }
 
@@ -245,7 +247,7 @@ object FaviconsPool {
         val current = cache.get(host)?.bitmap ?: stored
         if (fetched != null && fetched.side > current.side) {
             if (AppContext.isDebugBuild()) Log.d(TAG, "upgrade: a bigger icon found for $host")
-            store(host, fetched)
+            store(host, fetched, previousFileName = file.name, knownPrevious = true)
         } else {
             //not again for a while
             file.setLastModified(System.currentTimeMillis())
@@ -267,11 +269,16 @@ object FaviconsPool {
         null
     }
 
-    private suspend fun store(host: String, bitmap: Bitmap) {
+    private suspend fun store(
+        host: String,
+        bitmap: Bitmap,
+        previousFileName: String? = null,
+        knownPrevious: Boolean = false
+    ) {
         cache.put(host, Entry(bitmap, provisional = false))
         if (AppContext.provideConfig().incognitoMode) return
         try {
-            saveFavicon(host, bitmap)
+            saveFavicon(host, bitmap, previousFileName, knownPrevious)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -283,8 +290,13 @@ object FaviconsPool {
         }
     }
 
-    private suspend fun saveFavicon(host: String, bitmap: Bitmap) {
-        val previous = databaseDelegate.findFavicon(host)
+    private suspend fun saveFavicon(
+        host: String,
+        bitmap: Bitmap,
+        previousFileName: String?,
+        knownPrevious: Boolean
+    ) {
+        val previous = if (knownPrevious) previousFileName else databaseDelegate.findFavicon(host)
         val fileName = withContext(Dispatchers.IO) { writeFavicon(host, bitmap) } ?: return
         databaseDelegate.setFavicon(host, fileName)
         if (previous != null && previous != fileName) {
@@ -383,9 +395,12 @@ object FaviconsPool {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { scaleDown(it) }
     }
 
-    /** Decodes a saved icon file directly from disk without allocating an intermediate ByteArray */
+    /** Decodes a saved icon file directly from disk; skips the bounds pre-pass for small saved icons. */
     private fun decodeIconFile(file: File): Bitmap? {
         val path = file.absolutePath
+        if (file.length() in 1..SINGLE_PASS_DECODE_MAX_BYTES) {
+            return BitmapFactory.decodeFile(path)?.let { scaleDown(it) }
+        }
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, options)
         val sampleSize = calculateSampleSize(options)

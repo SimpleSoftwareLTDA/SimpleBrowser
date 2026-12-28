@@ -23,9 +23,33 @@ class StickyHeaderDecoration(private val adapter: DatedListAdapter<*>) : Recycle
         private set
 
     override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
-        val top = topChild(parent) ?: return
-        val topPosition = parent.getChildAdapterPosition(top)
-        if (topPosition == RecyclerView.NO_POSITION) return
+        var top: View? = null
+        var topPosition = RecyclerView.NO_POSITION
+        var firstHeader: View? = null
+        var firstHeaderPos = Int.MAX_VALUE
+        var secondHeader: View? = null
+        var secondHeaderPos = Int.MAX_VALUE
+        for (i in 0 until parent.childCount) {
+            val child = parent.getChildAt(i)
+            val position = parent.getChildAdapterPosition(child)
+            if (position == RecyclerView.NO_POSITION) continue
+            if (top == null || child.top < top.top) {
+                top = child
+                topPosition = position
+            }
+            if (adapter.isHeader(position)) {
+                if (position < firstHeaderPos) {
+                    secondHeader = firstHeader
+                    secondHeaderPos = firstHeaderPos
+                    firstHeader = child
+                    firstHeaderPos = position
+                } else if (position < secondHeaderPos) {
+                    secondHeader = child
+                    secondHeaderPos = position
+                }
+            }
+        }
+        if (top == null || topPosition == RecyclerView.NO_POSITION) return
         if (adapter.isHeader(topPosition) && top.top >= parent.paddingTop) return
         val headerPosition = adapter.headerPositionFor(topPosition)
         if (headerPosition < 0) return
@@ -36,15 +60,15 @@ class StickyHeaderDecoration(private val adapter: DatedListAdapter<*>) : Recycle
         //the next header pushes the pinned one up, and its shadow shrinks while it comes closer
         var offset = 0
         var shadowHeight = this.shadowHeight
-        for (i in 0 until parent.childCount) {
-            val child = parent.getChildAt(i)
-            val position = parent.getChildAdapterPosition(child)
-            if (position > headerPosition && position != RecyclerView.NO_POSITION && adapter.isHeader(position)) {
-                val distance = child.top - (parent.paddingTop + view.height)
-                if (distance < 0) offset = distance
-                shadowHeight = shadowHeight.coerceAtMost(distance.coerceAtLeast(0))
-                break
-            }
+        val nextHeader = when {
+            firstHeaderPos > topPosition -> firstHeader
+            secondHeaderPos > topPosition -> secondHeader
+            else -> null
+        }
+        if (nextHeader != null) {
+            val distance = nextHeader.top - (parent.paddingTop + view.height)
+            if (distance < 0) offset = distance
+            shadowHeight = shadowHeight.coerceAtMost(distance.coerceAtLeast(0))
         }
 
         val save = c.save()
@@ -57,15 +81,6 @@ class StickyHeaderDecoration(private val adapter: DatedListAdapter<*>) : Recycle
             shadow.draw(c)
         }
         c.restoreToCount(save)
-    }
-
-    private fun topChild(parent: RecyclerView): View? {
-        var top: View? = null
-        for (i in 0 until parent.childCount) {
-            val child = parent.getChildAt(i)
-            if (top == null || child.top < top.top) top = child
-        }
-        return top
     }
 
     private fun headerView(parent: RecyclerView, day: Long): View {

@@ -11,11 +11,13 @@ import android.widget.RelativeLayout
 import androidx.annotation.DrawableRes
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.databinding.ViewNotificationBinding
+import java.lang.ref.WeakReference
 
 open class NotificationView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : FrameLayout(context, attrs) {
     private var lastAnimator: ViewPropertyAnimator? = null
+    private val dismissRunnable = Runnable { animateDisappearing() }
     private var vb: ViewNotificationBinding
 
     companion object {
@@ -23,7 +25,7 @@ open class NotificationView @JvmOverloads constructor(
         const val APPEARING_DURATION = 500L
         const val DISAPPEARING_DURATION = 500L
 
-        private var lastView: NotificationView? = null
+        private var lastView: WeakReference<NotificationView>? = null
 
         /** Shows a toast at the bottom center of [parent]; it replaces the toast shown before */
         fun show(parent: ViewGroup, @DrawableRes icon: Int, message: String): NotificationView {
@@ -50,19 +52,20 @@ open class NotificationView @JvmOverloads constructor(
             //above the panels and screens over the page (all downloads covers the whole window)
             view.elevation = parent.resources.getDimension(R.dimen.ds_toast_elevation)
             parent.addView(view, lp)
-            val lv = lastView
-            if (lv != null && lv.isAttachedToWindow) {
-                val lvp = lv.parent
-                if (lvp != null && lvp is ViewGroup) {
-                    lvp.removeView(lv)
+            val lv = lastView?.get()
+            val replaced = lv != null && lv.isAttachedToWindow
+            if (lv != null) {
+                lv.cancelAnimations()
+                if (replaced) {
+                    (lv.parent as? ViewGroup)?.removeView(lv)
                 }
-                view.postDelayed({
-                    view.animateDisappearing()
-                }, DISAPPEARING_DELAY)
+            }
+            lastView = WeakReference(view)
+            if (replaced) {
+                view.postDelayed(view.dismissRunnable, DISAPPEARING_DELAY)
             } else {
                 view.animateAppearing()
             }
-            lastView = view
             return view
         }
     }
@@ -71,13 +74,27 @@ open class NotificationView @JvmOverloads constructor(
         vb = ViewNotificationBinding.inflate(LayoutInflater.from(context), this, true)
     }
 
-    private fun animateDisappearing() {
-        lastAnimator = animate().alpha(0f).translationY(height.toFloat()).setDuration(DISAPPEARING_DURATION).withEndAction {
-            val parent = parent
-            if (parent != null && parent is ViewGroup) {
-                parent.removeView(this)
-            }
+    override fun onDetachedFromWindow() {
+        cancelAnimations()
+        if (lastView?.get() === this) {
             lastView = null
+        }
+        super.onDetachedFromWindow()
+    }
+
+    private fun cancelAnimations() {
+        removeCallbacks(dismissRunnable)
+        lastAnimator?.cancel()
+        lastAnimator = null
+    }
+
+    private fun animateDisappearing() {
+        cancelAnimations()
+        lastAnimator = animate().alpha(0f).translationY(height.toFloat()).setDuration(DISAPPEARING_DURATION).withEndAction {
+            (parent as? ViewGroup)?.removeView(this)
+            if (lastView?.get() === this) {
+                lastView = null
+            }
         }.also { it.start() }
     }
 
@@ -90,13 +107,14 @@ open class NotificationView @JvmOverloads constructor(
     }
 
     fun animateAppearing() {
+        cancelAnimations()
         alpha = 0f
         lastAnimator = animate().alpha(1.0f).setDuration(APPEARING_DURATION).withEndAction {
             alpha = 1f
             translationY = 0f
-            postDelayed({
-                animateDisappearing()
-            }, DISAPPEARING_DELAY)
+            if (isAttachedToWindow) {
+                postDelayed(dismissRunnable, DISAPPEARING_DELAY)
+            }
         }.also { it.start() }
     }
 }

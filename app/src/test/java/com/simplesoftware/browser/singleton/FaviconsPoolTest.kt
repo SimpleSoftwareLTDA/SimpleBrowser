@@ -32,6 +32,7 @@ import javax.imageio.ImageIO
 class FaviconsPoolTest {
     /** host to favicon file */
     private val hosts = ConcurrentHashMap<String, String>()
+    private val findCount = AtomicInteger()
     private val writes = Collections.synchronizedList(ArrayList<String>())
     private val fetches = Collections.synchronizedList(ArrayList<URL>())
     /** what the fake network finds on a page */
@@ -50,7 +51,10 @@ class FaviconsPoolTest {
         originalDelegate = FaviconsPool.databaseDelegate
         originalFetcher = FaviconsPool.fetcher
         FaviconsPool.databaseDelegate = object : FaviconsPool.DatabaseDelegate {
-            override suspend fun findFavicon(host: String): String? = hosts[host]
+            override suspend fun findFavicon(host: String): String? {
+                findCount.incrementAndGet()
+                return hosts[host]
+            }
             override suspend fun setFavicon(host: String, fileName: String) {
                 writes.add("set $host")
                 hosts[host] = fileName
@@ -98,6 +102,8 @@ class FaviconsPoolTest {
         assertSame(page, FaviconsPool.get("https://a.com/page"))
         assertEquals(listOf("set a.com"), writes)
         assertTrue(File(FaviconsPool.favIconsDir(), hosts["a.com"]!!).exists())
+        // doLoad passes the previous filename straight to saveFavicon without a second lookup.
+        assertEquals(1, findCount.get())
         //the host is known now
         assertSame(page, FaviconsPool.get("https://a.com/other"))
         assertEquals(1, fetches.size)
@@ -195,7 +201,7 @@ class FaviconsPoolTest {
         pageIcon = icon(128)
         //the saved icon is given at once, the bigger one is found in the background
         assertEquals(16, FaviconsPool.get("https://a.com/")!!.width)
-        waitUntil { hosts["a.com"] != "old.png" }
+        waitUntil { hosts["a.com"] != "old.png" && !old.exists() }
         assertEquals(128, FaviconsPool.get("https://a.com/")!!.width)
         assertTrue(!old.exists())
     }

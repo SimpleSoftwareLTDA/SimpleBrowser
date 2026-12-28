@@ -20,17 +20,18 @@ interface TabsDao {
     @Query("DELETE FROM tabs WHERE incognito = :incognito")
     suspend fun deleteAll(incognito: Boolean = false)
 
-    @Query("UPDATE tabs SET selected = 0 WHERE incognito = :incognito")
-    suspend fun unselectAll(incognito: Boolean = false)
+    @Query("UPDATE tabs SET selected = 0 WHERE incognito = :incognito AND id != :exceptId AND selected = 1")
+    suspend fun unselectOthers(incognito: Boolean = false, exceptId: Long)
 
     /**
-     * Inserts (id 0) or updates the tab; a selected tab unselects the others.
+     * Inserts (id 0) or updates the tab; a selected tab unselects the others without touching rows
+     * when it is already the sole selected tab.
      * @return the id of the tab
      */
     @Transaction
     suspend fun save(tab: TabEntity): Long {
         if (tab.selected) {
-            unselectAll(tab.incognito)
+            unselectOthers(tab.incognito, tab.id)
         }
         return if (tab.id != 0L) {
             update(tab)

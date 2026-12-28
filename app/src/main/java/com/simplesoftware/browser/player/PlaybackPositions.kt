@@ -32,11 +32,26 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
     /** Saves [positionMs] for [video]; the video least recently used goes away when there are more than [MAX_ENTRIES] */
     fun save(video: PageVideo, positionMs: Long) {
         val key = keyOf(video)
-        val recent = recentKeys().filter { it != key } + key
-        val edit = prefs.edit().putLong(entryKey(key), positionMs)
-        val kept = if (recent.size > MAX_ENTRIES) recent.takeLast(MAX_ENTRIES) else recent
-        (recent - kept.toSet()).forEach { edit.remove(entryKey(it)) }
-        edit.putString(KEY_RECENT, JSONArray(kept).toString()).apply()
+        val entry = entryKey(key)
+        val recent = recentKeys()
+        val alreadyLast = recent.lastOrNull() == key
+        val orderNeedsWrite = !alreadyLast || recent.size > MAX_ENTRIES
+        if (!orderNeedsWrite && prefs.contains(entry) && prefs.getLong(entry, Long.MIN_VALUE) == positionMs) {
+            return
+        }
+        val edit = prefs.edit().putLong(entry, positionMs)
+        if (orderNeedsWrite) {
+            val reordered = if (alreadyLast) recent else recent.filter { it != key } + key
+            val kept = if (reordered.size > MAX_ENTRIES) reordered.takeLast(MAX_ENTRIES) else reordered
+            if (reordered.size > kept.size) {
+                val keptSet = kept.toSet()
+                for (oldKey in reordered) {
+                    if (oldKey !in keptSet) edit.remove(entryKey(oldKey))
+                }
+            }
+            edit.putString(KEY_RECENT, JSONArray(kept).toString())
+        }
+        edit.apply()
     }
 
     /** Forgets the saved position of [video] */

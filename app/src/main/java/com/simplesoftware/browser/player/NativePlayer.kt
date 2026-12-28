@@ -96,6 +96,9 @@ class NativePlayer(
      * the page gave a duration, unless the user seeks before
      */
     private var uncheckedResumeMs: Long? = null
+    private var lastSavedVideo: PageVideo? = null
+    private var lastSavedPositionMs: Long = Long.MIN_VALUE
+    private var lastSavedEnded: Boolean = false
 
     /** The Media3 session of the open video, while the activity is resumed; null otherwise */
     val mediaSession: MediaSession? get() = session
@@ -123,6 +126,9 @@ class NativePlayer(
     ) {
         release()
         this.video = video
+        lastSavedVideo = null
+        lastSavedPositionMs = Long.MIN_VALUE
+        lastSavedEnded = false
         val headers = ExternalVideoPlayer.headers(video, cookies)
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
@@ -276,6 +282,9 @@ class NativePlayer(
         savePosition()
         stopPeriodicSave()
         uncheckedResumeMs = null
+        lastSavedVideo = null
+        lastSavedPositionMs = Long.MIN_VALUE
+        lastSavedEnded = false
         stopSession()
         player?.removeListener(listener)
         player?.release()
@@ -286,6 +295,7 @@ class NativePlayer(
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            if (!hasRelevantEvent(events)) return
             checkRestoredPosition()
             update()
         }
@@ -312,6 +322,18 @@ class NativePlayer(
         handler.removeCallbacks(periodicSave)
     }
 
+    private fun hasRelevantEvent(events: Player.Events): Boolean =
+        events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) ||
+            events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
+            events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+            events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+            events.contains(Player.EVENT_TIMELINE_CHANGED) ||
+            events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+            events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED) ||
+            events.contains(Player.EVENT_PLAYER_ERROR) ||
+            events.contains(Player.EVENT_TRACKS_CHANGED) ||
+            events.contains(Player.EVENT_VIDEO_SIZE_CHANGED)
+
     /**
      * Keeps the position of the open video ([PlaybackPositions.updateFor]): saves it, forgets it when the video
      * ended or is watched, or leaves it as it is (live streams, the first seconds)
@@ -324,9 +346,22 @@ class NativePlayer(
         val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 && !live }
         val positionMs = player.currentPosition
         checkResume(player, positionMs, durationMs, live)
-        when (PlaybackPositions.updateFor(positionMs, durationMs, live, player.playbackState == Player.STATE_ENDED)) {
-            PlaybackPositions.Update.SAVE -> positions.save(video, positionMs)
-            PlaybackPositions.Update.REMOVE -> positions.remove(video)
+        val ended = player.playbackState == Player.STATE_ENDED
+        when (PlaybackPositions.updateFor(positionMs, durationMs, live, ended)) {
+            PlaybackPositions.Update.SAVE -> {
+                if (lastSavedVideo === video && !lastSavedEnded && lastSavedPositionMs == positionMs) return
+                lastSavedVideo = video
+                lastSavedPositionMs = positionMs
+                lastSavedEnded = false
+                positions.save(video, positionMs)
+            }
+            PlaybackPositions.Update.REMOVE -> {
+                if (lastSavedVideo === video && lastSavedEnded) return
+                lastSavedVideo = video
+                lastSavedPositionMs = positionMs
+                lastSavedEnded = true
+                positions.remove(video)
+            }
             PlaybackPositions.Update.KEEP -> {}
         }
     }

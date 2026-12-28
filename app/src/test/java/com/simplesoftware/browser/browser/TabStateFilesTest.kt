@@ -201,4 +201,18 @@ class TabStateFilesTest {
         assertNotNull(loaded)
         assertEquals(Bitmap.Config.RGB_565, loaded!!.config)
     }
+
+    @Test
+    fun writingIdenticalEngineStateSkipsDiskRewrite() {
+        val tab = savedTab("")
+        val file = File(statesDir, tab.wvStateFileName!!)
+        assertTrue(file.setLastModified(1000L))
+
+        store.saveEngineState(tab)
+        assertEquals(1000L, file.lastModified())
+
+        tab.savedState = "state of a (updated)"
+        store.saveEngineState(tab)
+        assertNotEquals(1000L, file.lastModified())
+    }
 }

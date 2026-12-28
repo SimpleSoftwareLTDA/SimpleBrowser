@@ -13,20 +13,20 @@ import com.simplesoftware.browser.utils.Utils
  * Draws the virtual cursor (normal, pressed and grab looks).
  * Purely visual: knows nothing about input or the emulated pointer.
  */
-class CursorRenderer(context: Context) {
+class CursorRenderer(context: Context, displayWidth: Int = readDisplayWidth(context)) {
     private val paint = Paint().apply { isAntiAlias = true }
-    private val cursorRadius: Int
-    private val cursorRadiusPressed: Int
-    private val strokeWidth: Float
+    private val cursorRadius: Int = displayWidth / 100
+    private val cursorRadiusPressed: Int = cursorRadius - Utils.D2P(context, 5f).toInt()
+    private val strokeWidth: Float = (displayWidth / 400).toFloat()
 
-    init {
-        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val displaySize = Point()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getSize(displaySize)
-        strokeWidth = (displaySize.x / 400).toFloat()
-        cursorRadius = displaySize.x / 100
-        cursorRadiusPressed = cursorRadius - Utils.D2P(context, 5f).toInt()
+    companion object {
+        internal fun readDisplayWidth(context: Context): Int {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val displaySize = Point()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getSize(displaySize)
+            return displaySize.x
+        }
     }
 
     /** [radiusMultiplier] grows the cursor while it appears (not when pressed) */

@@ -34,6 +34,7 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
     private val statesDir = File(filesDir, ENGINE_STATES_DIR)
     private val thumbnailsDir = File(cacheDir, THUMBNAILS_DIR)
     private val prefetchedStates = ConcurrentHashMap<String, ByteArray>()
+    private val lastWrittenStateHashes = ConcurrentHashMap<String, String>()
 
     /** Reads a saved engine state file off the main thread so [restoreEngineState] avoids blocking UI startup. */
     fun prefetchEngineState(stateFileName: String) {
@@ -71,6 +72,7 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
         return try {
             val bytes = prefetchedStates.remove(stateFileName) ?: stateFile(stateFileName).readBytes()
             val state = webEngine.stateFromBytes(bytes) ?: return false
+            Utils.hashMD5(bytes)?.let { lastWrittenStateHashes[stateFileName] = it }
             tab.savedState = state
             webEngine.restoreState(state)
             true
@@ -90,6 +92,8 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
         var stateFileName = oldFileName
         if (stateFileName != null && stateFilePrefix(stateFileName) != enginePrefix) {
             //saved by another engine
+            lastWrittenStateHashes.remove(stateFileName)
+            prefetchedStates.remove(stateFileName)
             stateFile(stateFileName).delete()
             stateFileName = null
         }
@@ -98,11 +102,17 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
             is Bundle -> Utils.bundleToBytes(state) ?: return stateFileName
             else -> state.toString().toByteArray(Charsets.UTF_8)
         }
-        val fileName = stateFileName ?: (enginePrefix + (Utils.hashMD5(stateBytes) ?: return null))
+        val hash = Utils.hashMD5(stateBytes)
+        val fileName = stateFileName ?: (enginePrefix + (hash ?: return null))
+        val target = stateFile(fileName)
+        if (hash != null && lastWrittenStateHashes[fileName] == hash && target.isFile) {
+            return fileName
+        }
         return try {
             if (!statesDir.exists() && !statesDir.mkdirs()) return stateFileName
             prefetchedStates.remove(fileName)
-            stateFile(fileName).writeBytes(stateBytes)
+            target.writeBytes(stateBytes)
+            if (hash != null) lastWrittenStateHashes[fileName] = hash
             fileName
         } catch (e: Exception) {
             e.printStackTrace()
@@ -155,6 +165,7 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
         thumbnailName?.let { thumbnailFile(it).delete() }
         stateFileName?.let {
             prefetchedStates.remove(it)
+            lastWrittenStateHashes.remove(it)
             stateFile(it).delete()
         }
     }
