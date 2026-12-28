@@ -16,12 +16,25 @@ import java.net.URI
  * view is the system's own. The desktop and tablet views also get a wide viewport for pages that ask for the width
  * of the device.
  */
-internal class SiteViewUserAgent(private val webView: WebView) {
+internal class SiteViewUserAgent(
+    private val webView: WebView,
+    private val documentStartOverride: Boolean? = null,
+) {
     private var viewportScript: ScriptHandler? = null
     /** The client hints of the system, kept before the first change */
     private var systemUserAgentMetadata: UserAgentMetadata? = null
     /** Whether the client hints of the system were already read (or failed to be read) */
     private var systemMetadataAttempted = false
+    // Instance-scoped so Robolectric tests with per-test WebViewFeature shadows stay isolated
+    private val metadataSupported by lazy(LazyThreadSafetyMode.NONE) {
+        WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
+    }
+    private val formFactorsSupported by lazy(LazyThreadSafetyMode.NONE) {
+        WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA_FORM_FACTORS)
+    }
+    private val documentStartSupported by lazy(LazyThreadSafetyMode.NONE) {
+        documentStartOverride ?: WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    }
 
     /**
      * @param userAgent the User-Agent the user chose in place of the one of the view, null for the one of the
@@ -30,7 +43,6 @@ internal class SiteViewUserAgent(private val webView: WebView) {
     fun apply(view: SiteView, userAgent: String?) {
         val settings = webView.settings
         //the metadata of the system is kept before the User-Agent changes, which may change what WebView gives
-        val metadataSupported = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
         val system = if (!metadataSupported) null else systemUserAgentMetadata
             ?: if (systemMetadataAttempted) null else readSystemUserAgentMetadata(settings)
         //null gives the system User-Agent back
@@ -46,10 +58,16 @@ internal class SiteViewUserAgent(private val webView: WebView) {
                 SiteView.MOBILE -> system
             })
         }
-        viewportScript?.remove()
-        viewportScript = null
-        if (view.wide && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            viewportScript = WebViewCompat.addDocumentStartJavaScript(webView, WIDE_VIEWPORT_SCRIPT, setOf("*"))
+        val needsViewportScript = view.wide &&
+            webView.resources.configuration.screenWidthDp < WIDE_VIEWPORT_MIN_DP &&
+            documentStartSupported
+        if (needsViewportScript) {
+            if (viewportScript == null) {
+                viewportScript = WebViewCompat.addDocumentStartJavaScript(webView, WIDE_VIEWPORT_SCRIPT, setOf("*"))
+            }
+        } else {
+            viewportScript?.remove()
+            viewportScript = null
         }
     }
 
@@ -74,7 +92,7 @@ internal class SiteViewUserAgent(private val webView: WebView) {
             .setBrandVersionList(DesktopUserAgent.brands(system.brandVersionList))
             .setModel("")
             .setMobile(false)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA_FORM_FACTORS)) {
+        if (formFactorsSupported) {
             builder.setFormFactors(listOf("Tablet"))
         }
         return builder.build()
@@ -89,13 +107,15 @@ internal class SiteViewUserAgent(private val webView: WebView) {
             .setArchitecture("x86")
             .setBitness(64)
             .setMobile(false)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA_FORM_FACTORS)) {
+        if (formFactorsSupported) {
             builder.setFormFactors(listOf("Desktop"))
         }
         return builder.build()
     }
 
     companion object {
+        private const val WIDE_VIEWPORT_MIN_DP = 960
+        @Volatile
         private var systemUserAgent: String? = null
 
         private fun systemUserAgent(webView: WebView): String =
@@ -105,14 +125,18 @@ internal class SiteViewUserAgent(private val webView: WebView) {
          * Pages that set their viewport to the width of the device get the width of a desktop page, as in
          * the desktop view of Chrome. Screens about as wide as that (TVs) keep the viewports of pages.
          */
-        private const val WIDE_VIEWPORT_SCRIPT = """(function () {
+        internal const val WIDE_VIEWPORT_SCRIPT = """(function () {
+  if (window !== window.top || screen.width >= 960) return;
   var WIDE = 'width=980';
-  if (screen.width >= 960) return;
   function widen() {
     var metas = document.querySelectorAll('meta[name="viewport" i]');
     for (var i = 0; i < metas.length; i++) {
       if (metas[i].getAttribute('content') !== WIDE) metas[i].setAttribute('content', WIDE);
     }
+  }
+  if (document.readyState !== 'loading') {
+    widen();
+    return;
   }
   var options = {childList: true, subtree: true, attributes: true, attributeFilter: ['content']};
   var observer = new MutationObserver(widen);
@@ -120,7 +144,6 @@ internal class SiteViewUserAgent(private val webView: WebView) {
   document.addEventListener('DOMContentLoaded', function () {
     widen();
     observer.disconnect();
-    if (document.head) observer.observe(document.head, options);
   });
 })();"""
     }
@@ -147,7 +170,8 @@ internal object MobileViewPages {
  * desktop view, with the major version of the system Chrome.
  */
 internal object DesktopUserAgent {
-    private val CHROME_VERSION = Regex("""Chrome/(\d+)""")
+    internal val CHROME_VERSION = Regex("""Chrome/(\d+)""")
+    private val ANDROID_VERSION = Regex("""Android [\d.]+;\s*""")
     private const val WEBVIEW_BRAND = "Android WebView"
     private const val CHROME_BRAND = "Google Chrome"
 
@@ -170,7 +194,7 @@ internal object DesktopUserAgent {
         }
         //not Chromium: only the signs of a phone and of WebView go away
         return systemUserAgent
-            .replace(Regex("""Android [\d.]+;\s*"""), "")
+            .replace(ANDROID_VERSION, "")
             .replace("; wv", "")
             .replace(" Mobile", "")
     }
@@ -182,10 +206,8 @@ internal object DesktopUserAgent {
  * checks take it, as it says Android as everything else of WebView does; they refuse a desktop one.
  */
 internal object TabletUserAgent {
-    private val CHROME_VERSION = Regex("""Chrome/(\d+)""")
-
     fun from(systemUserAgent: String): String {
-        val major = CHROME_VERSION.find(systemUserAgent)?.groupValues?.get(1)
+        val major = DesktopUserAgent.CHROME_VERSION.find(systemUserAgent)?.groupValues?.get(1)
         if (major != null) {
             return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/$major.0.0.0 Safari/537.36"

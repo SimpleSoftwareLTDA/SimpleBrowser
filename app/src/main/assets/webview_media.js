@@ -10,5 +10,5 @@
     channel.onmessage = function(e) {
         window.tvBroMediaCommand(e.data);
     };
-    tvBroWatchPageVideos(send);
+    if (typeof tvBroWatchPageVideos === 'function') tvBroWatchPageVideos(send);
 })();

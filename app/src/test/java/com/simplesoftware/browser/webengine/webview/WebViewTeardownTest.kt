@@ -87,7 +87,7 @@ class WebViewTeardownTest {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
             val wv = RecordingWebView(controller.get())
-            val hiding = WebViewElementHiding(wv) { null }
+            val hiding = WebViewElementHiding(wv, topUrl = { null })
             hiding.detach()
             assertEquals(listOf("removeJs:TVBroHiding"), wv.calls)
         } finally {
