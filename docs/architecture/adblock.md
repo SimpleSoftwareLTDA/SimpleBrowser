@@ -82,7 +82,8 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
 - `filesDir/adblock` holds:
   - `lists.json` (`FilterListsStore`): the lists turned on, the address of the user's own list, and the
     updates of each list;
-  - `lists/<id>.txt`: the downloaded lists, kept to build the engine again without the network;
+  - `lists/<id>.txt.gz`: the downloaded lists, stored gzip-compressed to save flash space and kept to build
+    the engine again without the network;
   - `engine.bin`.
 - At start it checks the 32-byte header fingerprint of `engine.bin` before loading the Public Suffix List
   or reading the body; when its fingerprint (the compiler version and the files of the enabled lists) fits,
