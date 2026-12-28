@@ -1,5 +1,7 @@
 package com.simplesoftware.browser.adblock.engine
 
+import java.nio.IntBuffer
+
 /**
  * An index of filters: the filters found by the 32-bit hash of a host ([hostKeys]) or of a token
  * ([tokenKeys]), plus the bucket of filters without either ([noTokenBucket]), which every request checks.
@@ -8,14 +10,16 @@ package com.simplesoftware.browser.adblock.engine
  * `-(id + 1)` for a key of a single filter (most keys), or `bucket + 1` for a key of several: bucket b is
  * `bucketFilters[bucketStarts[b] until bucketStarts[b + 1]]`.
  * Host keys are only hashes: the engine compares the host of the filter itself.
+ *
+ * Read-only access uses absolute [IntBuffer.get] so lookups never mutate buffer positions across threads.
  */
 internal class IndexTable(
-    val hostKeys: IntArray,
-    val hostSlots: IntArray,
-    val tokenKeys: IntArray,
-    val tokenSlots: IntArray,
-    val bucketStarts: IntArray,
-    val bucketFilters: IntArray,
+    val hostKeys: IntBuffer,
+    val hostSlots: IntBuffer,
+    val tokenKeys: IntBuffer,
+    val tokenSlots: IntBuffer,
+    val bucketStarts: IntBuffer,
+    val bucketFilters: IntBuffer,
     val noTokenBucket: Int,
     /** The number of filters in the table */
     val filterCount: Int,
@@ -25,55 +29,63 @@ internal class IndexTable(
 
     fun tokenSlot(hash: Int): Int = find(tokenKeys, tokenSlots, hash)
 
-    private fun find(keys: IntArray, slots: IntArray, hash: Int): Int {
-        val size = slots.size
+    private fun find(keys: IntBuffer, slots: IntBuffer, hash: Int): Int {
+        val size = slots.capacity()
         if (size == 0) return 0
         var i = (hash and Int.MAX_VALUE) % size
         while (true) {
-            val value = slots[i]
-            if (value == 0 || keys[i] == hash) return value
+            val value = slots.get(i)
+            if (value == 0 || keys.get(i) == hash) return value
             i++
             if (i == size) i = 0
         }
     }
 
-    val noTokenSize: Int get() = if (noTokenBucket < 0) 0 else bucketStarts[noTokenBucket + 1] - bucketStarts[noTokenBucket]
+    val noTokenSize: Int
+        get() = if (noTokenBucket < 0) 0 else bucketStarts.get(noTokenBucket + 1) - bucketStarts.get(noTokenBucket)
 
-    fun arrays(): List<IntArray> = listOf(hostKeys, hostSlots, tokenKeys, tokenSlots, bucketStarts, bucketFilters,
-        intArrayOf(noTokenBucket, filterCount))
+    fun buffers(): List<IntBuffer> = listOf(hostKeys, hostSlots, tokenKeys, tokenSlots, bucketStarts, bucketFilters,
+        IntBuffer.wrap(intArrayOf(noTokenBucket, filterCount)))
 
     companion object {
-        /** From the arrays of [arrays], in their order */
-        fun of(arrays: List<Any>): IndexTable {
-            val info = arrays[6] as IntArray
-            return IndexTable(arrays[0] as IntArray, arrays[1] as IntArray, arrays[2] as IntArray, arrays[3] as IntArray,
-                arrays[4] as IntArray, arrays[5] as IntArray, info[0], info[1])
+        /** From the buffers of [buffers], in their order */
+        fun of(buffers: List<Any>): IndexTable {
+            val info = buffers[6] as IntBuffer
+            return IndexTable(buffers[0] as IntBuffer, buffers[1] as IntBuffer, buffers[2] as IntBuffer,
+                buffers[3] as IntBuffer, buffers[4] as IntBuffer, buffers[5] as IntBuffer, info.get(0), info.get(1))
         }
 
         /**
          * Builds the table of the filters [hostKeyed] (filter ids by the hash of their host), [tokenKeyed] (by the hash
          * of their token) and [unkeyed]
          */
-        fun build(hostKeyed: Map<Int, IntArray>, tokenKeyed: Map<Int, IntArray>, unkeyed: IntArray): IndexTable {
+        fun build(hostKeyed: Map<Int, IntList>, tokenKeyed: Map<Int, IntList>, unkeyed: IntArray): IndexTable {
             val starts = IntList(64)
             val filters = IntList(256)
+            fun addBucket(ids: IntList): Int {
+                starts.add(filters.size)
+                val arr = ids.array
+                for (i in 0 until ids.size) filters.add(arr[i])
+                return starts.size - 1
+            }
             fun addBucket(ids: IntArray): Int {
                 starts.add(filters.size)
                 for (id in ids) filters.add(id)
                 return starts.size - 1
             }
-            fun slotValue(ids: IntArray) = if (ids.size == 1) -(ids[0] + 1) else addBucket(ids) + 1
+            fun slotValue(ids: IntList) = if (ids.size == 1) -(ids[0] + 1) else addBucket(ids) + 1
 
             val (hostKeys, hostSlots) = fill(hostKeyed, ::slotValue)
             val (tokenKeys, tokenSlots) = fill(tokenKeyed, ::slotValue)
             val noTokenBucket = if (unkeyed.isEmpty()) -1 else addBucket(unkeyed)
             starts.add(filters.size)
             val count = hostKeyed.values.sumOf { it.size } + tokenKeyed.values.sumOf { it.size } + unkeyed.size
-            return IndexTable(hostKeys, hostSlots, tokenKeys, tokenSlots, starts.toArray(), filters.toArray(),
+            return IndexTable(IntBuffer.wrap(hostKeys), IntBuffer.wrap(hostSlots), IntBuffer.wrap(tokenKeys),
+                IntBuffer.wrap(tokenSlots), IntBuffer.wrap(starts.toArray()), IntBuffer.wrap(filters.toArray()),
                 noTokenBucket, count)
         }
 
-        private fun fill(keyed: Map<Int, IntArray>, slotValue: (IntArray) -> Int): Pair<IntArray, IntArray> {
+        private fun fill(keyed: Map<Int, IntList>, slotValue: (IntList) -> Int): Pair<IntArray, IntArray> {
             if (keyed.isEmpty()) return IntArray(0) to IntArray(0)
             val size = keyed.size + keyed.size / 2 + 1
             val keys = IntArray(size)

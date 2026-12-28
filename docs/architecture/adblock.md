@@ -61,8 +61,12 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
 ### Engine file
 
 - `engine/EngineFile` writes the engine atomically (temporary file, fsync, rename) with a header: magic,
-  `FORMAT_VERSION`, the fingerprint of the lists, and the CRC32 of the body. `read(file)` streams the body
-  with a fixed scratch buffer and incremental CRC32 to avoid allocating a full-file copy during startup;
+  `FORMAT_VERSION`, the fingerprint of the lists, and the CRC32 of the body. `read(file)` maps the file
+  read-only with `FileChannel.MapMode.READ_ONLY`, validates the header and streaming CRC32 through a fixed
+  scratch buffer (for `minSdk 24`, since `CRC32.update(ByteBuffer)` requires API 26), and slices
+  little-endian `ByteBuffer`/`IntBuffer`/`LongBuffer` views directly over the mapping with no section
+  copies onto the Java heap; `read(bytes)` wraps the array in a little-endian `ByteBuffer` and shares the
+  same slicing path. All buffer reads use absolute indices so lookups never mutate positions across threads.
   `readHeader(file)` validates magic and version from only the 32-byte header.
 - A file of another version, damaged or truncated raises `AdblockFormatException`.
 - **Raise `FORMAT_VERSION` whenever what is written changes.**

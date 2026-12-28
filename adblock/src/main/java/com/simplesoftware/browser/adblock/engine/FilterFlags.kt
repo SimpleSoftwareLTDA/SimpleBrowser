@@ -83,5 +83,130 @@ internal class ByteList(capacity: Int = 64 * 1024) {
         array[size++] = value
     }
 
+    fun addAll(values: ByteArray) {
+        if (values.isEmpty()) return
+        val needed = size + values.size
+        require(needed >= 0) { "ByteList overflow" }
+        if (needed > array.size) {
+            var newCap = maxOf(array.size, 1)
+            while (newCap in 1 until needed) {
+                val next = newCap shl 1
+                newCap = if (next > newCap) next else needed
+            }
+            array = array.copyOf(newCap)
+        }
+        values.copyInto(array, size)
+        size = needed
+    }
+
     fun toArray(): ByteArray = array.copyOf(size)
+}
+
+/**
+ * Primitive open-addressing int-to-int hash map (linear probing, no boxing) for the compiler.
+ * Supports arbitrary keys and values, including 0 and negative values.
+ */
+internal class IntIntMap(initialCapacity: Int = 1024) {
+    private var keys: IntArray
+    private var values: IntArray
+    private var occupied: BooleanArray
+    private var threshold: Int
+    var size = 0
+        private set
+
+    init {
+        val capacity = tableSizeFor(initialCapacity)
+        keys = IntArray(capacity)
+        values = IntArray(capacity)
+        occupied = BooleanArray(capacity)
+        threshold = capacity - (capacity ushr 2)
+    }
+
+    fun get(key: Int, defaultValue: Int = 0): Int {
+        val mask = keys.size - 1
+        var i = indexFor(key, mask)
+        while (occupied[i]) {
+            if (keys[i] == key) return values[i]
+            i = (i + 1) and mask
+        }
+        return defaultValue
+    }
+
+    fun put(key: Int, value: Int) {
+        val mask = keys.size - 1
+        var i = indexFor(key, mask)
+        while (occupied[i]) {
+            if (keys[i] == key) {
+                values[i] = value
+                return
+            }
+            i = (i + 1) and mask
+        }
+        occupied[i] = true
+        keys[i] = key
+        values[i] = value
+        size++
+        if (size >= threshold) resize()
+    }
+
+    fun increment(key: Int): Int {
+        val mask = keys.size - 1
+        var i = indexFor(key, mask)
+        while (occupied[i]) {
+            if (keys[i] == key) {
+                val next = values[i] + 1
+                values[i] = next
+                return next
+            }
+            i = (i + 1) and mask
+        }
+        occupied[i] = true
+        keys[i] = key
+        values[i] = 1
+        size++
+        if (size >= threshold) resize()
+        return 1
+    }
+
+    private fun resize() {
+        val oldKeys = keys
+        val oldValues = values
+        val oldOccupied = occupied
+        val newCapacity = oldKeys.size shl 1
+        check(newCapacity > oldKeys.size) { "IntIntMap overflow" }
+        val newKeys = IntArray(newCapacity)
+        val newValues = IntArray(newCapacity)
+        val newOccupied = BooleanArray(newCapacity)
+        val mask = newCapacity - 1
+        for (oldIndex in oldKeys.indices) {
+            if (!oldOccupied[oldIndex]) continue
+            val key = oldKeys[oldIndex]
+            var i = indexFor(key, mask)
+            while (newOccupied[i]) i = (i + 1) and mask
+            newOccupied[i] = true
+            newKeys[i] = key
+            newValues[i] = oldValues[oldIndex]
+        }
+        keys = newKeys
+        values = newValues
+        occupied = newOccupied
+        threshold = newCapacity - (newCapacity ushr 2)
+    }
+
+    private fun indexFor(key: Int, mask: Int): Int {
+        val h = key * -1640531527
+        return (h xor (h ushr 16)) and mask
+    }
+
+    private companion object {
+        fun tableSizeFor(requested: Int): Int {
+            var n = maxOf(requested, 16) - 1
+            n = n or (n ushr 1)
+            n = n or (n ushr 2)
+            n = n or (n ushr 4)
+            n = n or (n ushr 8)
+            n = n or (n ushr 16)
+            return if (n < 0) 1 shl 30 else n + 1
+        }
+    }
 }

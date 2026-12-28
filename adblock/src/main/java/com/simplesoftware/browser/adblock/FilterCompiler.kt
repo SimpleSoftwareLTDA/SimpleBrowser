@@ -4,6 +4,7 @@ import com.simplesoftware.browser.adblock.engine.ByteList
 import com.simplesoftware.browser.adblock.engine.FilterFlags
 import com.simplesoftware.browser.adblock.engine.Hashing
 import com.simplesoftware.browser.adblock.engine.IndexTable
+import com.simplesoftware.browser.adblock.engine.IntIntMap
 import com.simplesoftware.browser.adblock.engine.IntList
 import com.simplesoftware.browser.adblock.engine.LongList
 import com.simplesoftware.browser.adblock.engine.RegexLiterals
@@ -15,6 +16,10 @@ import com.simplesoftware.browser.adblock.parser.FilterParser
 import com.simplesoftware.browser.adblock.parser.NetworkFilter
 import com.simplesoftware.browser.adblock.parser.ParseStats
 import com.simplesoftware.browser.adblock.psl.PublicSuffixList
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.IntBuffer
+import java.nio.LongBuffer
 
 /**
  * Compiles filter lists into a [FilterEngine]. The filters are kept in flat arrays as they come (no object
@@ -33,15 +38,15 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
     private val domainRefs = IntList()
     private val pool = ByteList()
     /** The candidate tokens of filter i are `tokens[tokenStarts[i] until tokenStarts[i + 1]]` */
-    private val tokenStarts = IntList()
-    private val tokens = IntList()
+    private var tokenStarts: IntList? = IntList()
+    private var tokens: IntList? = IntList()
     /** Where each candidate token starts in its pattern ([FilterFlags.TOKEN_OFFSET_UNKNOWN] after a `*`) */
-    private val tokenOffsets = IntList()
+    private var tokenOffsets: IntList? = IntList()
     /** In how many filters each token is a candidate */
-    private val tokenCounts = HashMap<Int, Int>()
+    private var tokenCounts: IntIntMap? = IntIntMap()
     private val domainHashes = LongList()
     private val domainLists = IntList()
-    private val domainListIds = HashMap<String, Int>()
+    private var domainListIds: HashMap<String, Int>? = HashMap()
     /** For each regex filter (in the order of ids): the offset and length of its required literal in the pool */
     private val regexLiteralRefs = IntList(64)
     private val texts = if (keepTexts) ArrayList<String>() else null
@@ -85,18 +90,24 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
 
         val bytes = pattern.toByteArray(Charsets.UTF_8)
         patternOffsets.add(pool.size)
-        for (b in bytes) pool.add(b)
+        pool.addAll(bytes)
         patternLengths.add(bytes.size)
         if (filter.isRegex) {
             //checked before the regular expression, which is slow on Android (ICU through JNI)
             val literal = RegexLiterals.required(pattern)?.let { if (filter.matchCase) it else it.lowercase() }
             regexLiteralRefs.add(pool.size)
-            val literalBytes = literal?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
-            for (b in literalBytes) pool.add(b)
-            regexLiteralRefs.add(literalBytes.size)
+            val literalBytes = literal?.toByteArray(Charsets.UTF_8)
+            if (literalBytes != null) {
+                pool.addAll(literalBytes)
+                regexLiteralRefs.add(literalBytes.size)
+            } else {
+                regexLiteralRefs.add(0)
+            }
         }
         domainRefs.add(filter.domains?.let(::domainList) ?: -1)
 
+        val tokenStarts = checkNotNull(tokenStarts) { "FilterCompiler already built" }
+        val tokens = checkNotNull(tokens) { "FilterCompiler already built" }
         tokenStarts.add(tokens.size)
         if (!filter.isHostOnly && !filter.isRegex) {
             addTokens(pattern.lowercase(), filter.anchorStart || filter.anchorHost, filter.anchorEnd)
@@ -109,6 +120,9 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
      * neither `*` nor an unanchored end of the pattern touches
      */
     private fun addTokens(pattern: String, anchoredStart: Boolean, anchoredEnd: Boolean) {
+        val tokens = checkNotNull(tokens) { "FilterCompiler already built" }
+        val tokenOffsets = checkNotNull(tokenOffsets) { "FilterCompiler already built" }
+        val tokenCounts = checkNotNull(tokenCounts) { "FilterCompiler already built" }
         var i = 0
         var added = 0
         var afterStar = false
@@ -126,7 +140,7 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
                 val hash = Hashing.token(pattern, i, j)
                 tokens.add(hash)
                 tokenOffsets.add(if (afterStar || i >= FilterFlags.TOKEN_OFFSET_UNKNOWN) FilterFlags.TOKEN_OFFSET_UNKNOWN else i)
-                tokenCounts[hash] = (tokenCounts[hash] ?: 0) + 1
+                tokenCounts.increment(hash)
                 added++
             }
             i = j
@@ -134,19 +148,27 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
     }
 
     /** The offset of the [domains] in the domain lists, the same for equal lists */
-    private fun domainList(domains: DomainList): Int = domainListIds.getOrPut(domains.toString()) {
-        val offset = domainLists.size
-        for (part in listOf(domains.include, domains.exclude)) {
-            val start = domainHashes.size
-            for (hash in part.map { Hashing.domain(it) }.distinct().sorted()) domainHashes.add(hash)
-            domainLists.add(start)
-            domainLists.add(domainHashes.size - start)
+    private fun domainList(domains: DomainList): Int {
+        val domainListIds = checkNotNull(domainListIds) { "FilterCompiler already built" }
+        return domainListIds.getOrPut(domains.toString()) {
+            val offset = domainLists.size
+            for (part in listOf(domains.include, domains.exclude)) {
+                val start = domainHashes.size
+                for (hash in part.map { Hashing.domain(it) }.distinct().sorted()) domainHashes.add(hash)
+                domainLists.add(start)
+                domainLists.add(domainHashes.size - start)
+            }
+            offset
         }
-        offset
     }
 
     /** Builds the engine; the compiler should not be used after it */
     fun build(psl: PublicSuffixList, fingerprint: Long = 0): FilterEngine {
+        val tokenStarts = checkNotNull(tokenStarts) { "FilterCompiler already built" }
+        val tokens = checkNotNull(tokens) { "FilterCompiler already built" }
+        val tokenOffsets = checkNotNull(tokenOffsets) { "FilterCompiler already built" }
+        val tokenCounts = checkNotNull(tokenCounts) { "FilterCompiler already built" }
+        domainListIds = null
         tokenStarts.add(tokens.size)
         val n = flags.size
         val poolBytes = pool.toArray()
@@ -155,9 +177,15 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
         val lengths = patternLengths.toArray()
 
         //the members of each table, keyed by host, by token or by nothing
-        val hostKeyed = Array(Tables.COUNT) { HashMap<Int, IntList>() }
-        val tokenKeyed = Array(Tables.COUNT) { HashMap<Int, IntList>() }
-        val unkeyed = Array(Tables.COUNT) { IntList(256) }
+        val hostKeyed = arrayOfNulls<HashMap<Int, IntList>>(Tables.COUNT).also {
+            for (t in it.indices) it[t] = HashMap()
+        }
+        val tokenKeyed = arrayOfNulls<HashMap<Int, IntList>>(Tables.COUNT).also {
+            for (t in it.indices) it[t] = HashMap()
+        }
+        val unkeyed = arrayOfNulls<IntList>(Tables.COUNT).also {
+            for (t in it.indices) it[t] = IntList(256)
+        }
         val regexIds = IntList(256)
         for (id in 0 until n) {
             val f = flagArray[id]
@@ -169,7 +197,7 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
                 hostHash = Hashing.host(host, 0, host.length)
                 KEY_HOST
             } else {
-                val best = bestToken(id)
+                val best = bestToken(id, tokenStarts, tokens, tokenCounts)
                 if (best < 0) KEY_NONE else {
                     token = tokens[best]
                     flagArray[id] = flagArray[id] and (FilterFlags.TOKEN_OFFSET_UNKNOWN shl FilterFlags.TOKEN_OFFSET_SHIFT).inv() or
@@ -179,20 +207,38 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
             }
             for (table in tablesOf(f)) {
                 when (kind) {
-                    KEY_HOST -> hostKeyed[table].getOrPut(hostHash) { IntList(2) }.add(id)
-                    KEY_TOKEN -> tokenKeyed[table].getOrPut(token) { IntList(2) }.add(id)
-                    else -> unkeyed[table].add(id)
+                    KEY_HOST -> hostKeyed[table]!!.getOrPut(hostHash) { IntList(2) }.add(id)
+                    KEY_TOKEN -> tokenKeyed[table]!!.getOrPut(token) { IntList(2) }.add(id)
+                    else -> unkeyed[table]!!.add(id)
                 }
             }
         }
+        //release token selection structures before allocating final IndexTables and CosmeticIndex
+        this.tokenCounts = null
+        this.tokenStarts = null
+        this.tokens = null
+        this.tokenOffsets = null
         val tables = Array(Tables.COUNT) { t ->
-            IndexTable.build(hostKeyed[t].mapValues { it.value.toArray() }, tokenKeyed[t].mapValues { it.value.toArray() },
-                unkeyed[t].toArray())
+            val hosts = hostKeyed[t]!!
+            val toks = tokenKeyed[t]!!
+            val un = unkeyed[t]!!
+            val built = IndexTable.build(hosts, toks, un.toArray())
+            hostKeyed[t] = null
+            tokenKeyed[t] = null
+            unkeyed[t] = null
+            built
         }
         return FilterEngine(
-            flags = flagArray, patternOffsets = offsets, patternLengths = lengths, domainRefs = domainRefs.toArray(),
-            pool = poolBytes, domainLists = domainLists.toArray(), domainHashes = domainHashes.toArray(),
-            regexIds = regexIds.toArray(), regexLiterals = regexLiteralRefs.toArray(), tables = tables, psl = psl,
+            flags = IntBuffer.wrap(flagArray),
+            patternOffsets = IntBuffer.wrap(offsets),
+            patternLengths = IntBuffer.wrap(lengths),
+            domainRefs = IntBuffer.wrap(domainRefs.toArray()),
+            pool = ByteBuffer.wrap(poolBytes).order(ByteOrder.LITTLE_ENDIAN),
+            domainLists = IntBuffer.wrap(domainLists.toArray()),
+            domainHashes = LongBuffer.wrap(domainHashes.toArray()),
+            regexIds = IntBuffer.wrap(regexIds.toArray()),
+            regexLiterals = IntBuffer.wrap(regexLiteralRefs.toArray()),
+            tables = tables, psl = psl,
             pageBlockingFilters = (0 until n).count {
                 val f = flagArray[it]
                 f and FilterFlags.EXCEPTION == 0 && f and ResourceType.DOCUMENT != 0
@@ -203,12 +249,12 @@ class FilterCompiler(private val keepTexts: Boolean = false) {
     }
 
     /** The index in [tokens] of the candidate of the filter that is in the fewest filters; -1 if none */
-    private fun bestToken(id: Int): Int {
+    private fun bestToken(id: Int, tokenStarts: IntList, tokens: IntList, tokenCounts: IntIntMap): Int {
         var best = -1
         var bestScore = Int.MAX_VALUE
         for (i in tokenStarts[id] until tokenStarts[id + 1]) {
             val hash = tokens[i]
-            val score = (tokenCounts[hash] ?: 0) + (if (hash in COMMON_URL_TOKENS) COMMON_TOKEN_PENALTY else 0)
+            val score = tokenCounts.get(hash) + (if (hash in COMMON_URL_TOKENS) COMMON_TOKEN_PENALTY else 0)
             if (score < bestScore) {
                 bestScore = score
                 best = i

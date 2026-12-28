@@ -9,6 +9,9 @@ import com.simplesoftware.browser.adblock.engine.PatternMatcher
 import com.simplesoftware.browser.adblock.engine.Tables
 import com.simplesoftware.browser.adblock.psl.PublicSuffixList
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.IntBuffer
+import java.nio.LongBuffer
 import java.util.concurrent.atomic.AtomicReferenceArray
 import java.util.regex.Pattern
 
@@ -22,31 +25,31 @@ object MatchResult {
 }
 
 /**
- * The compiled filters of the lists ([FilterCompiler]): request filters in flat arrays and a string pool,
+ * The compiled filters of the lists ([FilterCompiler]): request filters in flat buffers and a string pool,
  * found through indexes by host and by the rarest token of each filter.
  *
  * Immutable and thread-safe: the engines of WebView ask from several threads at once, and a new engine
- * replaces this one by a plain write of a reference. Checks allocate nothing but the lowercase url (and what
- * a regular expression needs).
+ * replaces this one by a plain write of a reference. All buffer reads use absolute indices so positions are
+ * never mutated. Checks allocate nothing but the lowercase url (and what a regular expression needs).
  */
 class FilterEngine internal constructor(
-    private val flags: IntArray,
-    private val patternOffsets: IntArray,
-    private val patternLengths: IntArray,
+    private val flags: IntBuffer,
+    private val patternOffsets: IntBuffer,
+    private val patternLengths: IntBuffer,
     /** The offset of the domain list of each filter in [domainLists], -1 for none */
-    private val domainRefs: IntArray,
-    private val pool: ByteArray,
+    private val domainRefs: IntBuffer,
+    private val pool: ByteBuffer,
     /** Per list: the start and size of its included domains, the start and size of its excluded ones in [domainHashes] */
-    private val domainLists: IntArray,
+    private val domainLists: IntBuffer,
     /** Sorted within each part of each list */
-    private val domainHashes: LongArray,
+    private val domainHashes: LongBuffer,
     /** The ids of the regex filters, sorted: the index of a filter here is its slot in [regexes] */
-    private val regexIds: IntArray,
+    private val regexIds: IntBuffer,
     /**
      * For each regex filter: the offset and the length in [pool] of a literal every match contains (length 0:
      * none), checked first: regular expressions are slow on Android (ICU through JNI)
      */
-    private val regexLiterals: IntArray,
+    private val regexLiterals: IntBuffer,
     private val tables: Array<IndexTable>,
     private val psl: PublicSuffixList,
     /** Blocking filters for pages themselves (`$document`) */
@@ -57,25 +60,45 @@ class FilterEngine internal constructor(
     val createdAt: Long,
     private val texts: Array<String>?,
 ) {
-    private val regexes = AtomicReferenceArray<Pattern>(regexIds.size)
+    private val regexes = AtomicReferenceArray<Pattern>(regexIds.capacity())
     private val scratch = object : ThreadLocal<Scratch>() {
         override fun initialValue() = Scratch()
     }
 
-    val filterCount: Int get() = flags.size
+    val filterCount: Int get() = flags.capacity()
 
     /** Whether some filters block pages themselves: engines that can skip the check of main frames must not */
     val blocksPages: Boolean get() = pageBlockingFilters > 0
-    val regexCount: Int get() = regexIds.size
+    val regexCount: Int get() = regexIds.capacity()
 
-    /** The size of the arrays of the engine, in bytes */
+    /**
+     * Total size of the engine's backing buffers in bytes. For engines loaded via [load], these bytes reside
+     * in a read-only [java.nio.MappedByteBuffer] (clean OS page cache) rather than on the Java heap; see
+     * [mappedBytes] and [heapBufferBytes] to distinguish them.
+     */
     val memoryBytes: Long
-        get() {
-            var bytes = (flags.size + patternOffsets.size + patternLengths.size + domainRefs.size + domainLists.size +
-                    regexIds.size + regexLiterals.size) * 4L + pool.size + domainHashes.size * 8L
-            for (t in tables) for (array in t.arrays()) bytes += array.size * 4L
-            return bytes + cosmetics.memoryBytes
+        get() = bufferBytes(directFilter = null)
+
+    /** Bytes of [memoryBytes] backed by direct / memory-mapped buffers (off the Java heap). */
+    val mappedBytes: Long
+        get() = bufferBytes(directFilter = true)
+
+    /** Bytes of [memoryBytes] backed by Java heap arrays (compiled engines or [read]). */
+    val heapBufferBytes: Long
+        get() = bufferBytes(directFilter = false)
+
+    private fun bufferBytes(directFilter: Boolean?): Long {
+        fun add(buffer: Any): Long =
+            if (directFilter == null || EngineFile.isDirectBuffer(buffer) == directFilter) EngineFile.byteSize(buffer) else 0L
+        var bytes = add(flags) + add(patternOffsets) + add(patternLengths) + add(domainRefs) +
+                add(pool) + add(domainLists) + add(domainHashes) + add(regexIds) + add(regexLiterals)
+        for (t in tables) for (buffer in t.buffers()) bytes += add(buffer)
+        return bytes + when (directFilter) {
+            null -> cosmetics.memoryBytes
+            true -> cosmetics.mappedBytes
+            false -> cosmetics.heapBufferBytes
         }
+    }
 
     /** The selectors of the element hiding filters */
     val hidingSelectorCount: Int get() = cosmetics.selectorCount
@@ -114,12 +137,13 @@ class FilterEngine internal constructor(
         val suffixes = s.pageSuffixCount()
         val excepted = exceptedSelectors(s, suffixes)
         val selectors = LinkedHashSet<Int>()
+        val specificCount = c.specificKeys.capacity()
         for (i in 0 until suffixes) {
             val key = s.pageSuffixHashes[i]
             var k = c.firstIndex(c.specificKeys, key)
-            while (k < c.specificKeys.size && c.specificKeys[k] == key) {
-                val selector = c.specificSelectors[k]
-                val exclusions = c.specificExclusions[k]
+            while (k < specificCount && c.specificKeys.get(k) == key) {
+                val selector = c.specificSelectors.get(k)
+                val exclusions = c.specificExclusions.get(k)
                 if ((exclusions < 0 || domainsMatch(s, exclusions)) && (excepted == null || selector !in excepted)) {
                     selectors += selector
                 }
@@ -127,17 +151,25 @@ class FilterEngine internal constructor(
             }
         }
         if (!generic) return HidingStyles(css(selectors), false)
+        val highCount = c.highSelectors.capacity()
         if (excepted == null) {
             //the selectors without exclusions are the same on every page
-            for (k in c.highSelectors.indices) {
-                if (c.highExclusions[k] >= 0 && domainsMatch(s, c.highExclusions[k])) selectors += c.highSelectors[k]
+            for (k in 0 until highCount) {
+                val exclusions = c.highExclusions.get(k)
+                if (exclusions >= 0 && domainsMatch(s, exclusions)) selectors += c.highSelectors.get(k)
             }
-            val common = highCss ?: css(c.highSelectors.filterIndexed { k, _ -> c.highExclusions[k] < 0 }).also { highCss = it }
+            val common = highCss ?: css(
+                ArrayList<Int>().apply {
+                    for (k in 0 until highCount) {
+                        if (c.highExclusions.get(k) < 0) add(c.highSelectors.get(k))
+                    }
+                }
+            ).also { highCss = it }
             return HidingStyles(common + css(selectors), c.hasGeneric)
         }
-        for (k in c.highSelectors.indices) {
-            val selector = c.highSelectors[k]
-            val exclusions = c.highExclusions[k]
+        for (k in 0 until highCount) {
+            val selector = c.highSelectors.get(k)
+            val exclusions = c.highExclusions.get(k)
             if ((exclusions < 0 || domainsMatch(s, exclusions)) && selector !in excepted) selectors += selector
         }
         return HidingStyles(css(selectors), c.hasGeneric)
@@ -151,11 +183,12 @@ class FilterEngine internal constructor(
         if (!c.hasGeneric) return ""
         val excepted = exceptedSelectors(s, s.pageSuffixCount())
         val selectors = LinkedHashSet<Int>()
+        val genericCount = c.genericKeys.capacity()
         fun addFor(key: Long) {
             var k = c.firstIndex(c.genericKeys, key)
-            while (k < c.genericKeys.size && c.genericKeys[k] == key) {
-                val selector = c.genericSelectors[k]
-                val exclusions = c.genericExclusions[k]
+            while (k < genericCount && c.genericKeys.get(k) == key) {
+                val selector = c.genericSelectors.get(k)
+                val exclusions = c.genericExclusions.get(k)
                 if ((exclusions < 0 || domainsMatch(s, exclusions)) && (excepted == null || selector !in excepted)) {
                     selectors += selector
                 }
@@ -170,14 +203,15 @@ class FilterEngine internal constructor(
     /** The selectors not hidden on the page (`domain#@#selector`); null if none */
     private fun exceptedSelectors(s: Scratch, suffixes: Int): Set<Int>? {
         val c = cosmetics
-        if (c.exceptionKeys.isEmpty()) return null
+        val exceptionCount = c.exceptionKeys.capacity()
+        if (exceptionCount == 0) return null
         var excepted: HashSet<Int>? = null
         for (i in 0 until suffixes) {
             val key = s.pageSuffixHashes[i]
             var k = c.firstIndex(c.exceptionKeys, key)
-            while (k < c.exceptionKeys.size && c.exceptionKeys[k] == key) {
+            while (k < exceptionCount && c.exceptionKeys.get(k) == key) {
                 if (excepted == null) excepted = HashSet()
-                excepted += c.exceptionSelectors[k]
+                excepted += c.exceptionSelectors.get(k)
                 k++
             }
         }
@@ -243,7 +277,7 @@ class FilterEngine internal constructor(
             pageExceptions(s.page, pageUrl, pageHost) and ResourceType.DOCUMENT != 0) {
             return PAGE_EXCEPTION
         }
-        if (flags[block] and FilterFlags.IMPORTANT != 0) return block
+        if (flags.get(block) and FilterFlags.IMPORTANT != 0) return block
         val allow = find(s, tables[Tables.ALLOW], types)
         if (allow < 0) return block
         //an important filter overrides the exception
@@ -274,7 +308,7 @@ class FilterEngine internal constructor(
         s.prepare(pageUrl, pageHost, pageHost)
         var result = 0
         forEachCandidate(s, tables[Tables.PAGE]) { id, position ->
-            val f = flags[id]
+            val f = flags.get(id)
             if (checkOptions(s, id, f) && matchesPattern(s, id, f, position)) {
                 if (f and ResourceType.DOCUMENT != 0) result = result or ResourceType.DOCUMENT
                 if (f and FilterFlags.ELEMHIDE != 0) result = result or ELEMHIDE
@@ -290,7 +324,7 @@ class FilterEngine internal constructor(
 
     private fun resultOf(id: Int): Int = when {
         id == PAGE_EXCEPTION -> MatchResult.ALLOW
-        flags[id] and FilterFlags.EXCEPTION != 0 -> MatchResult.ALLOW
+        flags.get(id) and FilterFlags.EXCEPTION != 0 -> MatchResult.ALLOW
         else -> MatchResult.BLOCK
     }
 
@@ -299,7 +333,7 @@ class FilterEngine internal constructor(
         if (table.filterCount == 0) return -1
         var found = -1
         forEachCandidate(s, table) { id, position ->
-            val f = flags[id]
+            val f = flags.get(id)
             if (f and types and FilterFlags.TYPES != 0 && checkOptions(s, id, f) && matchesPattern(s, id, f, position)) {
                 found = id
                 true
@@ -326,8 +360,8 @@ class FilterEngine internal constructor(
                 val id = -slot - 1
                 if (hostEquals(id, s.host, from) && check(id, -1)) return
             } else {
-                for (k in starts[slot - 1] until starts[slot]) {
-                    val id = filters[k]
+                for (k in starts.get(slot - 1) until starts.get(slot)) {
+                    val id = filters.get(k)
                     if (hostEquals(id, s.host, from) && check(id, -1)) return
                 }
             }
@@ -339,20 +373,20 @@ class FilterEngine internal constructor(
             if (slot < 0) {
                 if (check(-slot - 1, position)) return
             } else {
-                for (k in starts[slot - 1] until starts[slot]) if (check(filters[k], position)) return
+                for (k in starts.get(slot - 1) until starts.get(slot)) if (check(filters.get(k), position)) return
             }
         }
         val noToken = table.noTokenBucket
         if (noToken >= 0) {
-            for (k in starts[noToken] until starts[noToken + 1]) if (check(filters[k], -1)) return
+            for (k in starts.get(noToken) until starts.get(noToken + 1)) if (check(filters.get(k), -1)) return
         }
     }
 
     private fun hostEquals(id: Int, host: String, from: Int): Boolean {
-        val off = patternOffsets[id]
-        val len = patternLengths[id]
+        val off = patternOffsets.get(id)
+        val len = patternLengths.get(id)
         if (host.length - from != len) return false
-        for (i in 0 until len) if (pool[off + i].toInt() != host[from + i].code) return false
+        for (i in 0 until len) if (pool.get(off + i).toInt() != host[from + i].code) return false
         return true
     }
 
@@ -364,7 +398,7 @@ class FilterEngine internal constructor(
             if (f and FilterFlags.THIRD_PARTY != 0 && !thirdParty) return false
             if (f and FilterFlags.FIRST_PARTY != 0 && thirdParty) return false
         }
-        val domains = domainRefs[id]
+        val domains = domainRefs.get(id)
         return domains < 0 || domainsMatch(s, domains)
     }
 
@@ -373,10 +407,10 @@ class FilterEngine internal constructor(
      * (`domain=example.com|~sub.example.com`), and a list of only excluded domains applies elsewhere
      */
     private fun domainsMatch(s: Scratch, list: Int): Boolean {
-        val includeStart = domainLists[list]
-        val includeCount = domainLists[list + 1]
-        val excludeStart = domainLists[list + 2]
-        val excludeCount = domainLists[list + 3]
+        val includeStart = domainLists.get(list)
+        val includeCount = domainLists.get(list + 1)
+        val excludeStart = domainLists.get(list + 2)
+        val excludeCount = domainLists.get(list + 3)
         val count = s.pageSuffixCount()
         for (i in 0 until count) {
             val hash = s.pageSuffixHashes[i]
@@ -386,8 +420,35 @@ class FilterEngine internal constructor(
         return includeCount == 0
     }
 
-    private fun contains(start: Int, count: Int, hash: Long): Boolean =
-        java.util.Arrays.binarySearch(domainHashes, start, start + count, hash) >= 0
+    private fun contains(start: Int, count: Int, hash: Long): Boolean {
+        var low = start
+        var high = start + count - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val midVal = domainHashes.get(mid)
+            when {
+                midVal < hash -> low = mid + 1
+                midVal > hash -> high = mid - 1
+                else -> return true
+            }
+        }
+        return false
+    }
+
+    private fun binarySearch(buffer: IntBuffer, key: Int): Int {
+        var low = 0
+        var high = buffer.capacity() - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val midVal = buffer.get(mid)
+            when {
+                midVal < key -> low = mid + 1
+                midVal > key -> high = mid - 1
+                else -> return mid
+            }
+        }
+        return -(low + 1)
+    }
 
     /** [position]: where the url has the token the filter was found by, -1 if not found by a token */
     private fun matchesPattern(s: Scratch, id: Int, f: Int, position: Int): Boolean {
@@ -396,26 +457,32 @@ class FilterEngine internal constructor(
         val offset = FilterFlags.tokenOffset(f)
         if (position >= 0 && offset != FilterFlags.TOKEN_OFFSET_UNKNOWN) {
             //the pattern can only start that far before the token
-            return PatternMatcher.matchesAt(url, position - offset, pool, patternOffsets[id], patternLengths[id],
+            return PatternMatcher.matchesAt(url, position - offset, pool, patternOffsets.get(id), patternLengths.get(id),
                 f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
                 f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
         }
-        return PatternMatcher.matches(url, pool, patternOffsets[id], patternLengths[id],
+        return PatternMatcher.matches(url, pool, patternOffsets.get(id), patternLengths.get(id),
             f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
             f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
     }
 
     private fun matchesRegex(s: Scratch, id: Int, f: Int): Boolean {
         if (s.originalUrl.length > MAX_REGEX_URL_LENGTH) return false
-        val slot = java.util.Arrays.binarySearch(regexIds, id)
-        val literalLength = regexLiterals[slot * 2 + 1]
+        val slot = binarySearch(regexIds, id)
+        val literalLength = regexLiterals.get(slot * 2 + 1)
         if (literalLength > 0) {
             val url = if (f and FilterFlags.MATCH_CASE != 0) s.originalUrl else s.url
-            if (!containsPoolBytes(url, regexLiterals[slot * 2], literalLength)) return false
+            if (!containsPoolBytes(url, regexLiterals.get(slot * 2), literalLength)) return false
         }
         var regex = regexes.get(slot)
         if (regex == null) {
-            val source = String(pool, patternOffsets[id], patternLengths[id], Charsets.UTF_8)
+            val off = patternOffsets.get(id)
+            val len = patternLengths.get(id)
+            val bytes = ByteArray(len)
+            val dup = pool.duplicate()
+            dup.position(off)
+            dup.get(bytes)
+            val source = String(bytes, Charsets.UTF_8)
             val options = if (f and FilterFlags.MATCH_CASE != 0) 0 else Pattern.CASE_INSENSITIVE
             regex = try {
                 Pattern.compile(source, options)
@@ -429,11 +496,11 @@ class FilterEngine internal constructor(
     }
 
     private fun containsPoolBytes(url: String, off: Int, len: Int): Boolean {
-        val first = pool[off].toInt().toChar()
+        val first = pool.get(off).toInt().toChar()
         var i = url.indexOf(first)
         while (i >= 0 && i + len <= url.length) {
             var k = 1
-            while (k < len && url[i + k].code == pool[off + k].toInt()) k++
+            while (k < len && url[i + k].code == pool.get(off + k).toInt()) k++
             if (k == len) return true
             i = url.indexOf(first, i + 1)
         }
@@ -456,10 +523,10 @@ class FilterEngine internal constructor(
         sections[EngineFile.DOMAIN_HASHES] = domainHashes
         sections[EngineFile.REGEX_IDS] = regexIds
         sections[EngineFile.REGEX_LITERALS] = regexLiterals
-        sections[EngineFile.INFO] = intArrayOf(pageBlockingFilters)
-        cosmetics.arrays().forEachIndexed { i, array -> sections[EngineFile.cosmeticSection(i)] = array }
+        sections[EngineFile.INFO] = IntBuffer.wrap(intArrayOf(pageBlockingFilters))
+        cosmetics.buffers().forEachIndexed { i, buffer -> sections[EngineFile.cosmeticSection(i)] = buffer }
         for (t in tables.indices) {
-            tables[t].arrays().forEachIndexed { i, array -> sections[EngineFile.tableSection(t, i)] = array }
+            tables[t].buffers().forEachIndexed { i, buffer -> sections[EngineFile.tableSection(t, i)] = buffer }
         }
         return sections
     }
@@ -479,7 +546,8 @@ class FilterEngine internal constructor(
         fun peekFingerprint(file: File): Long = EngineFile.readHeader(file).fingerprint
 
         /**
-         * Loads an engine [writeTo] wrote using streaming reads. Throws [AdblockFormatException] for a file of
+         * Loads an engine [writeTo] wrote via a read-only [java.nio.MappedByteBuffer] with streaming CRC32
+         * validation (no section copies onto the Java heap). Throws [AdblockFormatException] for a file of
          * another format version, a damaged or a truncated one.
          */
         fun load(file: File, psl: PublicSuffixList): FilterEngine = readContent(EngineFile.read(file), psl)
@@ -493,16 +561,16 @@ class FilterEngine internal constructor(
                     IndexTable.of((0 until EngineFile.TABLE_ARRAYS).map { s.getValue(EngineFile.tableSection(t, it)) })
                 }
                 val engine = FilterEngine(
-                    flags = s.getValue(EngineFile.FLAGS) as IntArray,
-                    patternOffsets = s.getValue(EngineFile.PATTERN_OFFSETS) as IntArray,
-                    patternLengths = s.getValue(EngineFile.PATTERN_LENGTHS) as IntArray,
-                    domainRefs = s.getValue(EngineFile.DOMAIN_REFS) as IntArray,
-                    pool = s.getValue(EngineFile.POOL) as ByteArray,
-                    domainLists = s.getValue(EngineFile.DOMAIN_LISTS) as IntArray,
-                    domainHashes = s.getValue(EngineFile.DOMAIN_HASHES) as LongArray,
-                    regexIds = s.getValue(EngineFile.REGEX_IDS) as IntArray,
-                    regexLiterals = s.getValue(EngineFile.REGEX_LITERALS) as IntArray,
-                    tables = tables, psl = psl, pageBlockingFilters = (s.getValue(EngineFile.INFO) as IntArray)[0],
+                    flags = s.getValue(EngineFile.FLAGS) as IntBuffer,
+                    patternOffsets = s.getValue(EngineFile.PATTERN_OFFSETS) as IntBuffer,
+                    patternLengths = s.getValue(EngineFile.PATTERN_LENGTHS) as IntBuffer,
+                    domainRefs = s.getValue(EngineFile.DOMAIN_REFS) as IntBuffer,
+                    pool = s.getValue(EngineFile.POOL) as ByteBuffer,
+                    domainLists = s.getValue(EngineFile.DOMAIN_LISTS) as IntBuffer,
+                    domainHashes = s.getValue(EngineFile.DOMAIN_HASHES) as LongBuffer,
+                    regexIds = s.getValue(EngineFile.REGEX_IDS) as IntBuffer,
+                    regexLiterals = s.getValue(EngineFile.REGEX_LITERALS) as IntBuffer,
+                    tables = tables, psl = psl, pageBlockingFilters = (s.getValue(EngineFile.INFO) as IntBuffer).get(0),
                     cosmetics = CosmeticIndex.of((0 until CosmeticIndex.ARRAYS).map { s.getValue(EngineFile.cosmeticSection(it)) }),
                     fingerprint = content.fingerprint, createdAt = content.createdAt,
                     texts = null,
@@ -512,29 +580,29 @@ class FilterEngine internal constructor(
             } catch (e: AdblockFormatException) {
                 throw e
             } catch (e: Exception) {
-                //a missing section or an array of another type
+                //a missing section or a buffer of another type
                 throw AdblockFormatException("bad engine file: $e")
             }
         }
     }
 
     /**
-     * Checks that the arrays fit together. Only their sizes: element by element it would take most of the
+     * Checks that the buffers fit together. Only their sizes: element by element it would take most of the
      * load on a TV (a load runs once, in the interpreter of ART). The CRC of the file already guards against
      * damage; against a file of a buggy version the checks catch their exceptions ([match]).
      */
     private fun validate() {
-        val n = flags.size
+        val n = flags.capacity()
         fun check(ok: Boolean, what: String) {
             if (!ok) throw AdblockFormatException("bad engine file: $what")
         }
-        check(patternOffsets.size == n && patternLengths.size == n && domainRefs.size == n, "filter arrays")
-        check(domainLists.size % 4 == 0, "domain lists")
-        check(regexLiterals.size == regexIds.size * 2 && regexIds.size <= n, "regex")
+        check(patternOffsets.capacity() == n && patternLengths.capacity() == n && domainRefs.capacity() == n, "filter arrays")
+        check(domainLists.capacity() % 4 == 0, "domain lists")
+        check(regexLiterals.capacity() == regexIds.capacity() * 2 && regexIds.capacity() <= n, "regex")
         for (t in tables) {
-            check(t.bucketStarts.isNotEmpty() && t.bucketStarts.last() == t.bucketFilters.size, "buckets")
-            check(t.hostKeys.size == t.hostSlots.size && t.tokenKeys.size == t.tokenSlots.size, "slots")
-            check(t.noTokenBucket in -1 until t.bucketStarts.size - 1, "no-token bucket")
+            check(t.bucketStarts.capacity() > 0 && t.bucketStarts.get(t.bucketStarts.capacity() - 1) == t.bucketFilters.capacity(), "buckets")
+            check(t.hostKeys.capacity() == t.hostSlots.capacity() && t.tokenKeys.capacity() == t.tokenSlots.capacity(), "slots")
+            check(t.noTokenBucket in -1 until t.bucketStarts.capacity() - 1, "no-token bucket")
         }
     }
 
