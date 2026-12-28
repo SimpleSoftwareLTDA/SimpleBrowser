@@ -67,6 +67,7 @@ function tvBroHideElements(api, doc) {
                 seenIds.add(id);
                 ids.push(id);
             }
+            if (element.hasAttribute && !element.hasAttribute('class')) return;
             const list = element.classList;
             if (!list) return;
             for (let i = 0; i < list.length; i++) {
@@ -80,7 +81,7 @@ function tvBroHideElements(api, doc) {
 
         function noteTree(root) {
             note(root);
-            if (!root.querySelectorAll) return;
+            if (!root.firstElementChild || !root.querySelectorAll) return;
             const selector = !observingAttrs
                 ? 'iframe,frame'
                 : (api.frames ? '[id],[class],iframe,frame' : '[id],[class]');
@@ -106,7 +107,9 @@ function tvBroHideElements(api, doc) {
         }
 
         function later() {
-            if (!timer && generic && observingAttrs) timer = setTimeout(flush, BATCH_DELAY_MS);
+            if (!timer && generic && observingAttrs && (classes.length > 0 || ids.length > 0)) {
+                timer = setTimeout(flush, BATCH_DELAY_MS);
+            }
         }
 
         if (!generic && !api.frames) return;

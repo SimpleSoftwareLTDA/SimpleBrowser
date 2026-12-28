@@ -22,6 +22,7 @@ class AppEngineAdBlocker(
     override fun shouldBlock(url: Uri, type: String?, acceptHeader: String?, isMainFrame: Boolean, documentUrl: Uri?,
                              topUrl: Uri?): Boolean {
         val engine = service.engine ?: return false
+        if (isNonNetworkScheme(url.scheme)) return false
         val sitePage = if (isMainFrame) url else topUrl ?: documentUrl
         val sitePageString = sitePage?.toString()
         if (!isEnabledOn(sitePage, sitePageString)) return false
@@ -79,5 +80,15 @@ class AppEngineAdBlocker(
 
     private companion object {
         val HOME_PAGE_HOST: String? = Uri.parse(Config.HOME_PAGE_URL).host
+
+        private fun isNonNetworkScheme(scheme: String?): Boolean =
+            scheme != null && (
+                scheme.equals("data", ignoreCase = true) ||
+                scheme.equals("blob", ignoreCase = true) ||
+                scheme.equals("about", ignoreCase = true) ||
+                scheme.equals("javascript", ignoreCase = true) ||
+                scheme.equals("file", ignoreCase = true) ||
+                scheme.equals("content", ignoreCase = true)
+            )
     }
 }

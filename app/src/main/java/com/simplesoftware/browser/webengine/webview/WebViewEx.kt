@@ -94,6 +94,16 @@ open class WebViewEx(
         @Volatile
         private var genericInjects: String? = null
 
+        private fun isNonNetworkScheme(scheme: String?): Boolean =
+            scheme != null && (
+                scheme.equals("data", ignoreCase = true) ||
+                scheme.equals("blob", ignoreCase = true) ||
+                scheme.equals("about", ignoreCase = true) ||
+                scheme.equals("javascript", ignoreCase = true) ||
+                scheme.equals("file", ignoreCase = true) ||
+                scheme.equals("content", ignoreCase = true)
+            )
+
         /** Compares two SSL certificates by their DER-encoded X.509 bytes rather than their string summary. */
         internal fun certificatesEqual(a: SslCertificate?, b: SslCertificate?): Boolean {
             if (a == null || b == null) return false
@@ -435,15 +445,18 @@ open class WebViewEx(
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                val currentPageUrl = currentOriginalUrl
                 //every tab asks, also one in the background (its callbacks are not set then)
                 val blocker = WebEngineFactory.adBlocker ?: return super.shouldInterceptRequest(view, request)
+                val requestUrl = request.url
                 val isMainFrame = request.isForMainFrame
-                if (isMainFrame) requestPageUrl = request.url
-                val page = if (isMainFrame) request.url else requestPageUrl ?: currentPageUrl
-                val ad = blocker.shouldBlock(request.url, null, request.requestHeaders["Accept"], isMainFrame, page, page)
+                if (isMainFrame) requestPageUrl = requestUrl
+                if (isNonNetworkScheme(requestUrl.scheme)) return super.shouldInterceptRequest(view, request)
+                val page = if (isMainFrame) requestUrl else requestPageUrl ?: currentOriginalUrl
+                val headers = request.requestHeaders
+                val accept = headers?.get("Accept") ?: headers?.get("accept")
+                val ad = blocker.shouldBlock(requestUrl, null, accept, isMainFrame, page, page)
                 return if (ad) {
-                    uiHandler.post { callback.onBlockedAd(request.url) }
+                    uiHandler.post { callback.onBlockedAd(requestUrl) }
                     val response = WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(EMPTY_BYTES))
                     response.setStatusCodeAndReasonPhrase(403, "Blocked")
                     response
