@@ -26,12 +26,14 @@ class WebViewProfilesTest {
         AppContext.init(context, Config(context.getSharedPreferences("test.xml", 0),
             context.getSharedPreferences("credentials.xml", 0)))
         AppContext.provideConfig().incognitoMode = false
+        AppContext.provideConfig().legacyIncognitoCleanupDone = false
     }
 
     @After
     fun tearDown() {
         WebViewProfiles.resetForTests()
         AppContext.provideConfig().incognitoMode = false
+        AppContext.provideConfig().legacyIncognitoCleanupDone = false
     }
 
     @Test
@@ -81,5 +83,29 @@ class WebViewProfilesTest {
 
         assertFalse(backup.exists())
         assertEquals("normal", File(dataRoot, "app_webview/Cookies").readText())
+    }
+
+    @Test
+    fun startLegacyCleanupPersistsCompletionAndSkipsSubsequentRuns() = kotlinx.coroutines.runBlocking {
+        val dataRoot = context.filesDir.parentFile!!
+        val leftoverData = File(dataRoot, "app_webview_incognito").apply { mkdirs() }
+        File(leftoverData, "Cookies").writeText("old")
+
+        WebViewProfiles.startLegacyCleanup(context)
+        WebViewProfiles.awaitLegacyCleanup()
+        assertFalse(leftoverData.exists())
+        assertTrue(AppContext.provideConfig().legacyIncognitoCleanupDone)
+
+        // Reset in-memory state to simulate next cold start: persisted flag skips cleanup thread & file deletion
+        WebViewProfiles.resetForTests()
+        val recreated = File(dataRoot, "app_webview_incognito").apply { mkdirs() }
+        try {
+            File(recreated, "Cookies").writeText("skip")
+            WebViewProfiles.startLegacyCleanup(context)
+            WebViewProfiles.awaitLegacyCleanup()
+            assertTrue(recreated.exists())
+        } finally {
+            recreated.deleteRecursively()
+        }
     }
 }

@@ -99,6 +99,8 @@ class HomeScreenView @JvmOverloads constructor(
     private var activity: AppCompatActivity? = null
     private var compact = false
     private var currentLinks: List<HomePageLink> = emptyList()
+    private var lastRenderedMode: Config.HomePageLinksMode? = null
+    private var lastRenderedLinks: List<HomePageLink>? = null
     private var searchObserver: ValueObserver<String>? = null
     private var linksCollectionJob: Job? = null
 
@@ -151,24 +153,33 @@ class HomeScreenView @JvmOverloads constructor(
         this.callback = callback
         applyLayoutMode()
         updateEngineIcon()
-        renderLinks(controller.homePageLinks.links.value)
 
         searchObserver?.let { config.searchEngineURL.unsubscribe(it) }
         val observer: ValueObserver<String> = { updateEngineIcon() }
         searchObserver = observer
         config.searchEngineURL.subscribe(activity.lifecycle, notifyOnSubscribe = false, observer = observer)
 
-        linksCollectionJob?.cancel()
-        linksCollectionJob = activity.lifecycleScope.launch {
-            activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                controller.homePageLinks.links.collect { renderLinks(it) }
+        if (isVisible) startLinksCollection() else stopLinksCollection()
+    }
+
+    private fun startLinksCollection() {
+        val owner = activity ?: return
+        val ctrl = controller ?: return
+        if (linksCollectionJob?.isActive == true) return
+        linksCollectionJob = owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ctrl.homePageLinks.links.collect { renderLinks(it) }
             }
         }
     }
 
-    override fun onDetachedFromWindow() {
+    private fun stopLinksCollection() {
         linksCollectionJob?.cancel()
         linksCollectionJob = null
+    }
+
+    override fun onDetachedFromWindow() {
+        stopLinksCollection()
         searchObserver?.let { config.searchEngineURL.unsubscribe(it) }
         searchObserver = null
         super.onDetachedFromWindow()
@@ -182,11 +193,12 @@ class HomeScreenView @JvmOverloads constructor(
     /** Refreshes mode-dependent UI and clears stale search text whenever the home screen becomes visible. */
     fun onShown() {
         updateEngineIcon()
-        controller?.let { renderLinks(it.homePageLinks.links.value) }
         updateSearchAction()
+        startLinksCollection()
     }
 
     fun onHidden() {
+        stopLinksCollection()
         hideKeyboard()
         if (!vb.etSearch.text.isNullOrEmpty()) {
             vb.etSearch.setText("")
@@ -261,8 +273,11 @@ class HomeScreenView @JvmOverloads constructor(
     }
 
     private fun renderLinks(links: List<HomePageLink>) {
-        currentLinks = links
         val mode = config.homePageLinksMode
+        if (mode == lastRenderedMode && links == lastRenderedLinks) return
+        lastRenderedMode = mode
+        lastRenderedLinks = links
+        currentLinks = links
         val modeTitles = resources.getStringArray(R.array.home_page_links_modes)
         vb.tvSectionTitle.text = modeTitles.getOrElse(mode.ordinal) { context.getString(R.string.bookmarks) }
         val items = ArrayList<TileItem>(links.size + 1)

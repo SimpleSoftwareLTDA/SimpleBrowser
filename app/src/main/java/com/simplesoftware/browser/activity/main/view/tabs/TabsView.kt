@@ -37,6 +37,11 @@ class TabsView @JvmOverloads constructor(
   var listener: Listener? by adapter::listener
   /** The tab shown as the current one */
   private var activeTab: BrowserTab? = null
+  /** Last active tab synced into the adapter while visible */
+  private var syncedActiveTab: BrowserTab? = null
+  private var listDirty = false
+  private var selectionDirty = false
+  private val updatedTabsWhileHidden = HashSet<BrowserTab>()
 
   init {
       init()
@@ -45,7 +50,6 @@ class TabsView @JvmOverloads constructor(
   fun init() {
     if (isInEditMode) return
     controller = ActiveModelsRepository.get(BrowserController::class, context)
-    adapter.controller = controller
     vb.rvTabs.layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
     //neighbour tabs share their border
     val overlap = resources.getDimensionPixelSize(R.dimen.ds_border_hairline)
@@ -135,7 +139,9 @@ class TabsView @JvmOverloads constructor(
     if (isInEditMode) return
     controller.tabsStates.subscribe(listChangeObserver)
     controller.currentTab.subscribe(currentTabObserver)
-    vb.rvTabs.adapter = adapter
+    if (isShown) {
+      syncAdapterIfShown()
+    }
   }
 
   override fun onDetachedFromWindow() {
@@ -183,6 +189,10 @@ class TabsView @JvmOverloads constructor(
 
   /** Title or icon of the tab changed */
   fun onTabUpdated(tab: BrowserTab) {
+    if (!isShown || adapter.controller == null) {
+      updatedTabsWhileHidden += tab
+      return
+    }
     //the update is delivered asynchronously, the tab may be already closed
     val tabIndex = controller.tabsStates.indexOf(tab)
     if (tabIndex >= 0) {
@@ -214,7 +224,53 @@ class TabsView @JvmOverloads constructor(
   override fun onVisibilityChanged(changedView: View, visibility: Int) {
     super.onVisibilityChanged(changedView, visibility)
     if (visibility == View.VISIBLE && isShown && ::controller.isInitialized) {
+      syncAdapterIfShown()
       scrollToSeeCurrentTab()
+    }
+  }
+
+  private fun syncAdapterIfShown() {
+    if (!::controller.isInitialized) return
+    if (adapter.controller == null) {
+      if (controller.tabsStates.isNotEmpty() || vb.rvTabs.adapter == null) {
+        adapter.controller = controller
+      }
+      if (vb.rvTabs.adapter !== adapter) {
+        vb.rvTabs.adapter = adapter
+      }
+      listDirty = false
+      selectionDirty = false
+      updatedTabsWhileHidden.clear()
+      syncedActiveTab = activeTab
+      return
+    }
+    if (vb.rvTabs.adapter !== adapter) {
+      vb.rvTabs.adapter = adapter
+    }
+    if (listDirty) {
+      listDirty = false
+      adapter.onTabListChanged()
+    }
+    if (selectionDirty) {
+      selectionDirty = false
+      val previous = syncedActiveTab
+      val next = activeTab
+      if (previous != null) {
+        val prevIndex = controller.tabsStates.indexOf(previous)
+        if (prevIndex != -1) adapter.notifyItemChanged(prevIndex, TabsAdapter.PAYLOAD_UPDATE)
+      }
+      if (next != null && next !== previous) {
+        val nextIndex = controller.tabsStates.indexOf(next)
+        if (nextIndex != -1) adapter.notifyItemChanged(nextIndex, TabsAdapter.PAYLOAD_UPDATE)
+      }
+      syncedActiveTab = next
+    }
+    if (updatedTabsWhileHidden.isNotEmpty()) {
+      for (tab in updatedTabsWhileHidden) {
+        val tabIndex = controller.tabsStates.indexOf(tab)
+        if (tabIndex >= 0) adapter.notifyItemChanged(tabIndex, TabsAdapter.PAYLOAD_UPDATE)
+      }
+      updatedTabsWhileHidden.clear()
     }
   }
 
@@ -230,25 +286,33 @@ class TabsView @JvmOverloads constructor(
   }
 
   private val listChangeObserver: (ObservableList<BrowserTab>) -> Unit = {
-    adapter.onTabListChanged()
-
-    scrollToSeeCurrentTab()
+    if (!isShown || adapter.controller == null) {
+      listDirty = true
+    } else {
+      adapter.onTabListChanged()
+      scrollToSeeCurrentTab()
+    }
   }
 
-  private val currentTabObserver: (value: BrowserTab?) -> Unit =  {
+  private val currentTabObserver: (value: BrowserTab?) -> Unit = {
     val previous = activeTab
-    //the previous and the new current tab change their look
-    if (previous != null) {
-      val prevIndex = controller.tabsStates.indexOf(previous)
-      if (prevIndex != -1) adapter.notifyItemChanged(prevIndex, TabsAdapter.PAYLOAD_UPDATE)
-    }
-    if (it != null && it !== previous) {
-      val nextIndex = controller.tabsStates.indexOf(it)
-      if (nextIndex != -1) adapter.notifyItemChanged(nextIndex, TabsAdapter.PAYLOAD_UPDATE)
-    }
     activeTab = it
     if (it != null && it in controller.tabsStates && adapter.previewed != it) {
       adapter.previewed = it
+    }
+    if (!isShown || adapter.controller == null) {
+      selectionDirty = true
+    } else {
+      //the previous and the new current tab change their look
+      if (previous != null) {
+        val prevIndex = controller.tabsStates.indexOf(previous)
+        if (prevIndex != -1) adapter.notifyItemChanged(prevIndex, TabsAdapter.PAYLOAD_UPDATE)
+      }
+      if (it != null && it !== previous) {
+        val nextIndex = controller.tabsStates.indexOf(it)
+        if (nextIndex != -1) adapter.notifyItemChanged(nextIndex, TabsAdapter.PAYLOAD_UPDATE)
+      }
+      syncedActiveTab = it
       scrollToSeeCurrentTab()
     }
   }

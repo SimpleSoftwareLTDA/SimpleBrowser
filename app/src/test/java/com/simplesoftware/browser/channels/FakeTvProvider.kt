@@ -25,6 +25,8 @@ class FakeTvProvider : ContentProvider() {
     var updates = 0
     var deletes = 0
     var logoWrites = 0
+    var channelListQueries = 0
+    var channelRowQueries = 0
 
     override fun onCreate(): Boolean = true
     override fun getType(uri: Uri): String? = null
@@ -68,8 +70,14 @@ class FakeTvProvider : ContentProvider() {
         val columns = projection!!
         val cursor = MatrixCursor(columns)
         val rows = when {
-            uri == Channels.CONTENT_URI -> channels.values.toList()
-            isChannel(uri) -> listOfNotNull(channels[ContentUris.parseId(uri)])
+            uri == Channels.CONTENT_URI -> {
+                channelListQueries++
+                channels.values.toList()
+            }
+            isChannel(uri) -> {
+                channelRowQueries++
+                listOfNotNull(channels[ContentUris.parseId(uri)])
+            }
             else -> {
                 val channelId = uri.getQueryParameter("channel")?.toLong()
                 programs.values.filter { channelId == null || it.getAsLong(PreviewPrograms.COLUMN_CHANNEL_ID) == channelId }
@@ -91,6 +99,6 @@ class FakeTvProvider : ContentProvider() {
         .sortedByDescending { it.getAsLong(PreviewPrograms.COLUMN_WEIGHT) }
 
     fun resetCounts() {
-        inserts = 0; updates = 0; deletes = 0
+        inserts = 0; updates = 0; deletes = 0; channelListQueries = 0; channelRowQueries = 0
     }
 }

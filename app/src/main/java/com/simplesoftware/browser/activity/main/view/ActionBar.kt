@@ -11,7 +11,9 @@ import android.view.View.OnKeyListener
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
@@ -138,14 +140,17 @@ class ActionBar @JvmOverloads constructor(
         vb.etUrl.setOnKeyListener(etUrlKeyListener)
 
 
-        (context as AppCompatActivity).lifecycleScope.launch {
-            downloadsModel.activeCount.collect { count ->
-                vb.tvDownloadsBadge.visibility = if (count > 0) VISIBLE else GONE
-                vb.tvDownloadsBadge.text = count.toString()
-                vb.ibDownloads.contentDescription = if (count > 0) {
-                    resources.getQuantityString(R.plurals.downloads_in_progress, count, count)
-                } else {
-                    context.getString(R.string.downloads)
+        val owner = context as AppCompatActivity
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                downloadsModel.activeCount.collect { count ->
+                    vb.tvDownloadsBadge.visibility = if (count > 0) VISIBLE else GONE
+                    vb.tvDownloadsBadge.text = count.toString()
+                    vb.ibDownloads.contentDescription = if (count > 0) {
+                        resources.getQuantityString(R.plurals.downloads_in_progress, count, count)
+                    } else {
+                        context.getString(R.string.downloads)
+                    }
                 }
             }
         }
@@ -172,18 +177,40 @@ class ActionBar @JvmOverloads constructor(
     }
 
     /** The field shows the state of the address, whether the address or its text has the focus */
+    private var focusListenerAttached = false
     private val focusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ ->
-        if (!isShown && !vb.llAddress.addressFocused) return@OnGlobalFocusChangeListener
         vb.llAddress.addressFocused = vb.flUrl.hasFocus()
+    }
+
+    private fun syncFocusListener(allowed: Boolean = isAttachedToWindow && isShown) {
+        if (allowed == focusListenerAttached) return
+        val observer = viewTreeObserver
+        if (!observer.isAlive) {
+            focusListenerAttached = false
+            return
+        }
+        if (allowed) {
+            observer.addOnGlobalFocusChangeListener(focusListener)
+            focusListenerAttached = true
+            vb.llAddress.addressFocused = vb.flUrl.hasFocus()
+        } else {
+            observer.removeOnGlobalFocusChangeListener(focusListener)
+            focusListenerAttached = false
+        }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        viewTreeObserver.addOnGlobalFocusChangeListener(focusListener)
+        syncFocusListener()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncFocusListener()
     }
 
     override fun onDetachedFromWindow() {
-        viewTreeObserver.removeOnGlobalFocusChangeListener(focusListener)
+        syncFocusListener(allowed = false)
         super.onDetachedFromWindow()
     }
 

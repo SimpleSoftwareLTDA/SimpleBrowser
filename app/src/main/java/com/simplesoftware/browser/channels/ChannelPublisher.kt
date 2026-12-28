@@ -41,14 +41,21 @@ data class ChannelProgram(
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class ChannelPublisher(private val resolver: ContentResolver) {
-    data class Channel(val id: Long, val name: String?, val browsable: Boolean)
+    data class Channel(
+        val id: Long,
+        val name: String?,
+        val browsable: Boolean,
+        val appLinkIntentUri: String? = null
+    )
 
     /** What a publication changed, for tests and logs */
     data class Changes(val inserted: Int, val updated: Int, val deleted: Int)
 
     /** The channel of the kind; the duplicates a crash or an old version left are deleted */
-    fun find(kind: ChannelKind): Channel? {
-        val found = channels().filter { it.second == kind.id }.map { it.first }.sortedBy { it.id }
+    fun find(kind: ChannelKind): Channel? = find(kind, channels())
+
+    internal fun find(kind: ChannelKind, allChannels: List<Pair<Channel, String?>>): Channel? {
+        val found = allChannels.filter { it.second == kind.id }.map { it.first }.sortedBy { it.id }
         for (duplicate in found.drop(1)) {
             Log.w(TAG, "find: deleting a duplicate channel ${duplicate.id} of ${kind.id}")
             resolver.delete(TvContract.buildChannelUri(duplicate.id), null, null)
@@ -79,8 +86,7 @@ class ChannelPublisher(private val resolver: ContentResolver) {
 
     /** The name and the link of the channel follow the language and the version of the app */
     fun updateChannel(channel: Channel, name: String, appLinkIntentUri: String) {
-        val current = channelValues(channel.id) ?: return
-        if (current.first == name && current.second == appLinkIntentUri) return
+        if (channel.name == name && channel.appLinkIntentUri == appLinkIntentUri) return
         resolver.update(TvContract.buildChannelUri(channel.id), ContentValues().apply {
             put(Channels.COLUMN_DISPLAY_NAME, name)
             put(Channels.COLUMN_APP_LINK_INTENT_URI, appLinkIntentUri)
@@ -88,9 +94,11 @@ class ChannelPublisher(private val resolver: ContentResolver) {
     }
 
     /** Deletes every channel of the kind (their programs go with them); the number deleted */
-    fun delete(kind: ChannelKind): Int {
+    fun delete(kind: ChannelKind): Int = delete(kind, channels())
+
+    internal fun delete(kind: ChannelKind, allChannels: List<Pair<Channel, String?>>): Int {
         var deleted = 0
-        for ((channel, providerId) in channels()) {
+        for ((channel, providerId) in allChannels) {
             if (providerId != kind.id) continue
             deleted += resolver.delete(TvContract.buildChannelUri(channel.id), null, null)
         }
@@ -154,23 +162,25 @@ class ChannelPublisher(private val resolver: ContentResolver) {
     private fun sameValues(old: ContentValues, new: ContentValues): Boolean =
         new.keySet().all { key -> old.get(key)?.toString() == new.get(key)?.toString() }
 
+    internal fun allChannels(): List<Pair<Channel, String?>> = channels()
+
     /** The channels of the app with their internal ids */
     private fun channels(): List<Pair<Channel, String?>> {
         val result = ArrayList<Pair<Channel, String?>>()
         resolver.query(Channels.CONTENT_URI, arrayOf(BaseColumns._ID, Channels.COLUMN_INTERNAL_PROVIDER_ID,
-            Channels.COLUMN_DISPLAY_NAME, Channels.COLUMN_BROWSABLE), null, null, null)?.use { c ->
+            Channels.COLUMN_DISPLAY_NAME, Channels.COLUMN_BROWSABLE, Channels.COLUMN_APP_LINK_INTENT_URI),
+            null, null, null)?.use { c ->
             while (c.moveToNext()) {
-                result += Channel(c.getLong(0), c.getString(2), !c.isNull(3) && c.getInt(3) != 0) to c.getString(1)
+                result += Channel(
+                    id = c.getLong(0),
+                    name = c.getString(2),
+                    browsable = !c.isNull(3) && c.getInt(3) != 0,
+                    appLinkIntentUri = c.getString(4)
+                ) to c.getString(1)
             }
         }
         return result
     }
-
-    private fun channelValues(id: Long): Pair<String?, String?>? =
-        resolver.query(TvContract.buildChannelUri(id), arrayOf(Channels.COLUMN_DISPLAY_NAME,
-            Channels.COLUMN_APP_LINK_INTENT_URI), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) to c.getString(1) else null
-        }
 
     companion object {
         private const val TAG = "ChannelPublisher"

@@ -43,6 +43,7 @@ import com.simplesoftware.browser.browser.BrowserController
 import com.simplesoftware.browser.browser.BrowserUiEvent
 import com.simplesoftware.browser.browser.DownloadItem
 import com.simplesoftware.browser.browser.DownloadsModel
+import com.simplesoftware.browser.browser.HomePageUrl
 import com.simplesoftware.browser.browser.UrlInputResolver
 import com.simplesoftware.browser.model.HostConfig
 import com.simplesoftware.browser.model.BrowserTab
@@ -63,6 +64,7 @@ import com.simplesoftware.browser.webengine.WebEngineFactory
 import com.simplesoftware.browser.webengine.EngineUiHost
 import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -122,8 +124,11 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     private lateinit var shell: BrowserShell
     override lateinit var controller: BrowserController
     override lateinit var settingsModel: SettingsModel
-    private lateinit var autoUpdateModel: AutoUpdateModel
+    private var autoUpdateModel: AutoUpdateModel? = null
     private lateinit var uiHandler: Handler
+    private var webEngineInitialized = false
+    private var webEngineInitJob: Job? = null
+    private var pausedControllerForSwitch = false
     private val connectivityManager by lazy {
         applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     }
@@ -150,20 +155,20 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        SimpleBrowser.ensureBrowserStarted()
+
         val incognitoMode = config.incognitoMode
         Log.d(TAG, "onCreate incognitoMode: $incognitoMode")
         if (incognitoMode xor (this is IncognitoModeMainActivity)) {
             switchMode(incognitoMode, intent)
             return
         }
-        lifecycleScope.launch {
-            WebEngineFactory.awaitEngineReady()
-            WebEngineFactory.warmUp(this@MainActivity)
-        }
         AppSettingsStore.rememberStartupValues(config)
         settingsModel = ActiveModelsRepository.get(SettingsModel::class, this)
         controller = ActiveModelsRepository.get(BrowserController::class, this)
-        autoUpdateModel = ActiveModelsRepository.get(AutoUpdateModel::class, this)
+        if (BuildConfig.BUILT_IN_AUTO_UPDATE) {
+            autoUpdateModel = ActiveModelsRepository.get(AutoUpdateModel::class, this)
+        }
         uiHandler = Handler(Looper.getMainLooper())
         uiMode = UiModeSelector.select(this, config.interfaceMode)
         shell = when (uiMode) {
@@ -181,7 +186,9 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
                 Config.Theme.WHITE -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
                 else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
             }
-            WebEngineFactory.onThemeSettingUpdated(it)
+            if (webEngineInitialized) {
+                WebEngineFactory.onThemeSettingUpdated(it)
+            }
         }
 
         settingsModel.keepScreenOn.subscribe(this.lifecycle) {
@@ -268,7 +275,9 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     }
 
     /** Opens the settings of the shell at the [category] (the update dialog opens About) */
-    fun showSettings(category: SettingsNavigator.Category? = null) = shell.showSettings(category)
+    fun showSettings(category: SettingsNavigator.Category? = null) = runWithWebEngine {
+        shell.showSettings(category)
+    }
 
     override fun toggleSiteAdBlock() {
         val tab = controller.currentTab.value ?: return
@@ -412,7 +421,12 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
         if (intent.data != null) {
             if (tabsLoaded) {
-                handleIntent(intent)
+                val url = intent.data.toString()
+                if (SyncLink.isSyncUrl(url) || webEngineInitialized) {
+                    handleIntent(intent)
+                } else {
+                    runWithWebEngine { handleIntent(intent) }
+                }
             } else {
                 //the web engine is not initialized and the saved tabs are not loaded yet
                 pendingIntent = intent
@@ -421,6 +435,46 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     }
 
     protected open fun onModeReady() {}
+
+    private fun needsWebEngineForStartup(intent: Intent): Boolean {
+        val data = intent.data
+        if (data != null && !SyncLink.isSyncUrl(data.toString())) return true
+        val startTab = controller.tabsStates.firstOrNull { it.selected } ?: controller.tabsStates.firstOrNull()
+        val url = startTab?.url ?: settingsModel.homePage
+        return !HomePageUrl.isBuiltInHome(url, config)
+    }
+
+    internal suspend fun ensureWebEngineInitialized() {
+        if (webEngineInitialized) return
+        val existing = webEngineInitJob
+        if (existing != null && !existing.isCancelled) {
+            existing.join()
+            return
+        }
+        val job = lifecycleScope.launch(Dispatchers.Main) {
+            try {
+                WebEngineFactory.awaitEngineReady()
+                WebEngineFactory.warmUp(this@MainActivity)
+                WebEngineFactory.initialize(this@MainActivity, shell.tabsContainer)
+                webEngineInitialized = true
+            } finally {
+                if (!webEngineInitialized) webEngineInitJob = null
+            }
+        }
+        webEngineInitJob = job
+        job.join()
+    }
+
+    internal fun runWithWebEngine(action: () -> Unit) {
+        if (webEngineInitialized) {
+            action()
+        } else {
+            lifecycleScope.launch(Dispatchers.Main) {
+                ensureWebEngineInitialized()
+                if (isActive && !isFinishing && !isDestroyed) action()
+            }
+        }
+    }
 
     private fun loadState() = lifecycleScope.launch(Dispatchers.Main) {
         Log.d(TAG, "loadState")
@@ -434,8 +488,16 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         onModeReady()
         shell.showBusy(true)
         val stateJob = controller.loadState()
-        WebEngineFactory.initialize(this@MainActivity, shell.tabsContainer)
-        stateJob.join()
+        val intentNeedsEngine = intent.data != null && !SyncLink.isSyncUrl(intent.data.toString())
+        if (intentNeedsEngine) {
+            ensureWebEngineInitialized()
+            stateJob.join()
+        } else {
+            stateJob.join()
+            if (isActive && needsWebEngineForStartup(intent)) {
+                ensureWebEngineInitialized()
+            }
+        }
 
         if (!isActive) {
             return@launch
@@ -451,6 +513,10 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         tabsLoaded = true
         pendingIntent?.let {
             pendingIntent = null
+            val pendingUrl = it.data?.toString()
+            if (pendingUrl != null && !SyncLink.isSyncUrl(pendingUrl) && !webEngineInitialized) {
+                ensureWebEngineInitialized()
+            }
             handleIntent(it)
         }
 
@@ -458,12 +524,14 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         if (intent.getBooleanExtra(KEY_SHOW_DOWNLOADS, false)) {
             shell.showAllDownloads(intent.getLongExtra(KEY_DOWNLOAD_ID, 0L).takeIf { it > 0L })
         }
-        if (autoUpdateModel.needAutoCheckUpdates &&
-            autoUpdateModel.updateChecker.versionCheckResult == null &&
-                !autoUpdateModel.lastUpdateNotificationTime.sameDay(Calendar.getInstance())) {
-            autoUpdateModel.checkUpdate(false){
-                if (autoUpdateModel.updateChecker.hasUpdate()) {
-                    autoUpdateModel.showUpdateDialogIfNeeded(this@MainActivity)
+        autoUpdateModel?.let { updateModel ->
+            if (updateModel.needAutoCheckUpdates &&
+                updateModel.updateChecker.versionCheckResult == null &&
+                !updateModel.lastUpdateNotificationTime.sameDay(Calendar.getInstance())) {
+                updateModel.checkUpdate(false) {
+                    if (updateModel.updateChecker.hasUpdate()) {
+                        updateModel.showUpdateDialogIfNeeded(this@MainActivity)
+                    }
                 }
             }
         }
@@ -499,6 +567,13 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     }
 
     override fun openInNewTab(url: String, index: Int): BrowserTab? {
+        if (!HomePageUrl.isBuiltInHome(url, config) && !webEngineInitialized) {
+            runWithWebEngine {
+                val tab = controller.openInNewTab(url, index, navigateImmediately = true) ?: return@runWithWebEngine
+                shell.showPage()
+            }
+            return null
+        }
         val tab = controller.openInNewTab(url, index, navigateImmediately = true) ?: return null
         shell.showPage()
         return tab
@@ -543,6 +618,13 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     }
 
     private fun openInNewTabAfterCurrent(url: String) {
+        if (!HomePageUrl.isBuiltInHome(url, config) && !webEngineInitialized) {
+            runWithWebEngine {
+                controller.openInNewTabAfterCurrent(url, navigateImmediately = true) ?: return@runWithWebEngine
+                shell.showPage()
+            }
+            return
+        }
         controller.openInNewTabAfterCurrent(url, navigateImmediately = true) ?: return
         shell.showPage()
     }
@@ -617,6 +699,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
     override fun onResume() {
         super.onResume()
+        pausedControllerForSwitch = false
         if (!::controller.isInitialized) return
         updateNetworkAvailability()
         if (!networkCallbackRegistered) {
@@ -631,13 +714,17 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             connectivityManager.unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
         }
-        if (::controller.isInitialized) {
+        if (::controller.isInitialized && !pausedControllerForSwitch) {
             controller.onActivityPause()
         }
         super.onPause()
     }
 
     override fun navigate(url: String) {
+        if (!HomePageUrl.isBuiltInHome(url, config) && !webEngineInitialized) {
+            runWithWebEngine { navigate(url) }
+            return
+        }
         if (controller.currentTab.value == null) {
             //opening a new tab also shows it
             openInNewTab(url, 0)
@@ -677,6 +764,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         config.incognitoMode = becomingIncognitoMode
         if (andSwitchMode) {
             if (becomingIncognitoMode) {
+                pausedControllerForSwitch = true
                 controller.onActivityPause()
             }
             switchMode(becomingIncognitoMode)
