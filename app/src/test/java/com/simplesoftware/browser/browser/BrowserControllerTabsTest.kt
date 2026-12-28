@@ -590,4 +590,76 @@ class BrowserControllerTabsTest {
         awaitWrites()
         assertEquals(mapOf("https://a.com/" to false, "https://b.com/" to true), storedSelection())
     }
+
+    @Test
+    fun overlaySuspensionPausesAndResumesActiveWebEngineWhenActivityResumed() {
+        val (a) = open("https://a.com/")
+        controller.onActivityResume()
+        a.fakeEngine.log.clear()
+
+        controller.setPageSuspendedByOverlay(true)
+        assertEquals(listOf("pause"), a.fakeEngine.log)
+
+        controller.setPageSuspendedByOverlay(false)
+        assertEquals(listOf("pause", "resume"), a.fakeEngine.log)
+    }
+
+    @Test
+    fun activityResumeWhileSuspendedByOverlayKeepsWebEnginePaused() {
+        val (a) = open("https://a.com/")
+        controller.onActivityResume()
+        controller.setPageSuspendedByOverlay(true)
+        controller.onActivityPause()
+        a.fakeEngine.log.clear()
+
+        controller.onActivityResume()
+        assertFalse("resume" in a.fakeEngine.log)
+
+        // Closing the overlay after the activity resumed brings the engine back.
+        controller.setPageSuspendedByOverlay(false)
+        assertEquals(listOf("resume"), a.fakeEngine.log)
+    }
+
+    @Test
+    fun activityResumeRecreatingDroppedViewWhileSuspendedRePausesWebEngine() {
+        val (a) = open("https://a.com/")
+        controller.onActivityResume()
+        controller.setPageSuspendedByOverlay(true)
+        controller.onActivityPause()
+        a.fakeEngine.engineView = null
+        a.fakeEngine.log.clear()
+
+        controller.onActivityResume()
+        assertTrue("attach" in a.fakeEngine.log)
+        assertEquals("pause", a.fakeEngine.log.last())
+    }
+
+    @Test
+    fun clearingOverlaySuspensionWhileActivityPausedDoesNotResumeWebEngine() {
+        val (a) = open("https://a.com/")
+        controller.onActivityResume()
+        controller.setPageSuspendedByOverlay(true)
+        controller.onActivityPause()
+        a.fakeEngine.log.clear()
+
+        controller.setPageSuspendedByOverlay(false)
+        assertTrue(a.fakeEngine.log.isEmpty())
+
+        // Once cleared while paused, the next activity resume resumes normally.
+        controller.onActivityResume()
+        assertEquals(listOf("resume"), a.fakeEngine.log)
+    }
+
+    @Test
+    fun changeTabClearsOverlaySuspension() {
+        val (a, _) = open("https://a.com/", "https://b.com/")
+        controller.onActivityResume()
+        controller.setPageSuspendedByOverlay(true)
+        controller.changeTab(a)
+        controller.onActivityPause()
+        a.fakeEngine.log.clear()
+
+        controller.onActivityResume()
+        assertEquals(listOf("resume"), a.fakeEngine.log)
+    }
 }

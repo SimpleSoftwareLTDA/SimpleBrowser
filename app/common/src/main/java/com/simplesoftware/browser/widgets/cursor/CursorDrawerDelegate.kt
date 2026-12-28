@@ -20,8 +20,8 @@ import com.simplesoftware.browser.Config
  * Movement comes as a direction vector ([setDirection]), not as keys: a `DPADNavigationEventsAdapter`
  * makes it of the D-pad keys, the hat and the sticks of game controllers.
  * The concrete work goes to collaborators: [CursorRenderer] (drawing), a [PointerEmulator] (the
- * synthetic click/drag stream: a finger or a mouse, see [pointerMode]), [CursorScroller] (scrolling
- * at the edges, including the scroll hack) and [PinchZoomGesture].
+ * synthetic click/drag stream: a finger or a mouse, see [pointerMode]),
+ * [CursorScroller] (scrolling at the edges) and [PinchZoomGesture].
  *
  * [surface] is the view the cursor is drawn over and moves in; synthetic events go to [target].
  */
@@ -29,7 +29,7 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     private val touchEmulator = TouchEmulator(target)
     private val mouseEmulator = MouseEmulator(target)
     private val renderer = CursorRenderer(context)
-    private val scroller = CursorScroller(surface, touchEmulator)
+    private val scroller = CursorScroller(surface, mouseEmulator).also { it.pointer = touchEmulator }
     private val pinchZoom = PinchZoomGesture(surface, target)
 
     /** The emulator [pointerMode] selects; every synthetic pointer event of the cursor goes through it */
@@ -171,7 +171,6 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
 
     fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         cursorPosition.set(w / 2.0f, h / 2.0f)
-        scroller.onSizeChanged(w, h)
         scheduleCursorHide()
     }
 
@@ -186,10 +185,10 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     }
 
     /**
-     * Ends everything the page still believes is in flight (the press, the scroll hack, the hover
-     * of a mouse) and stops the movement. Called when the cursor is turned off or its [pointerMode]
-     * changes: from then on the key up events can no longer reach the cursor, so without this the
-     * page would keep a stuck pointer. The grab mode is left as it is.
+     * Ends everything the page still believes is in flight (the press, the hover of a mouse) and
+     * stops the movement. Called when the cursor is turned off or its [pointerMode] changes: from
+     * then on the key up events can no longer reach the cursor, so without this the page would keep
+     * a stuck pointer. The grab mode is left as it is.
      */
     fun cancelActiveGestures() {
         appearAnimator?.cancel()
@@ -198,7 +197,6 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
         surface.removeCallbacks(longPressRunnable)
         surface.removeCallbacks(cursorUpdateRunnable)
         endPress(cancel = true)
-        scroller.cancelScrollHack()
         pointer.detach()
         cursorDirection.set(0f, 0f)
         cursorSpeed = 0f
@@ -239,7 +237,6 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
             if (wasMoving) {
                 // the next frame ends the loop and schedules the hiding
                 cursorSpeed = 0f
-                scroller.cancelScrollHack()
             }
             return
         }
@@ -342,7 +339,6 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
 
             if (cursorDirection.x == 0f && cursorDirection.y == 0f) {
                 cursorSpeed = 0f
-                scroller.cancelScrollHack()
                 scheduleCursorHide()
                 return
             }
@@ -387,12 +383,11 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
                 }
             }
             if (dx != 0 || dy != 0) {
-                // The scroll hack stays off while "click" is held (it would open a second synthetic
-                // touch stream on top of the drag). A mouse ignores it: its wheel is no gesture.
-                scroller.scrollBy(dx, dy, cursorPosition, allowScrollHack = !dpadCenterPressed)
+                // The wheel fallback stays off while "click" is held so it does not compete with
+                // the active drag. A mouse handles its own wheel events before that check.
+                scroller.scrollBy(dx, dy, cursorPosition, allowWheelFallback = !dpadCenterPressed)
             }
-            // A finger reports a move only while "click" is held (the scroll hack runs its own
-            // stream), a mouse hovers the rest of the time
+            // A finger reports a move only while "click" is held, a mouse hovers the rest of the time
             if (tmpPointF.x != cursorPosition.x || tmpPointF.y != cursorPosition.y) {
                 // a drag starts where the key went down
                 flushPendingPress(tmpPointF.x, tmpPointF.y)

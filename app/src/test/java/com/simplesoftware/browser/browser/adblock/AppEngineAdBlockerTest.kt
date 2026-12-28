@@ -151,4 +151,33 @@ class AppEngineAdBlockerTest {
         assertFalse(webView("https://ads.example.net/", accept = "text/html", page = "https://ads.example.net/", mainFrame = true))
         assertTrue(blocker.blocksPages)
     }
+
+    @Test
+    fun nonNetworkSchemesAreSkippedAndNetworkSchemesMatch() {
+        // Non-network schemes (including file/content URLs with a matching host and uppercase variants) are skipped
+        val skipped = listOf(
+            "data:text/javascript,alert(1)",
+            "DATA:image/png;base64,AA==",
+            "blob:https://ads.example.net/uuid",
+            "BLOB:https://ads.example.net/uuid",
+            "about:blank",
+            "about:srcdoc",
+            "javascript:void(0)",
+            "file://ads.example.net/a.js",
+            "FILE://ads.example.net/a.js",
+            "content://ads.example.net/a.js",
+        )
+        for (url in skipped) {
+            assertFalse("expected $url to be skipped", webView(url))
+            assertFalse("expected $url to be skipped for gecko", gecko(url, "script"))
+        }
+
+        // Network schemes still go through matching
+        assertTrue(webView("http://ads.example.net/a.js"))
+        assertTrue(webView("https://ads.example.net/a.js"))
+        assertTrue(webView("ws://ads.example.net/socket"))
+        assertTrue(webView("wss://ads.example.net/socket"))
+        assertTrue(gecko("ws://ads.example.net/socket", "websocket"))
+        assertTrue(gecko("wss://ads.example.net/socket", "websocket"))
+    }
 }

@@ -313,6 +313,36 @@ class CursorPointerEmulationTest {
         assertEquals(stopX, delegate.cursorPosition.x, 0f)
     }
 
+    @Test
+    fun edgeScrollInTouchModeUsesWheelInsteadOfSyntheticTouch() {
+        val delegate = attachedDelegate(PointerMode.TOUCH)
+        delegate.moveTo(10f, 500f)
+        target.sent.clear()
+
+        delegate.setDirection(-1f, 0f)
+        runFrames(10)
+        delegate.setDirection(0f, 0f)
+
+        assertTrue("expected wheel scroll events at the left edge", target.sent.isNotEmpty())
+        assertTrue(target.sent.all { it.action == MotionEvent.ACTION_SCROLL && !it.touch && it.mouseSource })
+        assertTrue(target.sent.all { it.hScroll > 0f })
+    }
+
+    @Test
+    fun edgeScrollInTouchModeDoesNotEmitWheelWhileClickIsHeld() {
+        val delegate = attachedDelegate(PointerMode.TOUCH)
+        delegate.moveTo(10f, 500f)
+        delegate.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+        target.sent.clear()
+
+        delegate.setDirection(-1f, 0f)
+        runFrames(5)
+        delegate.setDirection(0f, 0f)
+        delegate.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+
+        assertTrue(target.sent.none { it.action == MotionEvent.ACTION_SCROLL })
+    }
+
     /** Runs the tasks of the main looper until the cursor moves; gives the step */
     private fun runUntilMoved(delegate: CursorDrawerDelegate): Pair<Float, Float> {
         val x = delegate.cursorPosition.x

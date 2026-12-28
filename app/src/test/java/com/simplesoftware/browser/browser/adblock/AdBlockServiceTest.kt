@@ -25,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.io.IOException
+import java.util.zip.GZIPInputStream
 
 @RunWith(RobolectricTestRunner::class)
 class AdBlockServiceTest {
@@ -82,6 +83,13 @@ class AdBlockServiceTest {
 
     private fun started(language: String = "en") = service(language).also { runBlocking { it.initialize() } }
 
+    private fun listFile(id: String) = File(dir, "${AdBlockService.LISTS_DIR}/$id.txt.gz")
+
+    private fun tmpFiles() = File(dir, AdBlockService.LISTS_DIR)
+        .listFiles { f -> f.name.endsWith(".tmp") }
+        .orEmpty()
+        .toList()
+
     @Test
     fun firstStartDownloadsTheDefaultListsAndBuildsTheEngine() = runBlocking {
         val s = started()
@@ -91,11 +99,50 @@ class AdBlockServiceTest {
         assertTrue(s.blocks("https://ads.example.net/a.js"))
         assertTrue(s.blocks("https://tracker.example.org/t.js"))
         assertTrue(File(dir, AdBlockService.ENGINE_FILE).exists())
+        assertTrue(listFile(FilterListCatalog.EASYLIST).exists())
+        assertFalse(File(dir, "${AdBlockService.LISTS_DIR}/${FilterListCatalog.EASYLIST}.txt").exists())
+        assertTrue(tmpFiles().isEmpty())
         val status = s.status.value
         assertEquals(time, status.lastUpdate)
         assertEquals(2, status.filters)
         assertEquals(1, status.lists.first { it.id == FilterListCatalog.EASYLIST }.filters)
         assertFalse(status.updating)
+    }
+
+    @Test
+    fun downloadedListsAreStoredAsValidSmallerGzip() = runBlocking {
+        val content = buildString {
+            append("[Adblock Plus 2.0]\n! Title: EasyList\n! Expires: 4 days\n")
+            repeat(200) { i -> append("||ads-$i.example.net/static/banner/script.js^\$third-party\n") }
+        }
+        fetcher.lists[easyList] = content
+        val s = started()
+        assertTrue(s.update(force = false))
+
+        val gzFile = listFile(FilterListCatalog.EASYLIST)
+        assertTrue(gzFile.exists())
+        assertFalse(File(dir, "${AdBlockService.LISTS_DIR}/${FilterListCatalog.EASYLIST}.txt").exists())
+        assertTrue(tmpFiles().isEmpty())
+        assertTrue("Expected gzip (${gzFile.length()} B) < raw (${content.toByteArray().size} B)",
+            gzFile.length() < content.toByteArray().size)
+        val roundTripped = gzFile.inputStream().use { raw ->
+            GZIPInputStream(raw).bufferedReader().use { it.readText() }
+        }
+        assertEquals(content, roundTripped)
+        assertTrue(s.blocks("https://ads-199.example.net/static/banner/script.js"))
+    }
+
+    @Test
+    fun staleTempFilesAreCleanedUpOnUpdate() = runBlocking {
+        val listsDir = File(dir, AdBlockService.LISTS_DIR).apply { mkdirs() }
+        val staleRaw = File(listsDir, "easylist.txt.tmp").apply { writeText("partial") }
+        val staleGz = File(listsDir, "easylist.txt.gz.tmp").apply { writeText("partial") }
+        val s = started()
+        assertTrue(s.update(force = false))
+        assertFalse(staleRaw.exists())
+        assertFalse(staleGz.exists())
+        assertTrue(listFile(FilterListCatalog.EASYLIST).exists())
+        assertTrue(tmpFiles().isEmpty())
     }
 
     @Test
@@ -181,6 +228,7 @@ class AdBlockServiceTest {
         val s = started()
         assertNotNull(s.engine)
         assertTrue(s.blocks("https://ads.example.net/a.js"))
+        assertTrue(s.blocks("https://tracker.example.org/t.js"))
         assertTrue(fetcher.fetched.isEmpty())
     }
 
@@ -212,6 +260,8 @@ class AdBlockServiceTest {
         fetcher.lists[easyList] = "<!DOCTYPE html><html>Sign in to the Wi-Fi</html>"
         val s = started()
         assertFalse(s.update(force = false))
+        assertFalse(listFile(FilterListCatalog.EASYLIST).exists())
+        assertTrue(tmpFiles().isEmpty())
         assertFalse(s.blocks("https://ads.example.net/a.js"))
         assertTrue(s.blocks("https://tracker.example.org/t.js"))
     }
