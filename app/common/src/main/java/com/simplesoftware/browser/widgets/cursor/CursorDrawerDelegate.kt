@@ -3,7 +3,6 @@ package com.simplesoftware.browser.widgets.cursor
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Point
 import android.graphics.PointF
 import android.os.Handler
 import android.os.Looper
@@ -11,7 +10,6 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.WindowManager
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.Config
 
@@ -28,7 +26,8 @@ import com.simplesoftware.browser.Config
 class CursorDrawerDelegate(val context: Context, val surface: View, private val target: PointerTarget) {
     private val touchEmulator = TouchEmulator(target)
     private val mouseEmulator = MouseEmulator(target)
-    private val renderer = CursorRenderer(context)
+    private val displayWidth = CursorRenderer.readDisplayWidth(context)
+    private val renderer = CursorRenderer(context, displayWidth)
     private val scroller = CursorScroller(surface, mouseEmulator).also { it.pointer = touchEmulator }
     private val pinchZoom = PinchZoomGesture(surface, target)
 
@@ -60,6 +59,7 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     /** Pixels per frame along [cursorDirection]: grows with the acceleration up to the cap */
     private var cursorSpeed = 0f
     private var lastCursorUpdate = SystemClock.uptimeMillis() - CURSOR_DISAPPEAR_TIMEOUT
+    private var cursorNeedsReveal = false
     private var dpadCenterPressed = false
     /**
      * The click key is held but the mouse press is not sent yet (only in [PointerMode.MOUSE]). A mouse
@@ -89,7 +89,8 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
         // End the synthetic pointer stream before clearing state. Otherwise the page still has an
         // active pointer while dpadCenterPressed is false — scroll-hack or the next frame can inject
         // another ACTION_DOWN, which yields ACTION_CANCEL + ACTION_DOWN and a spurious tap.
-        if (dpadCenterPressed) {
+        val wasPressed = dpadCenterPressed
+        if (wasPressed) {
             endPress(cancel = true)
             if (pointerMode == PointerMode.MOUSE && target.contextClickOnLongPress) {
                 pointer.contextClick(cursorPosition.x, cursorPosition.y)
@@ -98,6 +99,9 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
         // null while the view is not attached to a window
         surface.keyDispatcherState?.reset(this@CursorDrawerDelegate)
         grabMode = false
+        if (wasPressed) {
+            surface.postInvalidate()
+        }
         callback?.onLongPress(cursorPosition.x.toInt(), cursorPosition.y.toInt())
     }
 
@@ -143,7 +147,7 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     private val isCursorDisappear: Boolean
         get() {
             val newTime = SystemClock.uptimeMillis()
-            return newTime - lastCursorUpdate > CURSOR_DISAPPEAR_TIMEOUT
+            return newTime - lastCursorUpdate >= CURSOR_DISAPPEAR_TIMEOUT
         }
 
     private fun scheduleCursorHide() {
@@ -161,17 +165,15 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     }
 
     fun init() {
-        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val displaySize = Point()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getSize(displaySize)
-        maxSpeedBaselinePx = (displaySize.x / 25).toFloat()
-        scrollStartPadding = displaySize.x / 15
+        maxSpeedBaselinePx = (displayWidth / 25).toFloat()
+        scrollStartPadding = displayWidth / 15
     }
 
     fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         cursorPosition.set(w / 2.0f, h / 2.0f)
-        scheduleCursorHide()
+        if (!isCursorDisappear || grabMode) {
+            scheduleCursorHide()
+        }
     }
 
     /** Shows the cursor at the point of the surface (kept inside it) */
@@ -191,18 +193,29 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
      * a stuck pointer. The grab mode is left as it is.
      */
     fun cancelActiveGestures() {
+        val wasVisible = !isCursorDisappear || grabMode || appearAnimator != null || cursorNeedsReveal
+        val wasPressed = dpadCenterPressed || mousePressPending
+        val wasMoving = cursorDirection.x != 0f || cursorDirection.y != 0f || cursorSpeed != 0f
         appearAnimator?.cancel()
         appearAnimator = null
         cursorRadiusAnimationMultiplier = 1f
-        surface.removeCallbacks(longPressRunnable)
-        surface.removeCallbacks(cursorUpdateRunnable)
+        cursorNeedsReveal = false
+        if (wasPressed) {
+            surface.removeCallbacks(longPressRunnable)
+        }
+        if (wasMoving) {
+            surface.removeCallbacks(cursorUpdateRunnable)
+        }
+        pinchZoom.cancel()
         endPress(cancel = true)
         pointer.detach()
         cursorDirection.set(0f, 0f)
         cursorSpeed = 0f
         // null while the view is not attached to a window
         surface.keyDispatcherState?.reset(this)
-        surface.postInvalidate()
+        if (wasVisible || wasPressed) {
+            surface.postInvalidate()
+        }
     }
 
     /** Stops gestures, animators, and pending hide callbacks when the surface leaves the window. */
@@ -243,6 +256,9 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
         if (!wasMoving) {
             // Only a start stamps the time: sticks report many times a frame, and the
             // acceleration of a frame comes from the time since the previous one
+            if (isCursorDisappear) {
+                cursorNeedsReveal = true
+            }
             lastCursorUpdate = SystemClock.uptimeMillis()
             surface.removeCallbacks(cursorUpdateRunnable)
             surface.postOnAnimation(cursorUpdateRunnable)
@@ -272,15 +288,12 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
                     }
                 } else if (event.action == KeyEvent.ACTION_UP) {
                     surface.keyDispatcherState.handleUpEvent(event)
-                    surface.removeCallbacks(longPressRunnable)
-                    if (grabMode) {
-                    } else if (isCursorDisappear) {
-                        lastCursorUpdate = SystemClock.uptimeMillis()
-                        surface.postInvalidate()
-                        scheduleCursorHide()
-                    } else {
-                        endPress(cancel = false)
-                        surface.postInvalidate()
+                    if (dpadCenterPressed) {
+                        surface.removeCallbacks(longPressRunnable)
+                        if (!grabMode) {
+                            endPress(cancel = false)
+                            surface.postInvalidate()
+                        }
                     }
                 }
 
@@ -351,7 +364,9 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
             val speedY = cursorDirection.y * cursorSpeed
             tmpPointF.set(cursorPosition)
             cursorPosition.offset(speedX, speedY)
-            surface.removeCallbacks(longPressRunnable)
+            if (dpadCenterPressed) {
+                surface.removeCallbacks(longPressRunnable)
+            }
             if (cursorPosition.x < 0) {
                 cursorPosition.x = 0f
             } else if (cursorPosition.x > surface.width - 1) {
@@ -388,13 +403,16 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
                 scroller.scrollBy(dx, dy, cursorPosition, allowWheelFallback = !dpadCenterPressed)
             }
             // A finger reports a move only while "click" is held, a mouse hovers the rest of the time
-            if (tmpPointF.x != cursorPosition.x || tmpPointF.y != cursorPosition.y) {
+            val moved = tmpPointF.x != cursorPosition.x || tmpPointF.y != cursorPosition.y
+            if (moved) {
                 // a drag starts where the key went down
                 flushPendingPress(tmpPointF.x, tmpPointF.y)
                 pointer.move(cursorPosition.x, cursorPosition.y, dpadCenterPressed)
             }
-
-            surface.invalidate()
+            if (moved || cursorNeedsReveal) {
+                cursorNeedsReveal = false
+                surface.invalidate()
+            }
             surface.postOnAnimation(this)
         }
     }
@@ -409,6 +427,7 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
 
     fun animateAppearing() {
         appearAnimator?.cancel()
+        cursorNeedsReveal = false
         lastCursorUpdate = SystemClock.uptimeMillis()
         scheduleCursorHide()
         cursorRadiusAnimationMultiplier = 2f
@@ -416,21 +435,26 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
             duration = 300
             addUpdateListener { valueAnimator ->
                 cursorRadiusAnimationMultiplier = valueAnimator.animatedValue as Float
-                surface.postInvalidate()
+                surface.invalidate()
             }
             start()
         }
     }
 
     fun hideCursor() {
+        val wasVisible = !isCursorDisappear || grabMode || appearAnimator != null || cursorNeedsReveal
+        mainHandler.removeCallbacks(cursorHideRunnable)
         appearAnimator?.cancel()
         appearAnimator = null
         cursorRadiusAnimationMultiplier = 1f
+        cursorNeedsReveal = false
         // a press already in the page is released as before, a mouse press that waited is dropped
         endPress(cancel = mousePressPending)
         grabMode = false
         lastCursorUpdate = SystemClock.uptimeMillis() - CURSOR_DISAPPEAR_TIMEOUT
-        surface.postInvalidate()
+        if (wasVisible) {
+            surface.postInvalidate()
+        }
     }
 
     companion object {

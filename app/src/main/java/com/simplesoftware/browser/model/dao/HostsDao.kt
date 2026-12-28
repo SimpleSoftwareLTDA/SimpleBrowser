@@ -21,8 +21,19 @@ interface HostsDao {
         @ColumnInfo(name = "desktop_view") val siteView: Int
     )
 
+    /** Both ads blocking and site view settings of a host that has either */
+    data class SiteSetting(
+        @ColumnInfo(name = "host_name") val hostName: String,
+        val adblock: Boolean?,
+        /** [com.simplesoftware.browser.webengine.SiteView.code] */
+        @ColumnInfo(name = "desktop_view") val siteView: Int?
+    )
+
     @Query("SELECT * FROM hosts WHERE host_name = :name")
     suspend fun findByHostName(name: String): HostConfig?
+
+    @Query("SELECT host_name, adblock, desktop_view FROM hosts WHERE adblock IS NOT NULL OR desktop_view IS NOT NULL")
+    suspend fun siteSettings(): List<SiteSetting>
 
     @Query("SELECT host_name, adblock FROM hosts WHERE adblock IS NOT NULL")
     suspend fun adBlockSettings(): List<AdBlockSetting>
@@ -46,26 +57,30 @@ interface HostsDao {
     suspend fun updateSiteView(host: String, siteView: Int?)
 
     @Transaction
-    suspend fun setPopupBlockLevel(host: String, level: Int?) {
-        insertIfAbsent(HostConfig(host))
+    suspend fun setPopupBlockLevel(host: String, level: Int?): Long {
+        val insertedId = insertIfAbsent(HostConfig(host))
         updatePopupBlockLevel(host, level)
+        return insertedId
     }
 
     @Transaction
-    suspend fun setFavicon(host: String, favicon: String?) {
-        insertIfAbsent(HostConfig(host))
+    suspend fun setFavicon(host: String, favicon: String?): Long {
+        val insertedId = insertIfAbsent(HostConfig(host))
         updateFavicon(host, favicon)
+        return insertedId
     }
 
     @Transaction
-    suspend fun setAdBlock(host: String, adblock: Boolean?) {
-        insertIfAbsent(HostConfig(host))
+    suspend fun setAdBlock(host: String, adblock: Boolean?): Long {
+        val insertedId = insertIfAbsent(HostConfig(host))
         updateAdBlock(host, adblock)
+        return insertedId
     }
 
     @Transaction
-    suspend fun setSiteView(host: String, siteView: Int?) {
-        insertIfAbsent(HostConfig(host))
+    suspend fun setSiteView(host: String, siteView: Int?): Long {
+        val insertedId = insertIfAbsent(HostConfig(host))
         updateSiteView(host, siteView)
+        return insertedId
     }
 }

@@ -74,6 +74,7 @@ class VisitedHistoryLogger(
         lastTitleUrl = url
         val lastHistoryItem = lastHistoryItem ?: return
         if (url == lastHistoryItem.url) {
+            if (lastHistoryItem.title == title) return
             lastHistoryItem.title = title
             if (lastHistoryItem.saved) {
                 scope.launch {

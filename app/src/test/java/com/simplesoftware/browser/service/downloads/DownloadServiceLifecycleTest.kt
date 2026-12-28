@@ -91,4 +91,17 @@ class DownloadServiceLifecycleTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
+
+    @Test
+    fun mediaStoreNameSelectionMatchesExactAndNumberedCandidates() {
+        val (selection, args) = mediaStoreNameSelection("report.pdf")!!
+        assertTrue(selection.contains("LIKE"))
+        assertEquals(listOf("report.pdf", "report (%).pdf"), args.toList())
+
+        val (_, noExtArgs) = mediaStoreNameSelection("archive")!!
+        assertEquals(listOf("archive", "archive (%)"), noExtArgs.toList())
+
+        assertEquals(null, mediaStoreNameSelection("100%.pdf"))
+        assertEquals(null, mediaStoreNameSelection("my_file.pdf"))
+    }
 }

@@ -3,6 +3,7 @@ package com.simplesoftware.browser.browser
 import com.simplesoftware.browser.model.Download
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,5 +81,27 @@ class DownloadsTrackerTest {
         assertArrayEquals(expected, decodeBase64Data("data:text/plain;charset=utf-8;base64,aGVsbG8="))
         assertArrayEquals(expected, decodeBase64Data("data:;base64,aGVsbG8="))
         assertArrayEquals(expected, decodeBase64Data("aGVsbG8="))
+    }
+
+    @Test
+    fun unchangedCompletedItemsAndIdenticalSnapshotsAreReused() {
+        val tracker = DownloadsTracker()
+        val first = tracker.track(listOf(
+            row(1, Download.Status.IN_PROGRESS, 100, 1000),
+            row(2, Download.Status.DONE, 500, 500)
+        ), 0).first
+        val second = tracker.track(listOf(
+            row(1, Download.Status.IN_PROGRESS, 300, 1000),
+            row(2, Download.Status.DONE, 500, 500)
+        ), 1000).first
+        // Completed row was not reallocated when only the active download progressed.
+        assertSame(first[1], second[1])
+        assertTrue(first[0] !== second[0])
+
+        val identical = tracker.track(listOf(
+            row(1, Download.Status.IN_PROGRESS, 300, 1000),
+            row(2, Download.Status.DONE, 500, 500)
+        ), 1100).first
+        assertSame(second, identical)
     }
 }

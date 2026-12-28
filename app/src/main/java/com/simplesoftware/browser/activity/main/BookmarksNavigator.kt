@@ -304,9 +304,11 @@ class BookmarksNavigator(
             val homePageCount = favorites.countBookmarks(HOME_PAGE)
             rows += Row.Folder(HOME_PAGE, homePageTitle, homePageCount, null)
         }
-        for (item in favorites.children(id)) {
+        val children = favorites.children(id)
+        val folderCounts = if (children.any { it.isFolder }) favorites.bookmarkCountsByParent() else emptyMap()
+        for (item in children) {
             rows += if (item.isFolder) {
-                Row.Folder(item.id, item.title ?: "", favorites.countBookmarks(item.id), item)
+                Row.Folder(item.id, item.title ?: "", folderCounts[item.id] ?: 0, item)
             } else {
                 Row.Bookmark(item)
             }

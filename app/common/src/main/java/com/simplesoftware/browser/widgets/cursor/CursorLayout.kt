@@ -43,22 +43,25 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
     }
 
     private fun isSoftwareKeyboardVisible(): Boolean {
+        if (isSoftInputRequested) {
+            return true
+        }
+        if (!isAttachedToWindow) {
+            return false
+        }
         val insets = ViewCompat.getRootWindowInsets(rootView)
         if (insets != null) {
             if (insets.isVisible(WindowInsetsCompat.Type.ime())) {
                 return true
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                return isSoftInputRequested
+                return false
             }
         }
         rootView.getWindowVisibleDisplayFrame(visibleDisplayFrame)
         val screenHeight = rootView.resources.displayMetrics.heightPixels
         val heightDiff = screenHeight - visibleDisplayFrame.bottom
-        if (heightDiff > screenHeight * 0.15f) {
-            return true
-        }
-        return isSoftInputRequested
+        return heightDiff > screenHeight * 0.15f
     }
 
     private val inputEventsAdapter = DPADNavigationEventsAdapter(

@@ -22,6 +22,12 @@ class MouseEmulator(private val target: PointerTarget) : PointerEmulator {
     private var hovering = false
     private var lastX = 0f
     private var lastY = 0f
+    // Main-thread only: reused across synthetic mouse events.
+    private val pointerProperties = arrayOf(MotionEvent.PointerProperties().also {
+        it.id = 0
+        it.toolType = MotionEvent.TOOL_TYPE_MOUSE
+    })
+    private val pointerCoords = arrayOf(MotionEvent.PointerCoords())
 
     override fun move(x: Float, y: Float, pressed: Boolean) {
         remember(x, y)
@@ -125,22 +131,18 @@ class MouseEmulator(private val target: PointerTarget) : PointerEmulator {
         touch: Boolean,
     ) {
         val eventTime = SystemClock.uptimeMillis()
-        val properties = arrayOf(MotionEvent.PointerProperties().also {
-            it.id = 0
-            it.toolType = MotionEvent.TOOL_TYPE_MOUSE
-        })
-        val coords = arrayOf(MotionEvent.PointerCoords().also {
-            it.x = x
-            it.y = y
-            it.pressure = if (buttonState != 0) 1f else 0f
-            it.size = 1f
-            if (vScroll != 0f) it.setAxisValue(MotionEvent.AXIS_VSCROLL, vScroll)
-            if (hScroll != 0f) it.setAxisValue(MotionEvent.AXIS_HSCROLL, hScroll)
-        })
+        val coords = pointerCoords[0]
+        coords.clear()
+        coords.x = x
+        coords.y = y
+        coords.pressure = if (buttonState != 0) 1f else 0f
+        coords.size = 1f
+        if (vScroll != 0f) coords.setAxisValue(MotionEvent.AXIS_VSCROLL, vScroll)
+        if (hScroll != 0f) coords.setAxisValue(MotionEvent.AXIS_HSCROLL, hScroll)
         val event = MotionEvent.obtain(
             // Hover and wheel events belong to no gesture, so they carry the current time as their downTime.
             // The others reuse the downTime of the press that opened them
-            if (touch) downTime else eventTime, eventTime, action, 1, properties, coords,
+            if (touch) downTime else eventTime, eventTime, action, 1, pointerProperties, pointerCoords,
             0, buttonState, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
         )
         try {

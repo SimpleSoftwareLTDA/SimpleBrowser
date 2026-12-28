@@ -10,6 +10,7 @@ import com.simplesoftware.browser.singleton.AppDatabase
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -661,5 +662,38 @@ class BrowserControllerTabsTest {
 
         controller.onActivityResume()
         assertEquals(listOf("resume"), a.fakeEngine.log)
+    }
+
+    @Test
+    fun loadStateDoesNotPrefetchEngineStateForBuiltInHomeTab() {
+        val stateDir = File(context.filesDir, TabFilesStore.ENGINE_STATES_DIR).apply { mkdirs() }
+        val stateFileName = "home_prefetch_test_state"
+        File(stateDir, stateFileName).writeText("stale state")
+        try {
+            runBlocking {
+                db.tabsDao().save(
+                    com.simplesoftware.browser.model.TabEntity(
+                        url = Config.HOME_PAGE_URL,
+                        selected = true,
+                        position = 0,
+                        wvStateFileName = stateFileName
+                    )
+                )
+            }
+            val restarted = BrowserController()
+            restarted.loadState().let { job ->
+                while (!job.isCompleted) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    Thread.sleep(1)
+                }
+            }
+            val prefetchedField = TabFilesStore::class.java.getDeclaredField("prefetchedStates").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val prefetched = prefetchedField.get(SimpleBrowser.container.tabFiles) as Map<String, ByteArray>
+            assertFalse(stateFileName in prefetched)
+            restarted.clear()
+        } finally {
+            File(stateDir, stateFileName).delete()
+        }
     }
 }
