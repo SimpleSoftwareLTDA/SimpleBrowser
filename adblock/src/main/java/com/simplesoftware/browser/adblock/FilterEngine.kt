@@ -140,7 +140,12 @@ class FilterEngine internal constructor(
 
     private fun hiding(pageUrl: String, pageHost: String): HidingStyles {
         val s = scratch.get()!!.page
-        val exceptions = pageExceptions(s, pageUrl, pageHost)
+        val exceptions = if (tables[Tables.PAGE].filterCount == 0) {
+            s.preparePageHost(pageHost)
+            0
+        } else {
+            pageExceptions(s, pageUrl, pageHost)
+        }
         if (exceptions and (ResourceType.DOCUMENT or ELEMHIDE) != 0) return HidingStyles.NONE
         val generic = exceptions and GENERICHIDE == 0
         val c = cosmetics
@@ -163,26 +168,29 @@ class FilterEngine internal constructor(
         if (!generic) return HidingStyles(css(selectors), false)
         val highCount = c.highSelectors.capacity()
         val highExclCount = c.highExclusionIndices.capacity()
-        if (excepted == null) {
+        var highExcepted = false
+        if (excepted != null) {
+            for (k in 0 until highCount) {
+                if (c.highSelectors.get(k) in excepted) {
+                    highExcepted = true
+                    break
+                }
+            }
+        }
+        if (!highExcepted) {
             //the selectors without exclusions are the same on every page
             for (e in 0 until highExclCount) {
                 if (domainsMatch(s, c.highExclusionRefs.get(e))) {
                     selectors += c.highSelectors.get(c.highExclusionIndices.get(e))
                 }
             }
-            val common = highCss ?: css(
-                ArrayList<Int>().apply {
-                    var e = 0
-                    for (k in 0 until highCount) {
-                        if (e < highExclCount && c.highExclusionIndices.get(e) == k) {
-                            e++
-                        } else {
-                            add(c.highSelectors.get(k))
-                        }
-                    }
-                }
-            ).also { highCss = it }
-            return HidingStyles(common + css(selectors), c.hasGeneric)
+            val common = highCss ?: commonHighCss(c, highCount, highExclCount).also { highCss = it }
+            val resultCss = when {
+                selectors.isEmpty() -> common
+                common.isEmpty() -> css(selectors)
+                else -> common + css(selectors)
+            }
+            return HidingStyles(resultCss, c.hasGeneric)
         }
         var e = 0
         for (k in 0 until highCount) {
@@ -192,17 +200,35 @@ class FilterEngine internal constructor(
             } else {
                 -1
             }
-            if ((exclusions < 0 || domainsMatch(s, exclusions)) && selector !in excepted) selectors += selector
+            if ((exclusions < 0 || domainsMatch(s, exclusions)) && selector !in excepted!!) selectors += selector
         }
         return HidingStyles(css(selectors), c.hasGeneric)
     }
 
+    private fun commonHighCss(c: CosmeticIndex, highCount: Int, highExclCount: Int): String {
+        val ids = ArrayList<Int>(highCount - highExclCount)
+        var e = 0
+        for (k in 0 until highCount) {
+            if (e < highExclCount && c.highExclusionIndices.get(e) == k) {
+                e++
+            } else {
+                ids.add(c.highSelectors.get(k))
+            }
+        }
+        return css(ids)
+    }
+
     private fun genericHiding(pageUrl: String, pageHost: String, classes: Collection<String>, ids: Collection<String>): String {
-        val s = scratch.get()!!.page
-        val exceptions = pageExceptions(s, pageUrl, pageHost)
-        if (exceptions and (ResourceType.DOCUMENT or ELEMHIDE or GENERICHIDE) != 0) return ""
         val c = cosmetics
-        if (!c.hasGeneric) return ""
+        if (!c.hasGeneric || (classes.isEmpty() && ids.isEmpty())) return ""
+        val s = scratch.get()!!.page
+        val exceptions = if (tables[Tables.PAGE].filterCount == 0) {
+            s.preparePageHost(pageHost)
+            0
+        } else {
+            pageExceptions(s, pageUrl, pageHost)
+        }
+        if (exceptions and (ResourceType.DOCUMENT or ELEMHIDE or GENERICHIDE) != 0) return ""
         val excepted = exceptedSelectors(s, s.pageSuffixCount())
         val selectors = LinkedHashSet<Int>()
         val genericCount = c.genericKeys.capacity()
@@ -247,10 +273,11 @@ class FilterEngine internal constructor(
     private fun css(selectors: Collection<Int>): String {
         if (selectors.isEmpty()) return ""
         val sb = StringBuilder()
+        val poolDuplicate = cosmetics.selectorPoolDuplicateOrNull()
         var inRule = 0
         for (selector in selectors) {
             if (inRule > 0) sb.append(',')
-            sb.append(cosmetics.selector(selector))
+            sb.append(cosmetics.selector(selector, poolDuplicate))
             if (++inRule == SELECTORS_PER_RULE) {
                 sb.append(HIDE_DECLARATION)
                 inRule = 0
@@ -290,13 +317,15 @@ class FilterEngine internal constructor(
      * exception gives [PAGE_EXCEPTION]. For debugging: [filterText].
      */
     fun matchFilter(url: String, host: String, pageUrl: String?, pageHost: String?, types: Int): Int {
+        val blockTable = tables[Tables.BLOCK]
+        if (blockTable.filterCount == 0) return NO_FILTER
         val s = scratch.get()!!
         s.prepare(url, host, pageHost)
         //most requests match nothing: the page and the exceptions are asked only for a block
-        val block = find(s, tables[Tables.BLOCK], types)
+        val block = find(s, blockTable, types)
         if (block < 0) return NO_FILTER
         if (pageUrl != null && pageHost != null && tables[Tables.PAGE].filterCount > 0 &&
-            pageExceptions(s.page, pageUrl, pageHost) and ResourceType.DOCUMENT != 0) {
+            pageExceptions(s.page, pageUrl, pageHost, s.pageHost) and ResourceType.DOCUMENT != 0) {
             return PAGE_EXCEPTION
         }
         if (flags.get(block) and FilterFlags.IMPORTANT != 0) return block
@@ -325,13 +354,17 @@ class FilterEngine internal constructor(
         0
     }
 
-    private fun pageExceptions(s: Scratch, pageUrl: String, pageHost: String): Int {
+    private fun pageExceptions(s: Scratch, pageUrl: String, pageHost: String, pageHostLower: String? = null): Int {
+        val pageTable = tables[Tables.PAGE]
+        if (pageTable.filterCount == 0) return 0
         if (pageUrl == s.lastPageUrl && pageHost == s.lastPageHost) return s.lastPageExceptions
-        s.prepare(pageUrl, pageHost, pageHost)
+        val lowerHost = pageHostLower ?: Hashing.asciiLowercase(pageHost)
+        s.prepare(pageUrl, lowerHost, lowerHost, hostAlreadyLowercase = true, pageAlreadyLowercase = true)
         var result = 0
-        forEachCandidate(s, tables[Tables.PAGE]) { id, position ->
+        forEachCandidate(s, pageTable) { id, position, meta ->
             val f = flags.get(id)
-            if (checkOptions(s, id, f) && matchesPattern(s, id, f, position)) {
+            val resolvedMeta = if (meta == META_UNLOADED) patternMeta.get(id) else meta
+            if (checkOptions(s, id, f, resolvedMeta) && matchesPattern(s, id, f, resolvedMeta, position)) {
                 if (f and ResourceType.DOCUMENT != 0) result = result or ResourceType.DOCUMENT
                 if (f and FilterFlags.ELEMHIDE != 0) result = result or ELEMHIDE
                 if (f and FilterFlags.GENERICHIDE != 0) result = result or GENERICHIDE
@@ -354,11 +387,16 @@ class FilterEngine internal constructor(
     private fun find(s: Scratch, table: IndexTable, types: Int): Int {
         if (table.filterCount == 0) return -1
         var found = -1
-        forEachCandidate(s, table) { id, position ->
+        forEachCandidate(s, table) { id, position, meta ->
             val f = flags.get(id)
-            if (f and types and FilterFlags.TYPES != 0 && checkOptions(s, id, f) && matchesPattern(s, id, f, position)) {
-                found = id
-                true
+            if (f and types and FilterFlags.TYPES != 0) {
+                val resolvedMeta = if (meta == META_UNLOADED) patternMeta.get(id) else meta
+                if (checkOptions(s, id, f, resolvedMeta) && matchesPattern(s, id, f, resolvedMeta, position)) {
+                    found = id
+                    true
+                } else {
+                    false
+                }
             } else {
                 false
             }
@@ -368,58 +406,68 @@ class FilterEngine internal constructor(
 
     /**
      * Gives [check] the filters of the [table] the prepared request may match, with where the url has the token
-     * they were found by (-1 for filters found otherwise), until it returns true
+     * they were found by (-1 for filters found otherwise, [HOST_MATCHED] when host equality already passed),
+     * and the already-read `patternMeta` (or [META_UNLOADED]), until it returns true
      */
-    private inline fun forEachCandidate(s: Scratch, table: IndexTable, check: (Int, Int) -> Boolean) {
+    private inline fun forEachCandidate(s: Scratch, table: IndexTable, check: (Int, Int, Int) -> Boolean) {
         val starts = table.bucketStarts
         val filters = table.bucketFilters
-        for (i in 0 until s.hostSuffixCount) {
-            //the host of a host filter must be the suffix, not just have its hash
-            val from = s.hostSuffixStarts[i]
-            val matched = table.forEachHostSlot(s.hostSuffixHashes[i]) { slot ->
-                if (slot < 0) {
-                    val id = -slot - 1
-                    hostEquals(id, s.host, from) && check(id, -1)
-                } else {
-                    var hit = false
-                    for (k in starts.get(slot - 1) until starts.get(slot)) {
-                        val id = filters.get(k)
-                        if (hostEquals(id, s.host, from) && check(id, -1)) {
-                            hit = true
-                            break
+        if (table.hostSlots.capacity() > 0) {
+            s.ensureHostSuffixes()
+            for (i in 0 until s.hostSuffixCount) {
+                //the host of a host filter must be the suffix, not just have its hash
+                val from = s.hostSuffixStarts[i]
+                val matched = table.forEachHostSlot(s.hostSuffixHashes[i]) { slot ->
+                    if (slot < 0) {
+                        val id = -slot - 1
+                        val meta = patternMeta.get(id)
+                        hostEquals(id, meta, s.host, from) && check(id, HOST_MATCHED, meta)
+                    } else {
+                        var hit = false
+                        for (k in starts.get(slot - 1) until starts.get(slot)) {
+                            val id = filters.get(k)
+                            val meta = patternMeta.get(id)
+                            if (hostEquals(id, meta, s.host, from) && check(id, HOST_MATCHED, meta)) {
+                                hit = true
+                                break
+                            }
                         }
+                        hit
                     }
-                    hit
                 }
+                if (matched) return
             }
-            if (matched) return
         }
-        for (i in 0 until s.tokenCount) {
-            val position = s.tokenPositions[i]
-            val matched = table.forEachTokenSlot(s.tokens[i]) { slot ->
-                if (slot < 0) {
-                    check(-slot - 1, position)
-                } else {
-                    var hit = false
-                    for (k in starts.get(slot - 1) until starts.get(slot)) {
-                        if (check(filters.get(k), position)) {
-                            hit = true
-                            break
+        if (table.tokenSlots.capacity() > 0) {
+            s.ensureTokens()
+            for (i in 0 until s.tokenCount) {
+                val position = s.tokenPositions[i]
+                val matched = table.forEachTokenSlot(s.tokens[i]) { slot ->
+                    if (slot < 0) {
+                        check(-slot - 1, position, META_UNLOADED)
+                    } else {
+                        var hit = false
+                        for (k in starts.get(slot - 1) until starts.get(slot)) {
+                            if (check(filters.get(k), position, META_UNLOADED)) {
+                                hit = true
+                                break
+                            }
                         }
+                        hit
                     }
-                    hit
                 }
+                if (matched) return
             }
-            if (matched) return
         }
         val noToken = table.noTokenBucket
         if (noToken >= 0) {
-            for (k in starts.get(noToken) until starts.get(noToken + 1)) if (check(filters.get(k), -1)) return
+            for (k in starts.get(noToken) until starts.get(noToken + 1)) {
+                if (check(filters.get(k), -1, META_UNLOADED)) return
+            }
         }
     }
 
-    private inline fun <R> withPattern(id: Int, missing: R, block: (offset: Int, length: Int) -> R): R {
-        val meta = patternMeta.get(id)
+    private inline fun <R> withPattern(id: Int, meta: Int, missing: R, block: (offset: Int, length: Int) -> R): R {
         val inlineLen = (meta ushr PATTERN_LENGTH_SHIFT) and PATTERN_LENGTH_MASK
         return if (inlineLen != LONG_PATTERN_LENGTH) {
             block(meta and PATTERN_OFFSET_MASK, inlineLen)
@@ -429,21 +477,21 @@ class FilterEngine internal constructor(
         }
     }
 
-    private fun hostEquals(id: Int, host: String, from: Int): Boolean = withPattern(id, false) { off, len ->
+    private fun hostEquals(id: Int, meta: Int, host: String, from: Int): Boolean = withPattern(id, meta, false) { off, len ->
         if (host.length - from != len) return@withPattern false
         for (i in 0 until len) if (pool.get(off + i).toInt() != host[from + i].code) return@withPattern false
         true
     }
 
     /** The party and the domains of the filter */
-    private fun checkOptions(s: Scratch, id: Int, f: Int): Boolean {
+    private fun checkOptions(s: Scratch, id: Int, f: Int, meta: Int): Boolean {
         if (f and (FilterFlags.THIRD_PARTY or FilterFlags.FIRST_PARTY) != 0) {
             //without a page the party of the request is not known
             val thirdParty = s.thirdParty(psl) ?: return false
             if (f and FilterFlags.THIRD_PARTY != 0 && !thirdParty) return false
             if (f and FilterFlags.FIRST_PARTY != 0 && thirdParty) return false
         }
-        if (patternMeta.get(id) and PATTERN_HAS_DOMAINS == 0) return true
+        if (meta and PATTERN_HAS_DOMAINS == 0) return true
         val slot = binarySearch(domainRefIds, id)
         if (slot < 0) return false
         return domainsMatch(s, domainRefValues.get(slot))
@@ -497,27 +545,31 @@ class FilterEngine internal constructor(
         return -(low + 1)
     }
 
-    /** [position]: where the url has the token the filter was found by, -1 if not found by a token */
-    private fun matchesPattern(s: Scratch, id: Int, f: Int, position: Int): Boolean {
-        if (f and FilterFlags.REGEX != 0) return matchesRegex(s, id, f)
+    /** [position]: where the url has the token the filter was found by, -1 if not found by a token, [HOST_MATCHED] if host equality matched */
+    private fun matchesPattern(s: Scratch, id: Int, f: Int, meta: Int, position: Int): Boolean {
+        if (position == HOST_MATCHED && f and FilterFlags.MATCH_CASE == 0) return true
+        if (f and FilterFlags.REGEX != 0) return matchesRegex(s, id, f, meta)
         val url = if (f and FilterFlags.MATCH_CASE != 0 && s.originalUrl.length == s.url.length) s.originalUrl else s.url
         val offset = FilterFlags.tokenOffset(f)
+        val anchorHost = f and FilterFlags.ANCHOR_HOST != 0
+        val hStart = if (anchorHost) s.hostStart() else -1
+        val hEnd = if (anchorHost) s.hostEnd() else -1
         if (position >= 0 && offset != FilterFlags.TOKEN_OFFSET_UNKNOWN) {
             //the pattern can only start that far before the token
-            return withPattern(id, false) { off, len ->
+            return withPattern(id, meta, false) { off, len ->
                 PatternMatcher.matchesAt(url, position - offset, pool, off, len,
-                    f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
-                    f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
+                    f and FilterFlags.ANCHOR_START != 0, anchorHost, f and FilterFlags.ANCHOR_END != 0,
+                    f and FilterFlags.WILDCARD != 0, hStart, hEnd)
             }
         }
-        return withPattern(id, false) { off, len ->
+        return withPattern(id, meta, false) { off, len ->
             PatternMatcher.matches(url, pool, off, len,
-                f and FilterFlags.ANCHOR_START != 0, f and FilterFlags.ANCHOR_HOST != 0, f and FilterFlags.ANCHOR_END != 0,
-                f and FilterFlags.WILDCARD != 0, s.hostStart, s.hostEnd)
+                f and FilterFlags.ANCHOR_START != 0, anchorHost, f and FilterFlags.ANCHOR_END != 0,
+                f and FilterFlags.WILDCARD != 0, hStart, hEnd)
         }
     }
 
-    private fun matchesRegex(s: Scratch, id: Int, f: Int): Boolean {
+    private fun matchesRegex(s: Scratch, id: Int, f: Int, meta: Int): Boolean {
         if (s.originalUrl.length > MAX_REGEX_URL_LENGTH) return false
         val slot = binarySearch(regexIds, id)
         val literalLength = regexLiterals.get(slot * 2 + 1)
@@ -527,7 +579,7 @@ class FilterEngine internal constructor(
         }
         var regex = regexes.get(slot)
         if (regex == null) {
-            val source = withPattern(id, null) { off, len ->
+            val source = withPattern(id, meta, null) { off, len ->
                 val bytes = ByteArray(len)
                 val dup = pool.duplicate()
                 dup.position(off)
@@ -603,6 +655,9 @@ class FilterEngine internal constructor(
         private const val MAX_REGEX_URL_LENGTH = 4096
         private const val SELECTORS_PER_RULE = 50
         private const val HIDE_DECLARATION = "{display:none!important}\n"
+        private const val HOST_MATCHED = -2
+        // Valid packed patternMeta never equals -1 (long patterns always keep low 23 bits clear)
+        private const val META_UNLOADED = -1
         private val NEVER: Pattern = Pattern.compile("a^")
 
         internal fun isLongPattern(offset: Int, length: Int): Boolean =
@@ -717,6 +772,9 @@ class FilterEngine internal constructor(
         var pageHost: String? = null
         var hostStart = -1
         var hostEnd = -1
+        private var hostBoundsReady = false
+        private var hostSuffixesReady = false
+        private var tokensReady = false
         var tokens = IntArray(64)
         var tokenPositions = IntArray(64)
         var tokenCount = 0
@@ -739,17 +797,53 @@ class FilterEngine internal constructor(
         private var pageSiteHost: String? = null
         private var pageSiteStart = 0
 
-        fun prepare(requestUrl: String, requestHost: String, page: String?) {
+        fun prepare(
+            requestUrl: String,
+            requestHost: String,
+            page: String?,
+            hostAlreadyLowercase: Boolean = false,
+            pageAlreadyLowercase: Boolean = false,
+        ) {
             originalUrl = requestUrl
             //patterns are lowercase ASCII (other characters percent-encoded), as urls are
             url = Hashing.asciiLowercase(requestUrl)
-            host = Hashing.asciiLowercase(requestHost)
-            pageHost = page?.let(Hashing::asciiLowercase)
+            host = if (hostAlreadyLowercase) requestHost else Hashing.asciiLowercase(requestHost)
+            pageHost = if (page == null) null else if (pageAlreadyLowercase) page else Hashing.asciiLowercase(page)
             if (pageHost != pageSuffixesHost) pageSuffixes = -1
             thirdParty = UNKNOWN
-            findHost()
-            tokenize()
-            hostSuffixes()
+            hostBoundsReady = false
+            hostSuffixesReady = false
+            tokensReady = false
+        }
+
+        fun preparePageHost(page: String) {
+            val lower = Hashing.asciiLowercase(page)
+            pageHost = lower
+            if (lower != pageSuffixesHost) pageSuffixes = -1
+        }
+
+        fun hostStart(): Int {
+            if (!hostBoundsReady) findHost()
+            return hostStart
+        }
+
+        fun hostEnd(): Int {
+            if (!hostBoundsReady) findHost()
+            return hostEnd
+        }
+
+        fun ensureHostSuffixes() {
+            if (!hostSuffixesReady) {
+                hostSuffixes()
+                hostSuffixesReady = true
+            }
+        }
+
+        fun ensureTokens() {
+            if (!tokensReady) {
+                tokenize()
+                tokensReady = true
+            }
         }
 
         private fun findHost() {
@@ -757,6 +851,7 @@ class FilterEngine internal constructor(
             val from = if (scheme < 0) 0 else scheme + 3
             hostStart = if (url.startsWith(host, from)) from else if (host.isEmpty()) -1 else url.indexOf(host, from)
             hostEnd = if (hostStart < 0) -1 else hostStart + host.length
+            hostBoundsReady = true
         }
 
         /** The hashes of the tokens of the url (as [Hashing.token], in the same pass) */
@@ -865,6 +960,7 @@ class FilterEngine internal constructor(
 
         /** [PublicSuffixList.isSameSite], with the site of the page kept for its next requests */
         private fun sameSite(psl: PublicSuffixList, requestHost: String, page: String): Boolean {
+            if (requestHost == page) return true
             if (page != pageSiteHost) {
                 pageSiteStart = psl.registrableDomainStart(page)
                 pageSiteHost = page

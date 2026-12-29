@@ -10,6 +10,7 @@ import com.simplesoftware.browser.activity.main.view.CursorMenuView
 import com.simplesoftware.browser.activity.main.view.DownloadsPanelView
 import com.simplesoftware.browser.activity.main.view.DownloadsScreenView
 import com.simplesoftware.browser.activity.main.view.HistoryScreenView
+import com.simplesoftware.browser.activity.main.view.HomeScreenView
 import com.simplesoftware.browser.activity.main.view.PageVideoHintView
 import com.simplesoftware.browser.activity.main.view.PhoneActionsSheet
 import com.simplesoftware.browser.activity.main.view.PhoneBookmarksView
@@ -59,6 +60,7 @@ class ViewStubLazyInflationTest {
             val activity = controller.get()
             val root = activity.layoutInflater.inflate(R.layout.activity_main, null)
             val expected = listOf(
+                StubExpectation(R.id.stubHomeScreen, R.id.vHomeScreen, HomeScreenView::class.java, 0f, false),
                 StubExpectation(R.id.stubPageVideoHint, R.id.vPageVideoHint, PageVideoHintView::class.java, 6f, false),
                 StubExpectation(R.id.stubTabMenu, R.id.vTabMenu, TabMenuView::class.java, 7f, true),
                 StubExpectation(R.id.stubSitePanel, R.id.vSitePanel, SitePanelView::class.java, 7f, true),
@@ -98,6 +100,7 @@ class ViewStubLazyInflationTest {
             val activity = controller.get()
             val root = activity.layoutInflater.inflate(R.layout.activity_main_phone, null)
             val expected = listOf(
+                StubExpectation(R.id.stubHomeScreen, R.id.vHomeScreen, HomeScreenView::class.java, 0f, false),
                 StubExpectation(R.id.stubMenuSheet, R.id.vMenuSheet, PhoneMenuSheet::class.java, 8f, false),
                 StubExpectation(R.id.stubSiteSheet, R.id.vSiteSheet, PhoneSiteSheet::class.java, 8f, false),
                 StubExpectation(R.id.stubTabSwitcher, R.id.vTabSwitcher, PhoneTabSwitcher::class.java, 8f, false),

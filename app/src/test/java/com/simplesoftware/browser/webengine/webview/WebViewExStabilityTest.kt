@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -22,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
@@ -143,6 +145,7 @@ class WebViewExStabilityTest {
         url: String,
         isMainFrame: Boolean = false,
         headers: Map<String, String> = emptyMap(),
+        onHeadersRead: (() -> Unit)? = null,
     ): WebResourceRequest = Proxy.newProxyInstance(
         javaClass.classLoader,
         arrayOf(WebResourceRequest::class.java)
@@ -150,42 +153,57 @@ class WebViewExStabilityTest {
         when (method.name) {
             "getUrl" -> Uri.parse(url)
             "isForMainFrame" -> isMainFrame
-            "getRequestHeaders" -> headers
+            "getRequestHeaders" -> {
+                onHeadersRead?.invoke()
+                headers
+            }
             else -> null
         }
     } as WebResourceRequest
 
     @Test
-    fun shouldInterceptRequestSkipsNonNetworkSchemesAndReadsLowercaseAccept() {
+    fun shouldInterceptRequestSkipsHeadersWhenUnneededAndReadsLowercaseAccept() {
         data class Call(val url: String, val accept: String?, val isMainFrame: Boolean, val documentUrl: String?)
         val calls = ArrayList<Call>()
+        var headerReads = 0
         val previous = WebEngineFactory.adBlocker
-        WebEngineFactory.adBlocker = object : EngineAdBlocker {
-            override fun shouldBlock(
-                url: Uri,
-                type: String?,
-                acceptHeader: String?,
-                isMainFrame: Boolean,
-                documentUrl: Uri?,
-                topUrl: Uri?,
-            ): Boolean {
-                calls += Call(url.toString(), acceptHeader, isMainFrame, documentUrl?.toString())
-                return false
-            }
-
-            override val blocksPages: Boolean = false
-            override fun hidingStyles(documentUrl: Uri, topUrl: Uri?) = PageHidingStyles.NONE
-            override fun genericHidingStyles(
-                documentUrl: Uri,
-                topUrl: Uri?,
-                classes: List<String>,
-                ids: List<String>,
-            ) = ""
-        }
+        WebEngineFactory.adBlocker = null
         try {
             val webView = webView(activity())
             val client = webView.webViewClient
-            client.shouldInterceptRequest(webView, resourceRequest("https://site.com/", isMainFrame = true, mapOf("Accept" to "text/html")))
+            client.shouldInterceptRequest(
+                webView,
+                resourceRequest("https://site.com/a.js", headers = mapOf("Accept" to "*/*")) { headerReads++ },
+            )
+            assertEquals("headers must not be read when adBlocker is null", 0, headerReads)
+
+            WebEngineFactory.adBlocker = object : EngineAdBlocker {
+                override fun shouldBlock(
+                    url: Uri,
+                    type: String?,
+                    acceptHeader: String?,
+                    isMainFrame: Boolean,
+                    documentUrl: Uri?,
+                    topUrl: Uri?,
+                ): Boolean {
+                    calls += Call(url.toString(), acceptHeader, isMainFrame, documentUrl?.toString())
+                    return false
+                }
+
+                override val blocksPages: Boolean = false
+                override fun hidingStyles(documentUrl: Uri, topUrl: Uri?) = PageHidingStyles.NONE
+                override fun genericHidingStyles(
+                    documentUrl: Uri,
+                    topUrl: Uri?,
+                    classes: List<String>,
+                    ids: List<String>,
+                ) = ""
+            }
+            client.shouldInterceptRequest(
+                webView,
+                resourceRequest("https://site.com/", isMainFrame = true, mapOf("Accept" to "text/html")) { headerReads++ },
+            )
+            assertEquals("headers must not be read for main frame requests", 0, headerReads)
             for (skipped in listOf(
                 "data:image/png;base64,AA==",
                 "blob:https://site.com/uuid",
@@ -194,19 +212,21 @@ class WebViewExStabilityTest {
                 "file:///android_asset/a.js",
                 "content://com.example/a",
             )) {
-                client.shouldInterceptRequest(webView, resourceRequest(skipped))
+                client.shouldInterceptRequest(webView, resourceRequest(skipped) { headerReads++ })
             }
             // Non-network main-frame request must still update requestPageUrl for subsequent subresources
-            client.shouldInterceptRequest(webView, resourceRequest("about:blank", isMainFrame = true))
-            client.shouldInterceptRequest(webView, resourceRequest("https://cdn.site.com/a.png", headers = mapOf("accept" to "image/webp")))
+            client.shouldInterceptRequest(webView, resourceRequest("about:blank", isMainFrame = true) { headerReads++ })
+            assertEquals("headers must not be read for non-network schemes", 0, headerReads)
+            client.shouldInterceptRequest(webView, resourceRequest("https://cdn.site.com/a.png", headers = mapOf("accept" to "image/webp")) { headerReads++ })
             client.shouldInterceptRequest(
                 webView,
-                resourceRequest("https://cdn.site.com/b.png", headers = mapOf("Accept" to "image/avif", "accept" to "image/webp")),
+                resourceRequest("https://cdn.site.com/b.png", headers = mapOf("Accept" to "image/avif", "accept" to "image/webp")) { headerReads++ },
             )
+            assertEquals(2, headerReads)
 
             assertEquals(
                 listOf(
-                    Call("https://site.com/", "text/html", true, "https://site.com/"),
+                    Call("https://site.com/", null, true, "https://site.com/"),
                     Call("https://cdn.site.com/a.png", "image/webp", false, "about:blank"),
                     Call("https://cdn.site.com/b.png", "image/avif", false, "about:blank"),
                 ),
@@ -215,5 +235,62 @@ class WebViewExStabilityTest {
         } finally {
             WebEngineFactory.adBlocker = previous
         }
+    }
+
+    @Test
+    fun shouldInterceptRequestCoalescesBlockedAdPosts() {
+        val blocked = ArrayList<Uri>()
+        val activity = activity()
+        val cb = Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(WebViewEx.Callback::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getActivity" -> activity
+                "onBlockedAd" -> {
+                    blocked += args!![0] as Uri
+                    null
+                }
+                "isDialogsBlockingEnabled", "shouldOverrideUrlLoading", "switchSiteView", "onShowFileChooser" -> false
+                else -> null
+            }
+        } as WebViewEx.Callback
+        val previous = WebEngineFactory.adBlocker
+        WebEngineFactory.adBlocker = object : EngineAdBlocker {
+            override fun shouldBlock(url: Uri, type: String?, acceptHeader: String?, isMainFrame: Boolean, documentUrl: Uri?, topUrl: Uri?) = true
+            override val blocksPages: Boolean = false
+            override fun hidingStyles(documentUrl: Uri, topUrl: Uri?) = PageHidingStyles.NONE
+            override fun genericHidingStyles(documentUrl: Uri, topUrl: Uri?, classes: List<String>, ids: List<String>) = ""
+        }
+        try {
+            val webView = WebViewEx(activity, cb, AndroidJSInterface(WebViewWebEngine(BrowserTab())))
+            val client = webView.webViewClient
+            shadowOf(Looper.getMainLooper()).idle()
+            repeat(5) { i ->
+                client.shouldInterceptRequest(webView, resourceRequest("https://ads.example.com/$i.js"))
+            }
+            shadowOf(Looper.getMainLooper()).runOneTask()
+            assertEquals(5, blocked.size)
+        } finally {
+            WebEngineFactory.adBlocker = previous
+        }
+    }
+
+    @Test
+    fun renderThumbnailSkipsWhileReplacingErrorPage() {
+        val activity = activity()
+        val container = FrameLayout(activity)
+        activity.setContentView(container)
+        val webView = webView(activity)
+        container.addView(webView, FrameLayout.LayoutParams(800, 600))
+        container.layout(0, 0, 800, 600)
+        giveSize(webView, 800, 600)
+
+        val field = WebViewEx::class.java.getDeclaredField("replacingErrorPage").apply { isAccessible = true }
+        field.setBoolean(webView, true)
+        assertNull(webView.renderThumbnail(null))
+
+        field.setBoolean(webView, false)
+        assertNotNull(webView.renderThumbnail(null))
     }
 }

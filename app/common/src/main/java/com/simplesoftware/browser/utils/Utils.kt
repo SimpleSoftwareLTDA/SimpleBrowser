@@ -84,8 +84,15 @@ object Utils {
         return uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     }
 
+    @Volatile
+    private var cachedIsFireTV: Boolean? = null
+
     fun isFireTV(context: Context): Boolean {
-        return context.packageManager.hasSystemFeature("amazon.hardware.fire_tv")
+        cachedIsFireTV?.let { return it }
+        val appContext = context.applicationContext ?: context
+        return appContext.packageManager.hasSystemFeature("amazon.hardware.fire_tv").also {
+            cachedIsFireTV = it
+        }
     }
 
     fun isInstalledByAPK(context: Context): Boolean {

@@ -55,7 +55,7 @@ subject to the following conditions:
 - Copyright The Android Open Source Project
 - License: Apache License 2.0
 - Source: https://github.com/androidx/androidx
-- Includes: AppCompat, Activity, Fragment, Core, Collection, ConstraintLayout, RecyclerView, Lifecycle, Room, SQLite, SavedState, WebKit, ViewBinding, ProfileInstaller and the libraries they use
+- Includes: AppCompat, Activity, Fragment, Core, Collection, RecyclerView, Lifecycle, Room, SQLite, SavedState, WebKit, ViewBinding, ProfileInstaller and the libraries they use
 
 ## AndroidX Media3 (ExoPlayer)
 

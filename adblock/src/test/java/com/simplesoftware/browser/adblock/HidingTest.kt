@@ -139,4 +139,36 @@ class HidingTest {
         assertNull(CosmeticIndex.genericKey(".\\[\\&_x"))
         assertFalse(CosmeticIndex.genericKey(".ad") == CosmeticIndex.genericKey("#ad"))
     }
+
+    @Test
+    fun deadSelectorsExclusionsAndUnmatchedExceptionsAreOmitted() {
+        val file = File(temp.root, "pruned.bin")
+        compile(
+            "~dead-only.org##.globally-killed",
+            "#@#.globally-killed",
+            "example.com#@#.never-defined",
+            "##[data-live]",
+            "example.com##.live-site",
+            "example.com#@#.live-site",
+        ).writeTo(file)
+        val content = com.simplesoftware.browser.adblock.engine.EngineFile.read(file.readBytes())
+        val domainHashes = content.sections[com.simplesoftware.browser.adblock.engine.EngineFile.DOMAIN_HASHES] as java.nio.LongBuffer
+        val exceptionSelectors = content.sections[com.simplesoftware.browser.adblock.engine.EngineFile.cosmeticSection(7)] as java.nio.IntBuffer
+        assertEquals(0, domainHashes.capacity())
+        assertEquals(1, exceptionSelectors.capacity())
+
+        val engine = FilterEngine.load(file, psl)
+        assertEquals(2, engine.hidingSelectorCount)
+        assertEquals("[data-live]{display:none!important}\n", engine.page("example.com").css)
+        assertEquals("", engine.generic("example.com", emptyList(), emptyList()))
+    }
+
+    @Test
+    fun highCssSurvivesUnrelatedSiteExceptions() {
+        val e = compile("##[data-ad]", "##[data-other]", "example.com##.side", "example.com#@#.side")
+        val normal = e.page("site.com").css
+        val excepted = e.page("example.com").css
+        assertEquals(normal, excepted)
+        assertEquals("", e.generic("site.com", emptyList(), emptyList()))
+    }
 }

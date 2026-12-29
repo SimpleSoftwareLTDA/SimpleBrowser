@@ -15,11 +15,12 @@
         android:layout_height="match_parent"
         android:id="@+id/flWebViewContainer" />
 
-    <com.simplesoftware.browser.activity.main.view.HomeScreenView
-        android:id="@+id/vHomeScreen"
+    <ViewStub
+        android:id="@+id/stubHomeScreen"
+        android:inflatedId="@+id/vHomeScreen"
+        android:layout="@layout/stub_home_screen"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:layout_height="match_parent" />
 
     <!-- along the top edge of the window, above the bar (its elevation is higher), whether the bar is open or not -->
     <ProgressBar

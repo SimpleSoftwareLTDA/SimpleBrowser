@@ -5,6 +5,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.lang.reflect.Method
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.IntBuffer
@@ -55,6 +57,16 @@ internal object EngineFile {
     fun tableSection(table: Int, array: Int) = 100 + table * 10 + array
 
     private const val STREAM_BUFFER_SIZE = 256 * 1024
+    private const val WRITE_BUFFER_SIZE = 64 * 1024
+    /**
+     * Zero-copy `CRC32.update(ByteBuffer)` was added in API 26 (present on JDK 21); looked up reflectively so
+     * `:adblock` stays free of `android.*` imports while falling back cleanly on API 24-25.
+     */
+    private val crcUpdateByteBuffer: Method? = try {
+        CRC32::class.java.getMethod("update", ByteBuffer::class.java)
+    } catch (_: Throwable) {
+        null
+    }
 
     class Header(
         val fingerprint: Long,
@@ -67,64 +79,180 @@ internal object EngineFile {
 
     fun write(file: File, fingerprint: Long, createdAt: Long, sections: Map<Int, Any>) {
         var bodySize = 0L
-        for (section in sections.values) bodySize += 16 + padded(byteSize(section))
-        require(bodySize < Int.MAX_VALUE) { "engine too large" }
-        val buffer = ByteBuffer.allocate(HEADER_SIZE + bodySize.toInt()).order(ByteOrder.LITTLE_ENDIAN)
-        buffer.position(HEADER_SIZE)
-        for ((id, section) in sections.toSortedMap()) {
-            buffer.putInt(id)
-            when (section) {
-                is ByteBuffer -> {
-                    val copy = section.duplicate()
-                    copy.clear()
-                    buffer.putInt(KIND_BYTES).putInt(copy.capacity()).putInt(0)
-                    buffer.put(copy)
-                }
-                is ShortBuffer -> {
-                    val copy = section.duplicate()
-                    copy.clear()
-                    buffer.putInt(KIND_SHORTS).putInt(copy.capacity()).putInt(0)
-                    buffer.asShortBuffer().put(copy)
-                    buffer.position(buffer.position() + copy.capacity() * 2)
-                }
-                is IntBuffer -> {
-                    val copy = section.duplicate()
-                    copy.clear()
-                    buffer.putInt(KIND_INTS).putInt(copy.capacity()).putInt(0)
-                    buffer.asIntBuffer().put(copy)
-                    buffer.position(buffer.position() + copy.capacity() * 4)
-                }
-                is LongBuffer -> {
-                    val copy = section.duplicate()
-                    copy.clear()
-                    buffer.putInt(KIND_LONGS).putInt(copy.capacity()).putInt(0)
-                    buffer.asLongBuffer().put(copy)
-                    buffer.position(buffer.position() + copy.capacity() * 8)
-                }
-                else -> throw IllegalArgumentException("section $id: ${section.javaClass}")
-            }
-            while (buffer.position() % 8 != 0) buffer.put(0)
+        val sortedIds = IntArray(sections.size)
+        var idx = 0
+        for ((id, section) in sections) {
+            sortedIds[idx++] = id
+            bodySize += 16 + padded(byteSize(section))
         }
-        val bytes = buffer.array()
-        val crc = CRC32()
-        crc.update(bytes, HEADER_SIZE, bytes.size - HEADER_SIZE)
-        buffer.position(0)
-        buffer.putInt(MAGIC).putInt(FORMAT_VERSION).putLong(fingerprint).putLong(createdAt)
-            .putInt(bytes.size - HEADER_SIZE).putInt(crc.value.toInt())
+        require(bodySize < Int.MAX_VALUE) { "engine too large" }
+        sortedIds.sort()
 
-        //a process killed while writing leaves the previous file as it was
+        // A process killed while writing leaves the previous file as it was
         val dir = file.absoluteFile.parentFile
         dir?.mkdirs()
         val temp = File(dir, file.name + ".tmp")
-        FileOutputStream(temp).use { out ->
-            out.write(bytes)
-            out.fd.sync()
+        val scratchBytes = ByteArray(WRITE_BUFFER_SIZE)
+        val scratch = ByteBuffer.wrap(scratchBytes).order(ByteOrder.LITTLE_ENDIAN)
+        val crc = CRC32()
+        try {
+            RandomAccessFile(temp, "rw").use { raf ->
+                val channel = raf.channel
+                raf.setLength(0L)
+                channel.position(HEADER_SIZE.toLong())
+                for (id in sortedIds) {
+                    val section = sections.getValue(id)
+                    val dataBytes = writeSection(channel, crc, scratch, scratchBytes, id, section)
+                    val padding = ((8 - (dataBytes % 8)) % 8).toInt()
+                    if (padding > 0) {
+                        for (i in 0 until padding) scratchBytes[i] = 0
+                        crc.update(scratchBytes, 0, padding)
+                        scratch.position(0).limit(padding)
+                        writeFully(channel, scratch)
+                    }
+                }
+                scratch.position(0).limit(HEADER_SIZE)
+                scratch.putInt(0, MAGIC)
+                    .putInt(4, FORMAT_VERSION)
+                    .putLong(8, fingerprint)
+                    .putLong(16, createdAt)
+                    .putInt(24, bodySize.toInt())
+                    .putInt(28, crc.value.toInt())
+                channel.position(0L)
+                writeFully(channel, scratch)
+                raf.fd.sync()
+            }
+        } catch (e: Throwable) {
+            temp.delete()
+            throw e
         }
         if (!temp.renameTo(file)) {
             //renameTo does not replace on some platforms (Windows); Android's rename does
             file.delete()
             if (!temp.renameTo(file)) throw IOException("can not rename $temp to $file")
         }
+    }
+
+    private fun writeSection(
+        channel: FileChannel,
+        crc: CRC32,
+        scratch: ByteBuffer,
+        scratchBytes: ByteArray,
+        id: Int,
+        section: Any,
+    ): Long {
+        val kind: Int
+        val count: Int
+        val dataBytes: Long
+        when (section) {
+            is ByteBuffer -> {
+                kind = KIND_BYTES
+                count = section.capacity()
+                dataBytes = count.toLong()
+            }
+            is ShortBuffer -> {
+                kind = KIND_SHORTS
+                count = section.capacity()
+                dataBytes = count * 2L
+            }
+            is IntBuffer -> {
+                kind = KIND_INTS
+                count = section.capacity()
+                dataBytes = count * 4L
+            }
+            is LongBuffer -> {
+                kind = KIND_LONGS
+                count = section.capacity()
+                dataBytes = count * 8L
+            }
+            else -> throw IllegalArgumentException("section $id: ${section.javaClass}")
+        }
+        scratch.position(0).limit(16)
+        scratch.putInt(0, id).putInt(4, kind).putInt(8, count).putInt(12, 0)
+        crc.update(scratchBytes, 0, 16)
+        writeFully(channel, scratch)
+
+        if (count == 0) return 0L
+        when (section) {
+            is ByteBuffer -> {
+                val dup = section.duplicate()
+                dup.clear()
+                if (dup.hasArray()) {
+                    crc.update(dup.array(), dup.arrayOffset(), count)
+                    writeFully(channel, dup)
+                } else {
+                    while (dup.hasRemaining()) {
+                        val chunk = minOf(scratchBytes.size, dup.remaining())
+                        dup.get(scratchBytes, 0, chunk)
+                        crc.update(scratchBytes, 0, chunk)
+                        scratch.position(0).limit(chunk)
+                        writeFully(channel, scratch)
+                    }
+                }
+            }
+            is ShortBuffer -> {
+                val dup = section.duplicate()
+                dup.clear()
+                val view = scratch.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+                view.clear()
+                val shortView = view.asShortBuffer()
+                while (dup.hasRemaining()) {
+                    val elems = minOf(shortView.capacity(), dup.remaining())
+                    val prevLimit = dup.limit()
+                    dup.limit(dup.position() + elems)
+                    shortView.clear()
+                    shortView.put(dup)
+                    dup.limit(prevLimit)
+                    val bytes = elems * 2
+                    crc.update(scratchBytes, 0, bytes)
+                    scratch.position(0).limit(bytes)
+                    writeFully(channel, scratch)
+                }
+            }
+            is IntBuffer -> {
+                val dup = section.duplicate()
+                dup.clear()
+                val view = scratch.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+                view.clear()
+                val intView = view.asIntBuffer()
+                while (dup.hasRemaining()) {
+                    val elems = minOf(intView.capacity(), dup.remaining())
+                    val prevLimit = dup.limit()
+                    dup.limit(dup.position() + elems)
+                    intView.clear()
+                    intView.put(dup)
+                    dup.limit(prevLimit)
+                    val bytes = elems * 4
+                    crc.update(scratchBytes, 0, bytes)
+                    scratch.position(0).limit(bytes)
+                    writeFully(channel, scratch)
+                }
+            }
+            is LongBuffer -> {
+                val dup = section.duplicate()
+                dup.clear()
+                val view = scratch.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+                view.clear()
+                val longView = view.asLongBuffer()
+                while (dup.hasRemaining()) {
+                    val elems = minOf(longView.capacity(), dup.remaining())
+                    val prevLimit = dup.limit()
+                    dup.limit(dup.position() + elems)
+                    longView.clear()
+                    longView.put(dup)
+                    dup.limit(prevLimit)
+                    val bytes = elems * 8
+                    crc.update(scratchBytes, 0, bytes)
+                    scratch.position(0).limit(bytes)
+                    writeFully(channel, scratch)
+                }
+            }
+        }
+        return dataBytes
+    }
+
+    private fun writeFully(channel: FileChannel, buffer: ByteBuffer) {
+        while (buffer.hasRemaining()) channel.write(buffer)
     }
 
     fun readHeader(file: File): Header {
@@ -176,15 +304,19 @@ internal object EngineFile {
         if (buffer.hasArray()) {
             crc.update(buffer.array(), buffer.arrayOffset() + HEADER_SIZE, header.bodyLength)
         } else if (header.bodyLength > 0) {
-            // CRC32.update(ByteBuffer) requires API 26; stream through a fixed scratch buffer for minSdk 24
             val dup = buffer.duplicate()
             dup.position(HEADER_SIZE)
             dup.limit(HEADER_SIZE + header.bodyLength)
-            val scratch = ByteArray(minOf(STREAM_BUFFER_SIZE, header.bodyLength))
-            while (dup.hasRemaining()) {
-                val chunk = minOf(scratch.size, dup.remaining())
-                dup.get(scratch, 0, chunk)
-                crc.update(scratch, 0, chunk)
+            if (crcUpdateByteBuffer != null) {
+                crcUpdateByteBuffer.invoke(crc, dup)
+            } else {
+                // CRC32.update(ByteBuffer) requires API 26; stream through a fixed scratch buffer for minSdk 24
+                val scratch = ByteArray(minOf(STREAM_BUFFER_SIZE, header.bodyLength))
+                while (dup.hasRemaining()) {
+                    val chunk = minOf(scratch.size, dup.remaining())
+                    dup.get(scratch, 0, chunk)
+                    crc.update(scratch, 0, chunk)
+                }
             }
         }
         if (crc.value.toInt() != header.expectedCrc) throw AdblockFormatException("damaged body (CRC)")

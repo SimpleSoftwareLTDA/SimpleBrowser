@@ -31,29 +31,32 @@ class HostConfigRepository(private val dao: HostsDao) {
      */
     fun cached(host: String): HostConfig? = cache.get(host)?.config
 
+    /** True when [host] has already been looked up (including a cached absence). */
+    fun isCached(host: String): Boolean = cache.get(host) != null
+
     suspend fun find(host: String): HostConfig? {
         cache.get(host)?.let { return it.config }
         return reload(host)
     }
 
     suspend fun setPopupBlockLevel(host: String, level: Int?) {
-        dao.setPopupBlockLevel(host, level)
-        reload(host)
+        val insertedId = dao.setPopupBlockLevel(host, level)
+        updateCache(host, insertedId) { it.popupBlockLevel = level }
     }
 
     suspend fun setFavicon(host: String, fileName: String?) {
-        dao.setFavicon(host, fileName)
-        reload(host)
+        val insertedId = dao.setFavicon(host, fileName)
+        updateCache(host, insertedId) { it.favicon = fileName }
     }
 
-    /** Loads [adBlockSetting]s and [siteViewSetting]s, once */
+    /** Loads [adBlockSetting]s and [siteViewSetting]s in a single query, once */
     suspend fun loadSiteSettings() {
         if (siteSettingsLoaded) return
         //settings changed while loading are newer
-        dao.adBlockSettings().forEach { adBlockSettings.putIfAbsent(it.hostName, it.adblock) }
-        dao.siteViewSettings().forEach { setting ->
+        dao.siteSettings().forEach { setting ->
+            setting.adblock?.let { adBlockSettings.putIfAbsent(setting.hostName, it) }
             //a view of a newer version is no setting
-            SiteView.ofCode(setting.siteView)?.let { siteViewSettings.putIfAbsent(setting.hostName, it) }
+            setting.siteView?.let(SiteView::ofCode)?.let { siteViewSettings.putIfAbsent(setting.hostName, it) }
         }
         siteSettingsLoaded = true
     }
@@ -70,8 +73,8 @@ class HostConfigRepository(private val dao: HostsDao) {
      */
     suspend fun setAdBlock(host: String, adblock: Boolean?) {
         if (adblock == null) adBlockSettings.remove(host) else adBlockSettings[host] = adblock
-        dao.setAdBlock(host, adblock)
-        reload(host)
+        val insertedId = dao.setAdBlock(host, adblock)
+        updateCache(host, insertedId) { it.adblock = adblock }
     }
 
     /**
@@ -86,8 +89,37 @@ class HostConfigRepository(private val dao: HostsDao) {
      */
     suspend fun setSiteView(host: String, siteView: SiteView?) {
         if (siteView == null) siteViewSettings.remove(host) else siteViewSettings[host] = siteView
-        dao.setSiteView(host, siteView?.code)
-        reload(host)
+        val code = siteView?.code
+        val insertedId = dao.setSiteView(host, code)
+        updateCache(host, insertedId) { it.siteView = code }
+    }
+
+    private suspend fun updateCache(host: String, insertedId: Long, apply: (HostConfig) -> Unit) {
+        val existing = cache.get(host)?.config
+        when {
+            existing != null -> {
+                cache.put(host, Entry(copyConfig(existing).also(apply)))
+            }
+            insertedId != -1L -> {
+                val created = HostConfig(host).also {
+                    it.id = insertedId
+                    apply(it)
+                }
+                cache.put(host, Entry(created))
+            }
+            else -> {
+                // Row already existed outside our cache (e.g. written by another session/repository).
+                reload(host)
+            }
+        }
+    }
+
+    private fun copyConfig(source: HostConfig): HostConfig = HostConfig(source.hostName).also {
+        it.id = source.id
+        it.popupBlockLevel = source.popupBlockLevel
+        it.favicon = source.favicon
+        it.adblock = source.adblock
+        it.siteView = source.siteView
     }
 
     private suspend fun reload(host: String): HostConfig? {

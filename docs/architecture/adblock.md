@@ -40,10 +40,15 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   ~1.20 slots per key (6 bytes per slot); lookups probe until an empty slot and verify every candidate whose
   tag matches so decisions stay identical despite 16-bit tag collisions.
 - A filter is found by the hash of its host (`||host^`) or of its rarest whole token (hashed from its first
-  16 characters; urls are tokenized in their first 2048), or sits in the small bucket every request checks.
+  16 characters; urls are tokenized in their first 2048 only when a token lookup is reached), or sits in the
+  small bucket every request checks.
+- `Scratch` defers `findHost()` until an `ANCHOR_HOST` filter is evaluated, defers `tokenize()` until a
+  table with token slots is searched, short-circuits `sameSite` on equal hosts before PSL lookup, and skips
+  `PatternMatcher` after `hostEquals` already matched a non-`match-case` `HOST_ONLY` filter.
 - A filter found by a token keeps where the token is in its pattern (bits of its flags), so the pattern is
   checked only where the url has the token.
 - The page exceptions, the exceptions and the important filters are asked only after a blocking filter matched.
+- Empty `BLOCK` and `PAGE` tables return before `Scratch.prepare`.
 - `PatternMatcher` matches patterns without regular expressions. A regex filter first needs its required
   literal (`RegexLiterals`) in the url, because `java.util.regex` goes through ICU and JNI on Android.
 - The engine is immutable and thread-safe (a `ThreadLocal` scratch per thread, regexes compiled lazily into an
@@ -57,27 +62,31 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   - the rest (high generic), as one list.
 - Excluded domains (`~site.com##`) are stored sparsely as sorted `(entryIndex, domainListOffset)` pairs;
   exceptions of a site (`site.com#@#`) apply to all of them. An exception without domains drops its selector
-  everywhere.
+  everywhere. Dead selector bytes, dead exclusion domain lists, and unmatched `domain#@#selector` exceptions
+  are omitted from the compiled engine.
 - `FilterEngine.hidingStyles` gives the CSS of a page (its site's selectors and the high generic ones, the
-  latter cached) in rules of 50 selectors, so one bad selector loses only its rule. It also says whether to
-  ask for the generic ones.
+  latter cached and preserved whenever site exceptions do not intersect `highSelectors`) in rules of 50
+  selectors, so one bad selector loses only its rule. It also says whether to ask for the generic ones.
 - `$document`/`$elemhide` exceptions of the page give nothing; `$generichide` gives only the site's selectors.
-- `genericHidingStyles` gives the CSS of the generic selectors of the classes and ids a page has.
+- `genericHidingStyles` gives the CSS of the generic selectors of the classes and ids a page has (returning
+  early before checking page exceptions when `hasGeneric` is false or both collections are empty).
 
 ### Engine file
 
-- `engine/EngineFile` writes the engine atomically (temporary file, fsync, rename) with a header: magic,
-  `FORMAT_VERSION` (3), the fingerprint of the lists, and the CRC32 of the body. Sections support bytes,
-  shorts (kind 4, 2-byte elements), ints, and longs, each padded to 8 bytes. `read(file)` maps the file
-  read-only with `FileChannel.MapMode.READ_ONLY`, validates the header and streaming CRC32 through a fixed
-  scratch buffer (for `minSdk 24`, since `CRC32.update(ByteBuffer)` requires API 26), and slices
-  little-endian `ByteBuffer`/`ShortBuffer`/`IntBuffer`/`LongBuffer` views directly over the mapping with no
-  section copies onto the Java heap; `read(bytes)` wraps the array in a little-endian `ByteBuffer` and shares
-  the same slicing path. All buffer reads use absolute indices so lookups never mutate positions across
-  threads. `readHeader(file)` validates magic and version from only the 32-byte header.
+- `engine/EngineFile` writes the engine atomically (temporary file streamed through a fixed 64 KB buffer with
+  running CRC32, header backfilled via seek, fsync, rename) with a header: magic, `FORMAT_VERSION` (3), the
+  fingerprint of the lists, and the CRC32 of the body. Sections support bytes, shorts (kind 4, 2-byte
+  elements), ints, and longs, each padded to 8 bytes. `read(file)` maps the file read-only with
+  `FileChannel.MapMode.READ_ONLY`, validates the header and CRC32 (via `CRC32.update(ByteBuffer)` looked up
+  reflectively on API 26+/JDK 21 to keep `:adblock` free of `android.*`, with a fixed scratch-buffer streaming
+  fallback for API 24-25), and slices little-endian `ByteBuffer`/`ShortBuffer`/`IntBuffer`/`LongBuffer` views
+  directly over the mapping with no section copies onto the Java heap; `read(bytes)` wraps the array in a
+  little-endian `ByteBuffer` and shares the same slicing path. All buffer reads use absolute indices so
+  lookups never mutate positions across threads. `readHeader(file)` validates magic and version from only the
+  32-byte header.
 - A file of another version, damaged or truncated raises `AdblockFormatException`.
 - **Raise `FORMAT_VERSION` whenever what is written changes.**
-- **Raise `FilterCompiler.VERSION` (6) whenever the parser or the compiler give other arrays for the same lists.**
+- **Raise `FilterCompiler.VERSION` (7) whenever the parser or the compiler give other arrays for the same lists.**
   The app mixes it into the fingerprint of its lists, so older engine files are built again.
 
 ### Benchmarks and oracle
@@ -93,12 +102,15 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
 - `filesDir/adblock` holds:
   - `lists.json` (`FilterListsStore`): the lists turned on, the address of the user's own list, and the
     updates of each list;
-  - `lists/<id>.txt.gz`: the downloaded lists, stored gzip-compressed to save flash space and kept to build
-    the engine again without the network;
+  - `lists/<id>.txt.gz`: the downloaded lists, streamed straight through gzip on write and parsed in the
+    same pass to build the engine without an uncompressed temp file or immediate decompression;
   - `engine.bin`.
+- `start()` checks `Config.adBlockEnabled` first: when disabled, it does not load/rebuild `engine.bin` or
+  spin the update loop. A `SharedPreferences.OnSharedPreferenceChangeListener` starts loading on re-enable
+  and cancels active work on disable.
 - At start it checks the 32-byte header fingerprint of `engine.bin` before loading the Public Suffix List
   or reading the body; when its fingerprint (the compiler version and the files of the enabled lists) fits,
-  it streams `engine.bin`, else it builds the engine from the lists in the background.
+  it maps `engine.bin`, else it builds the engine from the lists in the background.
 - `BrowserController` waits for the load (not a build) up to a second before restoring tabs.
 - The engine is replaced by a write of a volatile reference.
 - The service also deletes the file and the prefs of the old native library.
@@ -116,8 +128,10 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
 
 - Engines never ask the callbacks of a tab. The app sets `WebEngineFactory.adBlocker` (`EngineAdBlocker`,
   implemented by `AppEngineAdBlocker` with the `HostConfigRepository` given once).
-- The decision uses the setting of the host of the tab's page, else `Config.adBlockEnabled`, and is never on
-  for the home page.
+- The decision uses the setting of the host of the tab's page, else `Config.adBlockEnabled` (cached via a
+  `SharedPreferences.OnSharedPreferenceChangeListener` to avoid per-request preference locks), and is never
+  on for the home page.
+- Main-frame requests return early when `engine.blocksPages` is false.
 - It is asked for every request of every tab, on the engine's threads.
 - WebView gives it the Accept header (`ResourceType.guessFromAccept`: a mask of the types a request may be,
   never a ping) and the page of its tab. `WebViewEx` keeps the url of the main frame request before

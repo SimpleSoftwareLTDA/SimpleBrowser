@@ -54,6 +54,8 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.simplesoftware.browser.AppContext
+import com.simplesoftware.browser.activity.main.UiMode
+import com.simplesoftware.browser.activity.main.UiModeSelector
 import com.simplesoftware.browser.net.AppProxy
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.webengine.MediaCommand
@@ -68,6 +70,10 @@ import com.simplesoftware.browser.webengine.LoadErrorKind
 import com.simplesoftware.browser.webengine.LoadErrorPage
 import java.net.URLEncoder
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 
 /**
@@ -92,7 +98,25 @@ open class WebViewEx(
         private const val MAX_THUMBNAIL_WIDTH = 960
         private const val MAX_THUMBNAIL_HEIGHT = 540
         @Volatile
-        private var genericInjects: String? = null
+        private var genericInjectsBase: String? = null
+        @Volatile
+        private var genericInjectsPhone: String? = null
+        @Volatile
+        private var certificateWarningTemplate: String? = null
+        @Volatile
+        private var documentStartSupported: Boolean? = null
+        @Volatile
+        private var webMessageListenerSupported: Boolean? = null
+        @Volatile
+        private var lastWebContentsDebuggingEnabled: Boolean = false
+
+        private fun supportsDocumentStartScript(): Boolean =
+            documentStartSupported ?: WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                .also { documentStartSupported = it }
+
+        private fun supportsWebMessageListener(): Boolean =
+            webMessageListenerSupported ?: WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                .also { webMessageListenerSupported = it }
 
         private fun isNonNetworkScheme(scheme: String?): Boolean =
             scheme != null && (
@@ -147,13 +171,32 @@ open class WebViewEx(
     private var pendingErrorPage: PendingErrorPage? = null
     /** The url and the threat type of the last Safe Browsing hit of the main frame, for its error page */
     private var safeBrowsingThreat: Pair<String, Int>? = null
+    /** True while replaceDocumentScript is replacing WebView's default error page with ours */
+    private var replacingErrorPage = false
+    private val blockedAdPending = AtomicBoolean(false)
+    private val blockedAdCount = AtomicInteger(0)
+    private val blockedAdUrls: ConcurrentLinkedQueue<Uri>? = if (BuildConfig.DEBUG) ConcurrentLinkedQueue() else null
+    private val lastBlockedAdUrl = AtomicReference<Uri?>()
+    private val flushBlockedAdsRunnable = Runnable { flushBlockedAds() }
     private val uiHandler = Handler(Looper.getMainLooper())
     private val config = AppContext.provideConfig()
-    private val siteViewUserAgent = SiteViewUserAgent(this)
-    private val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-    private val mediaControls = WebViewMediaControls(this, { callback.onMediaStateChanged(it) },
-        { callback.onPageVideosChanged(it) }, { callback.onMediaVideoChanged(it) })
-    private val elementHiding = WebViewElementHiding(this) { requestPageUrl ?: currentOriginalUrl }
+    private val isTvUi = UiModeSelector.select(context, config.interfaceMode) == UiMode.TV
+    private val documentStart = supportsDocumentStartScript()
+    private val siteViewUserAgent = SiteViewUserAgent(this, documentStart)
+    private val mediaControls = WebViewMediaControls(
+        this,
+        { callback.onMediaStateChanged(it) },
+        { callback.onPageVideosChanged(it) },
+        { callback.onMediaVideoChanged(it) },
+        detectPageVideos = isTvUi,
+        allFrames = documentStart && supportsWebMessageListener(),
+    )
+    private val elementHiding = WebViewElementHiding(
+        this,
+        topUrl = { requestPageUrl ?: currentOriginalUrl },
+        documentStart = documentStart,
+        isEnabled = { WebEngineFactory.adBlocker != null && config.adBlockEnabled },
+    )
     private val pagePermissions = WebViewPagePermissions(object : WebViewPagePermissions.Host {
         override fun hasAndroidPermission(permission: String): Boolean =
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -241,7 +284,6 @@ open class WebViewEx(
             allowContentAccess = false
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = !config.allowAutoplayMedia
-            setGeolocationEnabled(true)
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(true)
             setNeedInitialFocus(false)
@@ -249,8 +291,10 @@ open class WebViewEx(
             //its own compatibility policy for mixed content, which depends on the WebView version
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
-            if (config.webEngineDebug) {
-                setWebContentsDebuggingEnabled(true)
+            val debugEnabled = config.webEngineDebug
+            if (debugEnabled != lastWebContentsDebuggingEnabled) {
+                setWebContentsDebuggingEnabled(debugEnabled)
+                lastWebContentsDebuggingEnabled = debugEnabled
             }
 
             val allowDarkening = config.webviewUseAlgorithmicDarkeningWithDarkUiMode
@@ -412,7 +456,7 @@ open class WebViewEx(
             }
 
             override fun onReceivedIcon(view: WebView?, icon: Bitmap) {
-                Log.d(TAG, "onReceivedIcon: ${icon.width}x${icon.height}")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onReceivedIcon: ${icon.width}x${icon.height}")
                 callback.onReceivedIcon(icon)
             }
 
@@ -452,11 +496,11 @@ open class WebViewEx(
                 if (isMainFrame) requestPageUrl = requestUrl
                 if (isNonNetworkScheme(requestUrl.scheme)) return super.shouldInterceptRequest(view, request)
                 val page = if (isMainFrame) requestUrl else requestPageUrl ?: currentOriginalUrl
-                val headers = request.requestHeaders
-                val accept = headers?.get("Accept") ?: headers?.get("accept")
+                // ResourceType ignores Accept for main-frame documents, so skip reading requestHeaders (JNI map copy)
+                val accept = if (isMainFrame) null else request.requestHeaders?.let { it["Accept"] ?: it["accept"] }
                 val ad = blocker.shouldBlock(requestUrl, null, accept, isMainFrame, page, page)
                 return if (ad) {
-                    uiHandler.post { callback.onBlockedAd(requestUrl) }
+                    reportBlockedAd(requestUrl)
                     val response = WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(EMPTY_BYTES))
                     response.setStatusCodeAndReasonPhrase(403, "Blocked")
                     response
@@ -467,6 +511,7 @@ open class WebViewEx(
                 super.onPageStarted(view, url, favicon)
                 if (BuildConfig.DEBUG) Log.d(TAG, "onPageStarted url: $url")
                 if (pendingErrorPage?.url != url) pendingErrorPage = null
+                replacingErrorPage = false
                 currentOriginalUrl = url.toUri()
                 requestPageUrl = currentOriginalUrl
                 mediaControls.onPageStarted()
@@ -534,10 +579,6 @@ open class WebViewEx(
                 } else {
                     super.onSafeBrowsingHit(view, request, threatType, callback)
                 }
-            }
-
-            override fun onLoadResource(view: WebView, url: String) {
-                super.onLoadResource(view, url)
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -620,7 +661,7 @@ open class WebViewEx(
         }
 
         addJavascriptInterface(jsInterface, "SimpleBrowser")
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (documentStart) {
             WebViewCompat.addDocumentStartJavaScript(this, getGenericJSInjects(), setOf("*"))
         }
     }
@@ -694,7 +735,7 @@ open class WebViewEx(
     }
 
     private fun certificateErrorPage(failedUrl: String?): String {
-        val template = context.assets.open("pages/warning-certificate.html").bufferedReader().use { it.readText() }
+        val template = getCertificateWarningTemplate()
         val error = lastSSLError
         return ErrorPageTemplate.fill(template, mapOf(
             "dir" to ErrorPageTemplate.textDirection(context),
@@ -712,6 +753,39 @@ open class WebViewEx(
         ))
     }
 
+    private fun getCertificateWarningTemplate(): String =
+        certificateWarningTemplate ?: context.assets.open("pages/warning-certificate.html")
+            .bufferedReader().use { it.readText() }
+            .also { certificateWarningTemplate = it }
+
+    private fun reportBlockedAd(url: Uri) {
+        if (blockedAdUrls != null) {
+            blockedAdUrls.add(url)
+        } else {
+            lastBlockedAdUrl.set(url)
+            blockedAdCount.incrementAndGet()
+        }
+        if (blockedAdPending.compareAndSet(false, true)) {
+            uiHandler.post(flushBlockedAdsRunnable)
+        }
+    }
+
+    private fun flushBlockedAds() {
+        blockedAdPending.set(false)
+        if (blockedAdUrls != null) {
+            while (true) {
+                val url = blockedAdUrls.poll() ?: break
+                callback.onBlockedAd(url)
+            }
+        } else {
+            val count = blockedAdCount.getAndSet(0)
+            val url = lastBlockedAdUrl.get()
+            if (count > 0 && url != null) {
+                repeat(count) { callback.onBlockedAd(url) }
+            }
+        }
+    }
+
     private class PendingErrorPage(val url: String, val page: String)
 
     /** Shows the error page of [kind] for [url] as a page of its own (a new view, which has no page to replace) */
@@ -725,7 +799,9 @@ open class WebViewEx(
      * the page of WebView too)
      */
     private fun showErrorPage(errorPage: PendingErrorPage) {
+        replacingErrorPage = true
         evaluateJavascript(WebViewLoadErrors.replaceDocumentScript(errorPage.page)) { result ->
+            replacingErrorPage = false
             if (result != "true") {
                 Log.w(TAG, "Failed to replace the error page of WebView: $result")
                 loadDataWithBaseURL(null, errorPage.page, "text/html", "UTF-8", errorPage.url)
@@ -742,16 +818,15 @@ open class WebViewEx(
     }
 
     private fun getGenericJSInjects(): String {
-        var injects = genericInjects
-        if (injects == null) {
-            injects =
-                context.assets.open("generic_injects.js").bufferedReader().use { it.readText() }
-            genericInjects = injects
-        }
-        return injects
+        val base = genericInjectsBase ?: context.assets.open("generic_injects.js")
+            .bufferedReader().use { it.readText() }
+            .also { genericInjectsBase = it }
+        if (isTvUi) return base
+        return genericInjectsPhone ?: ("window.tvBroTvUi=false;\n$base").also { genericInjectsPhone = it }
     }
 
     fun renderThumbnail(bitmap: Bitmap?): Bitmap? {
+        if (replacingErrorPage) return null
         if (width == 0 || height == 0) return null
         //a view that is not in a window (a background tab whose page finished loading, for example) is not
         //drawn, so drawing it into a software bitmap would only cost main-thread time; its thumbnail stays
@@ -825,10 +900,17 @@ open class WebViewEx(
         geoPermissionsCallback = null
         geoPermissionOrigin = null
         pickFileCallback = null
+        replacingErrorPage = false
         teardownWebView(
             webView = this,
             clearHistory = clearHistory,
-            clearCallbacks = { uiHandler.removeCallbacksAndMessages(null) },
+            clearCallbacks = {
+                uiHandler.removeCallbacksAndMessages(null)
+                blockedAdPending.set(false)
+                blockedAdCount.set(0)
+                blockedAdUrls?.clear()
+                lastBlockedAdUrl.set(null)
+            },
             detachElementHiding = elementHiding::detach,
             detachMediaControls = mediaControls::detach,
         )

@@ -180,4 +180,16 @@ class AppEngineAdBlockerTest {
         assertTrue(gecko("ws://ads.example.net/socket", "websocket"))
         assertTrue(gecko("wss://ads.example.net/socket", "websocket"))
     }
+
+    @Test
+    fun cachedGlobalSettingAndHomePageHostCheckAndEmptyGeneric() {
+        config.adBlockEnabled = false
+        assertFalse(webView("https://ads.example.net/a.js"))
+        config.adBlockEnabled = true
+        assertTrue(webView("https://ads.example.net/a.js"))
+        // Another path on the same host as HOME_PAGE_URL is not the home page itself
+        val sameHostOtherPath = "https://${Uri.parse(Config.HOME_PAGE_URL).host}/other/"
+        assertTrue(webView("https://ads.example.net/a.js", page = sameHostOtherPath))
+        assertEquals("", blocker.genericHidingStyles(Uri.parse("https://site.com/"), null, emptyList(), emptyList()))
+    }
 }

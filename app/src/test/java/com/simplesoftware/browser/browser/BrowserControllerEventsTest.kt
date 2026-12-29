@@ -697,4 +697,37 @@ class BrowserControllerEventsTest {
         tab.callback.initiateVoiceSearch()
         assertEquals(listOf("initiateVoiceSearch"), host.uiHostCalls)
     }
+
+    @Test
+    fun unchangedTitleEmitsNoTabUpdatedEvent() {
+        val tab = open("https://a.com/")
+        tab.callback.onReceivedTitle("Same Title")
+        events.clear()
+        tab.callback.onReceivedTitle("Same Title")
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun pageFinishedSkipsThumbnailRenderWhenPausedOrSuspendedByOverlay() {
+        val tab = open("https://a.com/")
+        var renderCalls = 0
+        tab.fakeEngine.onRenderThumbnail = { renderCalls++; null }
+
+        // Activity not yet resumed
+        tab.callback.onPageFinished("https://a.com/")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, renderCalls)
+
+        // Resumed and visible
+        controller.onActivityResume()
+        tab.callback.onPageFinished("https://a.com/")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, renderCalls)
+
+        // Suspended by opaque overlay
+        controller.setPageSuspendedByOverlay(true)
+        tab.callback.onPageFinished("https://a.com/")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, renderCalls)
+    }
 }

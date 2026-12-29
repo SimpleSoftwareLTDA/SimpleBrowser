@@ -192,8 +192,9 @@ class HttpDownloadTask(download: Download, listener: Listener, folder: Uri?, pri
     private var connection: HttpURLConnection? = null
 
     override fun openInput(): InputStream {
-        val offset = if (resume && download.bytesReceived > 0 && fileExists(download)) download.bytesReceived else 0L
-        if (offset == 0L && resume && !fileExists(download)) download.filepath = ""
+        val exists = resume && fileExists(download)
+        val offset = if (exists && download.bytesReceived > 0) download.bytesReceived else 0L
+        if (offset == 0L && resume && !exists) download.filepath = ""
         val response = HttpDownloads.open(download, offset, proxy = proxy)
         connection = response.connection
         startOffset = response.start
@@ -253,7 +254,7 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         val resolver = context.contentResolver
         val wanted = download.filename.ifEmpty { "download" }
-        val name = reserveFreshName(DOWNLOADS_DESTINATION, wanted, { namesInMediaStoreDownloads(resolver) }) { taken, candidate ->
+        val name = reserveFreshName(DOWNLOADS_DESTINATION, wanted, { namesInMediaStoreDownloads(resolver, wanted) }) { taken, candidate ->
             taken.contains(candidate.lowercase()) || fileInDownloads(candidate)
         }
         download.filename = name
@@ -433,23 +434,43 @@ private fun createFreeFile(directory: File, fileName: String): File {
     }
 }
 
-/** The names of the files of MediaStore Downloads, lower case; empty if they can not be read */
+/** The names of matching files in MediaStore Downloads (exact name or `stem (n).ext`), lower case */
 @RequiresApi(Build.VERSION_CODES.R)
-private fun namesInMediaStoreDownloads(resolver: android.content.ContentResolver): Set<String> {
+private fun namesInMediaStoreDownloads(resolver: android.content.ContentResolver, wanted: String): Set<String> {
     val names = HashSet<String>()
     try {
         //pending items too: a download that is still being written already has its name
-        val pendingToo = Bundle().apply {
+        val queryArgs = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            mediaStoreNameSelection(wanted)?.let { (selection, selectionArgs) ->
+                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+            }
         }
         resolver.query(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-            arrayOf(MediaStore.Downloads.DISPLAY_NAME), pendingToo, null)?.use { cursor ->
+            arrayOf(MediaStore.Downloads.DISPLAY_NAME), queryArgs, null)?.use { cursor ->
             while (cursor.moveToNext()) cursor.getString(0)?.let { names.add(it.lowercase()) }
         }
     } catch (e: Exception) {
         Log.w(DownloadTask.TAG, "Can not list the downloads", e)
     }
     return names
+}
+
+/**
+ * Builds a MediaStore SQL selection matching [wanted] and `stem (n).ext` candidates produced by
+ * [DownloadUtils.uniqueFileName]. Returns null when [wanted] contains SQL LIKE wildcards so the caller
+ * falls back to an unfiltered listing instead of risking an ESCAPE clause rejected by MediaProvider.
+ */
+internal fun mediaStoreNameSelection(wanted: String): Pair<String, Array<String>>? {
+    val dot = wanted.lastIndexOf('.')
+    val stem = if (dot > 0) wanted.substring(0, dot) else wanted
+    val extension = if (dot > 0) wanted.substring(dot) else ""
+    if (stem.contains('%') || stem.contains('_') || extension.contains('%') || extension.contains('_')) {
+        return null
+    }
+    val col = MediaStore.Downloads.DISPLAY_NAME
+    return "($col LIKE ? OR $col LIKE ?)" to arrayOf(wanted, "$stem (%)$extension")
 }
 
 /** Whether a file of this name is in the public Downloads directory (it may not be in MediaStore) */

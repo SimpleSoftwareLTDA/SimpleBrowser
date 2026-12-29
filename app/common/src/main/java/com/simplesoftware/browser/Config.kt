@@ -73,6 +73,8 @@ class Config(
         const val CHANNEL_BOOKMARKS_FOLDER_KEY = "channel_bookmarks_folder"
         const val CHANNEL_TABS_KEY = "channel_tabs"
         const val CHANNEL_DOWNLOADS_KEY = "channel_downloads"
+        const val HOME_CHANNELS_MAY_EXIST_KEY = "home_channels_may_exist"
+        const val LEGACY_INCOGNITO_CLEANUP_DONE_KEY = "legacy_incognito_cleanup_done"
         /** The prefs of [credentialsPrefs] (the file `credentials.xml`), left out of backups (`backup_rules.xml`) */
         const val CREDENTIALS_PREFS_NAME = "credentials"
 
@@ -412,6 +414,27 @@ class Config(
         get() = prefs.getBoolean(CHANNEL_DOWNLOADS_KEY, false)
         set(value) {
             prefs.edit().putBoolean(CHANNEL_DOWNLOADS_KEY, value).apply()
+        }
+
+    /**
+     * Whether any Android TV home screen channel may currently exist in TvProvider.
+     * Defaults to true so a fresh install or cleared prefs performs one cleanup check.
+     */
+    var homeChannelsMayExist: Boolean
+        get() = prefs.getBoolean(HOME_CHANNELS_MAY_EXIST_KEY, true)
+        set(value) {
+            if (prefs.getBoolean(HOME_CHANNELS_MAY_EXIST_KEY, true) != value) {
+                prefs.edit().putBoolean(HOME_CHANNELS_MAY_EXIST_KEY, value).apply()
+            }
+        }
+
+    /** Whether leftover process-isolation incognito directories have already been cleaned up */
+    var legacyIncognitoCleanupDone: Boolean
+        get() = prefs.getBoolean(LEGACY_INCOGNITO_CLEANUP_DONE_KEY, false)
+        set(value) {
+            if (prefs.getBoolean(LEGACY_INCOGNITO_CLEANUP_DONE_KEY, false) != value) {
+                prefs.edit().putBoolean(LEGACY_INCOGNITO_CLEANUP_DONE_KEY, value).apply()
+            }
         }
 
     var appWebExtensionVersion: Int

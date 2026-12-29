@@ -6,66 +6,97 @@
 //     page hides their elements itself (their documents are of its origin, ads like to use them).
 // The CSS goes into one <style> element at once; the classes and ids of the elements that appear are collected
 // by a MutationObserver and asked for in batches (each name once), up to a limit, for heavy pages on weak TVs.
-function tvBroHideElements(api, doc) {
+function tvBroHideElements(api, doc, initialResult) {
     doc = doc || document;
     if (doc.tvBroHidingStarted) return;
     doc.tvBroHidingStarted = true;
 
     const MAX_NAMES = 20000;
     const BATCH_DELAY_MS = 50;
-    const style = doc.createElement('style');
-    style.setAttribute('data-tvbro-hiding', '');
+    let style = null;
 
     // the head may not exist yet at the start of the document, and pages may remove the element
     function attach() {
+        if (!style) return;
         const parent = doc.head || doc.documentElement;
         if (parent && style.parentNode !== parent) parent.appendChild(style);
     }
 
     function add(css) {
         if (!css) return;
+        if (!style) {
+            style = doc.createElement('style');
+            style.setAttribute('data-tvbro-hiding', '');
+        }
         style.appendChild(doc.createTextNode(css));
         attach();
     }
 
-    // a frame of about:blank or about:srcdoc gets its document when it loads (an empty one before)
-    function watchFrame(frame) {
-        if (!api.frames || frame.tvBroHidingWatched) return;
-        frame.tvBroHidingWatched = true;
-        const start = () => {
-            let frameDocument = null;
-            try {
-                frameDocument = frame.contentDocument;
-            } catch (e) {
-                // another origin: the engine runs the script there itself
-            }
-            if (frameDocument && frameDocument.URL.startsWith('about:')) tvBroHideElements(api, frameDocument);
-        };
-        frame.addEventListener('load', start);
-        start();
-    }
-
-    api.styles(result => {
-        if (!result) return;
+    function start(result) {
+        if (!result || (!result.css && !result.generic)) return;
         add(result.css);
-        const generic = result.generic;
+        const generic = !!result.generic;
+        if (!generic && !api.frames) return;
 
-        const seenClasses = new Set();
-        const seenIds = new Set();
+        // a frame of about:blank or about:srcdoc gets its document when it loads (an empty one before)
+        function watchFrame(frame) {
+            if (!api.frames || frame.tvBroHidingWatched) return;
+            frame.tvBroHidingWatched = true;
+
+            function readFrameDocument() {
+                try {
+                    return frame.contentDocument;
+                } catch (e) {
+                    // another origin: the engine runs the script there itself
+                    return null;
+                }
+            }
+
+            const onLoad = () => {
+                const frameDocument = readFrameDocument();
+                if (!frameDocument) {
+                    frame.removeEventListener('load', onLoad);
+                    return;
+                }
+                const frameUrl = frameDocument.URL || '';
+                if (frameUrl.startsWith('about:')) {
+                    tvBroHideElements(api, frameDocument, result);
+                    if (frameUrl !== 'about:blank') frame.removeEventListener('load', onLoad);
+                } else if (frameUrl) {
+                    frame.removeEventListener('load', onLoad);
+                }
+            };
+
+            const initialDoc = readFrameDocument();
+            // cross-origin frames return null (or throw) from contentDocument: don't attach a permanent listener
+            if (!initialDoc) return;
+            const initialUrl = initialDoc.URL || '';
+            if (initialUrl.startsWith('about:')) {
+                tvBroHideElements(api, initialDoc, result);
+                if (initialUrl !== 'about:blank') return;
+            } else if (initialUrl) {
+                return;
+            }
+            frame.addEventListener('load', onLoad);
+        }
+
+        let seenClasses = generic ? new Set() : null;
+        let seenIds = generic ? new Set() : null;
         let classes = [];
         let ids = [];
         let names = 0;
         let timer = 0;
-        let observingAttrs = true;
+        let observingAttrs = generic;
 
         function note(element) {
             if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') watchFrame(element);
             // past the limit only frames are still watched (WebView), names are not collected
-            if (!generic || !observingAttrs || names > MAX_NAMES) return;
+            if (!generic || !observingAttrs || names + classes.length + ids.length >= MAX_NAMES) return;
             const id = element.id;
             if (id && typeof id === 'string' && !seenIds.has(id)) {
                 seenIds.add(id);
                 ids.push(id);
+                if (names + classes.length + ids.length >= MAX_NAMES) return;
             }
             if (element.hasAttribute && !element.hasAttribute('class')) return;
             const list = element.classList;
@@ -75,6 +106,7 @@ function tvBroHideElements(api, doc) {
                 if (!seenClasses.has(name)) {
                     seenClasses.add(name);
                     classes.push(name);
+                    if (names + classes.length + ids.length >= MAX_NAMES) break;
                 }
             }
         }
@@ -98,8 +130,16 @@ function tvBroHideElements(api, doc) {
             ids = [];
             names += batchClasses.length + batchIds.length;
             api.generic(batchClasses, batchIds, add);
-            if (names > MAX_NAMES && observingAttrs) {
+            if (names >= MAX_NAMES && observingAttrs) {
                 observingAttrs = false;
+                if (seenClasses) {
+                    seenClasses.clear();
+                    seenClasses = null;
+                }
+                if (seenIds) {
+                    seenIds.clear();
+                    seenIds = null;
+                }
                 observer.disconnect();
                 // Keep watching only added frames on WebView so about:blank/about:srcdoc ads stay hidden
                 if (api.frames) observer.observe(doc, { childList: true, subtree: true });
@@ -112,7 +152,6 @@ function tvBroHideElements(api, doc) {
             }
         }
 
-        if (!generic && !api.frames) return;
         const observer = new MutationObserver(mutations => {
             for (let i = 0; i < mutations.length; i++) {
                 const mutation = mutations[i];
@@ -123,13 +162,22 @@ function tvBroHideElements(api, doc) {
                     for (let k = 0; k < added.length; k++) if (added[k].nodeType === 1) noteTree(added[k]);
                 }
             }
-            if (observingAttrs || !style.parentNode) attach();
+            if (style && !style.parentNode) attach();
             later();
         });
-        observer.observe(doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
+        const observeOptions = observingAttrs
+            ? { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] }
+            : { childList: true, subtree: true };
+        observer.observe(doc, observeOptions);
         if (doc.documentElement) {
             noteTree(doc.documentElement);
             later();
         }
-    });
+    }
+
+    if (initialResult !== undefined) {
+        start(initialResult);
+    } else {
+        api.styles(start);
+    }
 }

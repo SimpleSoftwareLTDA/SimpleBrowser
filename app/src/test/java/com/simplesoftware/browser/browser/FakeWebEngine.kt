@@ -72,7 +72,8 @@ class FakeWebEngine(val tab: BrowserTab) : WebEngine, SiteViewSupport {
     override fun onPause() { log += "pause" }
     override fun hideFullscreenView() {}
     override fun togglePlayback() {}
-    override suspend fun renderThumbnail(bitmap: Bitmap?): Bitmap? = null
+    var onRenderThumbnail: (() -> Bitmap?)? = null
+    override suspend fun renderThumbnail(bitmap: Bitmap?): Bitmap? = onRenderThumbnail?.invoke()
 
     override fun onAttachToWindow(callback: WebEngineCallbacks, parent: ViewGroup) {
         log += "attach"

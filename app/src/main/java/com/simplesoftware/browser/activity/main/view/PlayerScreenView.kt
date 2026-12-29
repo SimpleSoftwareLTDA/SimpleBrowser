@@ -62,6 +62,7 @@ class PlayerScreenView @JvmOverloads constructor(
     /** The display follows the frame rate of the video while the setting is on (read when a video opens) */
     private val frameRates = FrameRateSwitcher(context as Activity)
     private var matchFrameRate = false
+    private var keepScreenOnSetting = false
     private var openVideo: PageVideo? = null
     private var suspended: SuspendedPlayback? = null
 
@@ -127,6 +128,8 @@ class PlayerScreenView @JvmOverloads constructor(
         vb.tvTitle.text = ExternalVideoPlayer.title(video)
         vb.tvCaption.text = PageVideoRowText.caption(video)
         matchFrameRate = AppContext.provideConfig().matchFrameRate
+        keepScreenOnSetting = AppContext.provideConfig().keepScreenOn
+        player.setResumed((context as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) ?: false)
         //each video starts fitted, as it starts without repeat (at the speed chosen last)
         aspectRatio = AspectRatio.FIT
         player.open(video, callback.cookies(video.url), startPosition, ownFrameRate = matchFrameRate)
@@ -182,12 +185,15 @@ class PlayerScreenView @JvmOverloads constructor(
 
     /** The activity is paused: so is the video, and the display gets its mode back */
     fun onPause() {
+        if (!isOpen) return
         player.pause()
         player.setResumed(false)
         frameRates.pause()
     }
 
     fun onResume() {
+        if (!isOpen) return
+        keepScreenOnSetting = AppContext.provideConfig().keepScreenOn
         restoreIfSuspended()
         player.setResumed(true)
         frameRates.resume()
@@ -220,8 +226,10 @@ class PlayerScreenView @JvmOverloads constructor(
 
     private fun render(state: NativePlayer.State?) {
         if (state == null) return
-        vb.vPlayer.keepScreenOn = PlaybackScreenOn.forNativePlayer(state.media.playing, state.error != null,
-            AppContext.provideConfig().keepScreenOn)
+        val keepScreenOn = PlaybackScreenOn.forNativePlayer(state.media.playing, state.error != null, keepScreenOnSetting)
+        if (vb.vPlayer.keepScreenOn != keepScreenOn) {
+            vb.vPlayer.keepScreenOn = keepScreenOn
+        }
         if (matchFrameRate) frameRates.request(state.frameRate)
         keys.setMedia(if (state.error == null) state.media else null)
         vb.pbBuffering.isVisible = state.buffering && state.error == null

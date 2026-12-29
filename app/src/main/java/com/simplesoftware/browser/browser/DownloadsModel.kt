@@ -79,25 +79,66 @@ class DownloadsTracker {
     private class Sample(val bytes: Long, val time: Long, val bytesPerSecond: Long)
 
     private val samples = HashMap<Long, Sample>()
+    private var previousItemsById = HashMap<Long, DownloadItem>()
+    private var previousList: List<DownloadItem> = emptyList()
     private var statuses: Map<Long, Int>? = null
 
     fun track(rows: List<Download>, now: Long): Pair<List<DownloadItem>, List<DownloadEvent>> {
         val events = ArrayList<DownloadEvent>()
         val previousStatuses = statuses
-        val items = rows.map { row ->
-            val item = DownloadItem.of(row, speedOf(row, now))
+        val nextItems = ArrayList<DownloadItem>(rows.size)
+        val nextItemsById = HashMap<Long, DownloadItem>(rows.size)
+        val nextStatuses = HashMap<Long, Int>(rows.size)
+        val activeIds = HashSet<Long>()
+        var listChanged = previousList.size != rows.size
+
+        for (i in rows.indices) {
+            val row = rows[i]
+            val speed = speedOf(row, now)
+            if (row.status == Download.Status.IN_PROGRESS) {
+                activeIds.add(row.id)
+            }
+            val prev = previousItemsById[row.id]
+            val item = if (prev != null && matches(prev, row, speed)) {
+                prev
+            } else {
+                DownloadItem.of(row, speed)
+            }
+            if (!listChanged && previousList[i] !== item) {
+                listChanged = true
+            }
             if (previousStatuses?.get(row.id) == Download.Status.IN_PROGRESS) {
                 when (row.status) {
                     Download.Status.DONE -> events.add(DownloadEvent.Completed(item))
                     Download.Status.FAILED -> events.add(DownloadEvent.Failed(item))
                 }
             }
-            item
+            nextItems.add(item)
+            nextItemsById[row.id] = item
+            nextStatuses[row.id] = row.status
         }
-        statuses = rows.associate { it.id to it.status }
-        samples.keys.retainAll(rows.filter { it.status == Download.Status.IN_PROGRESS }.map { it.id }.toSet())
-        return items to events
+
+        previousItemsById = nextItemsById
+        statuses = nextStatuses
+        samples.keys.retainAll(activeIds)
+        val resultList = if (listChanged) nextItems.also { previousList = it } else previousList
+        return resultList to events
     }
+
+    private fun matches(item: DownloadItem, row: Download, speed: Long): Boolean =
+        item.id == row.id &&
+            item.time == row.time &&
+            item.filename == row.filename &&
+            item.filepath == row.filepath &&
+            item.url == row.url &&
+            item.size == row.size &&
+            item.bytesReceived == row.bytesReceived &&
+            item.status == row.status &&
+            item.mimeType == row.mimeType &&
+            item.referer == row.referer &&
+            item.error == row.error &&
+            item.resumable == row.resumable &&
+            item.bytesPerSecond == speed
 
     private fun speedOf(row: Download, now: Long): Long {
         if (row.status != Download.Status.IN_PROGRESS) return 0
@@ -137,9 +178,17 @@ class DownloadsModel : ActiveModel() {
         modelScope.launch {
             SimpleBrowser.container.data.downloads.observeAll().collect { rows ->
                 val (items, events) = tracker.track(rows, System.currentTimeMillis())
-                _downloads.value = items
-                _activeCount.value = items.count { it.isActive }
-                _inProgress.value = items.any { it.status == Download.Status.IN_PROGRESS }
+                if (_downloads.value !== items) {
+                    _downloads.value = items
+                    var active = 0
+                    var running = false
+                    for (item in items) {
+                        if (item.isActive) active++
+                        if (item.status == Download.Status.IN_PROGRESS) running = true
+                    }
+                    _activeCount.value = active
+                    _inProgress.value = running
+                }
                 events.forEach { _events.tryEmit(it) }
             }
         }

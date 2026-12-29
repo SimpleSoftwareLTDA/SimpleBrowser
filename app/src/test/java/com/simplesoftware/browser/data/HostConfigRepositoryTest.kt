@@ -121,4 +121,35 @@ class HostConfigRepositoryTest {
         assertEquals(HostConfig.POPUP_BLOCK_NONE, stored.popupBlockLevel)
         assertEquals("a.png", stored.favicon)
     }
+
+    @Test
+    fun writesUpdateCacheWithoutExtraSelectAndIsCachedTracksMisses() = runBlocking {
+        var findCalls = 0
+        val realDao = db.hostsDao()
+        val countingDao = object : HostsDao by realDao {
+            override suspend fun findByHostName(name: String): HostConfig? {
+                findCalls++
+                return realDao.findByHostName(name)
+            }
+        }
+        val repo = HostConfigRepository(countingDao)
+        assertEquals(false, repo.isCached("fresh.com"))
+        repo.setPopupBlockLevel("fresh.com", HostConfig.POPUP_BLOCK_DIALOGS)
+        repo.setFavicon("fresh.com", "fresh.png")
+        repo.setAdBlock("fresh.com", false)
+        repo.setSiteView("fresh.com", SiteView.DESKTOP)
+        assertEquals(0, findCalls)
+        assertEquals(true, repo.isCached("fresh.com"))
+        val cached = repo.find("fresh.com")!!
+        assertEquals(0, findCalls)
+        assertEquals(HostConfig.POPUP_BLOCK_DIALOGS, cached.popupBlockLevel)
+        assertEquals("fresh.png", cached.favicon)
+        assertEquals(false, cached.adblock)
+        assertEquals(SiteView.DESKTOP.code, cached.siteView)
+        assertEquals(realDao.findByHostName("fresh.com")!!.id, cached.id)
+
+        assertEquals(null, repo.find("absent.com"))
+        assertEquals(1, findCalls)
+        assertEquals(true, repo.isCached("absent.com"))
+    }
 }

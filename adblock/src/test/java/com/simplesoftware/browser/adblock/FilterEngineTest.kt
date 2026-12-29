@@ -264,4 +264,31 @@ class FilterEngineTest {
         assertEquals("@@||ads.example.net/ok^", e.filterText(e.matchFilter("https://ads.example.net/ok/1", "ads.example.net",
             "https://example.com/", "example.com", ResourceType.SCRIPT)))
     }
+
+    @Test
+    fun emptyBlockAndPageTablesAndSameSiteFastPaths() {
+        val empty = compile("@@||example.com^\$script")
+        assertEquals(NONE, empty.check("https://example.com/a.js"))
+        assertEquals(0, empty.pageExceptions("https://example.com/", "example.com"))
+
+        val thirdPartyOnly = compile("||example.com^\$third-party")
+        assertEquals(NONE, thirdPartyOnly.check("https://example.com/a.js", page = "https://example.com/"))
+        assertEquals(BLOCK, thirdPartyOnly.check("https://example.com/a.js", page = "https://other.org/"))
+    }
+
+    @Test
+    fun wildcardEndAnchorWithTrailingCaretsAndSegmentJumps() {
+        val e = compile("/ads/*foo^|", "/track/*/pixel^^|")
+        assertEquals(BLOCK, e.check("https://x.com/ads/123foo"))
+        assertEquals(BLOCK, e.check("https://x.com/ads/123foo?"))
+        assertEquals(NONE, e.check("https://x.com/ads/123foo?a"))
+        assertEquals(NONE, e.check("https://x.com/ads/123foob"))
+        assertEquals(BLOCK, e.check("https://x.com/track/123/pixel"))
+        assertEquals(BLOCK, e.check("https://x.com/track/123/pixel/"))
+        assertEquals(BLOCK, e.check("https://x.com/track/123/pixel/?"))
+        assertEquals(NONE, e.check("https://x.com/track/123/pixel/a"))
+
+        val hostCase = compile("||Ads.Example.net^\$match-case")
+        assertEquals(NONE, hostCase.check("https://ads.example.net/a.js"))
+    }
 }

@@ -116,7 +116,9 @@ class SyncServer(
         acceptJob = scope.launch {
             val socket = withContext(Dispatchers.IO) { bind() } ?: return@launch
             serverSocket = socket
-            settings.serverPort = socket.localPort
+            if (settings.serverPort != socket.localPort) {
+                settings.serverPort = socket.localPort
+            }
             discovery?.advertise(settings.deviceId, socket.localPort)
             Log.d(TAG, "listening on ${socket.localPort}")
             updatePairingLink()

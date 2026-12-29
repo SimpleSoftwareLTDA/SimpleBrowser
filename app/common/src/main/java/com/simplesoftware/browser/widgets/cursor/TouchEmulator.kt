@@ -10,23 +10,24 @@ import android.view.MotionEvent
  */
 class TouchEmulator(private val target: PointerTarget) : PointerEmulator {
     private var downTime: Long = 0L
+    // Main-thread only: reused across synthetic touch events.
+    private val pointerProperties = arrayOf(MotionEvent.PointerProperties().also {
+        it.id = 0
+        it.toolType = MotionEvent.TOOL_TYPE_FINGER
+    })
+    private val pointerCoords = arrayOf(MotionEvent.PointerCoords().also {
+        it.pressure = 1f
+        it.size = 1f
+    })
 
     fun dispatch(x: Float, y: Float, action: Int) {
         if (action == MotionEvent.ACTION_DOWN) {
             downTime = SystemClock.uptimeMillis()
         }
-        val properties = arrayOf(MotionEvent.PointerProperties().also {
-            it.id = 0
-            it.toolType = MotionEvent.TOOL_TYPE_FINGER
-        })
-        val coords = arrayOf(MotionEvent.PointerCoords().also {
-            it.x = x
-            it.y = y
-            it.pressure = 1f
-            it.size = 1f
-        })
+        pointerCoords[0].x = x
+        pointerCoords[0].y = y
         val event = MotionEvent.obtain(
-            downTime, SystemClock.uptimeMillis(), action, 1, properties, coords,
+            downTime, SystemClock.uptimeMillis(), action, 1, pointerProperties, pointerCoords,
             0, 0, 1f, 1f, 0, 0, 0, 0
         )
         try {

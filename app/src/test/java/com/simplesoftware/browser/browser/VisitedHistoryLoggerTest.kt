@@ -236,4 +236,20 @@ class VisitedHistoryLoggerTest {
         advanceUntilIdle()
         assertEquals("Same document title", store.inserted[0].title)
     }
+
+    @Test
+    fun unchangedTitleSkipsDatabaseUpdate() = runTest {
+        val logger = logger()
+        logger.logVisited("https://a.com/") { "Initial" }
+        advanceUntilIdle()
+        logger.onTitleUpdated("https://a.com/", "Initial")
+        advanceUntilIdle()
+        assertTrue(store.titleUpdates.isEmpty())
+
+        logger.onTitleUpdated("https://a.com/", "Updated")
+        advanceUntilIdle()
+        logger.onTitleUpdated("https://a.com/", "Updated")
+        advanceUntilIdle()
+        assertEquals(listOf(1L to "Updated"), store.titleUpdates)
+    }
 }

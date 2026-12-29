@@ -352,4 +352,40 @@ class EngineFileTest {
         threads.forEach { it.join() }
         failures.get()?.let { throw it }
     }
+
+    @Test
+    fun streamedWriteHandlesMultiChunkSectionsForAllKinds() {
+        val bytes = ByteArray(100_003) { (it * 31).toByte() }
+        val shorts = ShortArray(40_001) { (it * 7).toShort() }
+        val ints = IntArray(20_001) { it * 13 - 5000 }
+        val longs = LongArray(10_001) { it.toLong() * 0x1_0001_0001L }
+        val sections = mapOf(
+            1 to java.nio.ByteBuffer.wrap(bytes),
+            2 to java.nio.ShortBuffer.wrap(shorts),
+            3 to java.nio.IntBuffer.wrap(ints),
+            4 to java.nio.LongBuffer.wrap(longs),
+        )
+        val file = File(temp.root, "multichunk.bin")
+        EngineFile.write(file, fingerprint = 42L, createdAt = 99L, sections = sections)
+        val loaded = EngineFile.read(file)
+        assertEquals(42L, loaded.fingerprint)
+        assertEquals(99L, loaded.createdAt)
+        val b = loaded.sections[1] as java.nio.ByteBuffer
+        val s = loaded.sections[2] as java.nio.ShortBuffer
+        val i = loaded.sections[3] as java.nio.IntBuffer
+        val l = loaded.sections[4] as java.nio.LongBuffer
+        assertEquals(bytes.size, b.capacity())
+        assertEquals(shorts.size, s.capacity())
+        assertEquals(ints.size, i.capacity())
+        assertEquals(longs.size, l.capacity())
+        assertEquals(bytes.last(), b.get(bytes.lastIndex))
+        assertEquals(shorts.last(), s.get(shorts.lastIndex))
+        assertEquals(ints.last(), i.get(ints.lastIndex))
+        assertEquals(longs.last(), l.get(longs.lastIndex))
+
+        // Writing back directly from mapped (non-array) buffers must preserve every element
+        val rewritten = File(temp.root, "multichunk-rewritten.bin")
+        EngineFile.write(rewritten, 42L, 99L, loaded.sections)
+        assertTrue(file.readBytes().contentEquals(rewritten.readBytes()))
+    }
 }

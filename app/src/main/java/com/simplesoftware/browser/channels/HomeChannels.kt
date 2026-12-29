@@ -52,12 +52,24 @@ object HomeChannels {
     @VisibleForTesting
     var supportedForTests: Boolean? = null
 
+    @Volatile
+    private var cachedSupported: Boolean? = null
+
+    @VisibleForTesting
+    fun resetCacheForTests() {
+        cachedSupported = null
+        supportedForTests = null
+    }
+
     /** The device has a home screen with channels (Android 8+ with the TvProvider of Android TV) */
     fun isSupported(context: Context): Boolean {
         supportedForTests?.let { return it }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        cachedSupported?.let { return it }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false.also { cachedSupported = it }
         return try {
-            context.packageManager.resolveContentProvider(TvContract.AUTHORITY, 0) != null
+            (context.packageManager.resolveContentProvider(TvContract.AUTHORITY, 0) != null).also {
+                cachedSupported = it
+            }
         } catch (e: Exception) {
             false
         }
@@ -76,6 +88,12 @@ object HomeChannels {
     suspend fun sync(context: Context, kinds: Collection<ChannelKind> = ChannelKind.entries,
                      mode: Mode = Mode.FULL): Map<ChannelKind, Long> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isSupported(context)) return emptyMap()
+        val config = AppContext.provideConfig()
+        if (!config.homeChannelsMayExist &&
+            (mode == Mode.UPDATE_EXISTING || kinds.none { isEnabled(config, it) })
+        ) {
+            return emptyMap()
+        }
         val appContext = context.applicationContext
         return withContext(Dispatchers.IO) {
             mutex.withLock {
@@ -108,31 +126,43 @@ object HomeChannels {
     private suspend fun syncLocked(context: Context, kinds: Collection<ChannelKind>, mode: Mode): Map<ChannelKind, Long> {
         val publisher = ChannelPublisher(context.contentResolver)
         val config = AppContext.provideConfig()
+        val allChannels = publisher.allChannels()
+        val knownIds = ChannelKind.entries.map { it.id }.toSet()
+        val remainingIds = allChannels.mapNotNullTo(HashSet()) { (_, providerId) ->
+            providerId?.takeIf { it in knownIds }
+        }
         val sources by lazy { sourcesFactory(context) }
         val result = HashMap<ChannelKind, Long>()
+        var anyFailed = false
         for (kind in kinds) {
             try {
                 if (mode == Mode.FULL && !isEnabled(config, kind)) {
-                    if (publisher.delete(kind) > 0) Log.i(TAG, "deleted the channel of ${kind.id}")
+                    if (publisher.delete(kind, allChannels) > 0) Log.i(TAG, "deleted the channel of ${kind.id}")
+                    remainingIds.remove(kind.id)
                     ChannelPosters.cleanup(context, kind, emptyList())
                     continue
                 }
                 val source = sources[kind] ?: continue
                 val name = context.getString(kind.title)
                 val appLink = source.appLink(context).toUri(android.content.Intent.URI_INTENT_SCHEME)
-                val existing = publisher.find(kind)
+                val existing = publisher.find(kind, allChannels)
                 val channelId = when {
                     existing != null -> existing.id.also { publisher.updateChannel(existing, name, appLink) }
                     mode == Mode.UPDATE_EXISTING -> continue
-                    else -> publisher.create(kind, name, appLink, logo(context))?.also { id ->
-                        Log.i(TAG, "created the channel of ${kind.id}: $id")
-                        try {
-                            TvContract.requestChannelBrowsable(context, id)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "requestChannelBrowsable", e)
-                        }
-                    } ?: continue
+                    else -> {
+                        config.homeChannelsMayExist = true
+                        publisher.create(kind, name, appLink, logo(context))?.also { id ->
+                            Log.i(TAG, "created the channel of ${kind.id}: $id")
+                            try {
+                                TvContract.requestChannelBrowsable(context, id)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "requestChannelBrowsable", e)
+                            }
+                        } ?: continue
+                    }
                 }
+                remainingIds.add(kind.id)
+                config.homeChannelsMayExist = true
                 val programs = source.programs(context).take(kind.limit)
                 val changes = publisher.publish(channelId, kind.aspectRatio, programs)
                 Log.i(TAG, "published ${kind.id}: ${programs.size} programs, $changes")
@@ -141,8 +171,12 @@ object HomeChannels {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                anyFailed = true
                 Log.e(TAG, "sync of ${kind.id} failed", e)
             }
+        }
+        if (!anyFailed && remainingIds.isEmpty() && ChannelKind.entries.none { isEnabled(config, it) }) {
+            config.homeChannelsMayExist = false
         }
         return result
     }

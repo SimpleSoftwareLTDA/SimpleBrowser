@@ -1,10 +1,11 @@
 // The videos of a frame that other apps can play (see PageVideos.kt). WebView runs it with media_controls.js in every frame.
 // tvBroWatchPageVideos(send) reports the videos of the frame as a JSON string to send:
-// {videos: [{url, element, width, height, duration}], title, page, ua}; an empty list when the frame goes.
+// {videos: [{url, element, width, height, duration}], title, page}; an empty list when the frame goes.
 // The app decides which addresses are videos: here only the candidates are picked, the media elements
 // (their addresses, and the files they load) and the manifests of streams the page loads (.m3u8, .mpd).
 function tvBroWatchPageVideos(send) {
     var MAX = 50;
+    var EMPTY_VIDEOS = '{"videos":[]}';
     var found = {};
     var order = [];
     var timer = null;
@@ -44,22 +45,25 @@ function tvBroWatchPageVideos(send) {
         timer = null;
         var message = JSON.stringify({
             videos: order.map(function(url) { return found[url]; }),
-            title: document.title, page: location.href, ua: navigator.userAgent
+            title: document.title, page: location.href
         });
         if (message == lastSent) return;
         lastSent = message;
         send(message);
     }
 
-    function scanElements() {
-        var videos = document.querySelectorAll('video');
-        for (var i = 0; i < videos.length; i++) {
-            var v = videos[i];
-            var info = {width: v.videoWidth, height: v.videoHeight, duration: v.duration};
-            add(v.currentSrc || v.src, true, info);
+    function scanVideo(v) {
+        var info = {width: v.videoWidth, height: v.videoHeight, duration: v.duration};
+        add(v.currentSrc || v.src, true, info);
+        if (v.firstElementChild) {
             var sources = v.querySelectorAll('source');
             for (var j = 0; j < sources.length; j++) add(sources[j].src, true, null);
         }
+    }
+
+    function scanElements() {
+        var videos = document.querySelectorAll('video');
+        for (var i = 0; i < videos.length; i++) scanVideo(videos[i]);
     }
 
     function onResource(entry) {
@@ -82,18 +86,22 @@ function tvBroWatchPageVideos(send) {
     // media events do not bubble, but the window gets them while they are captured
     ['loadedmetadata', 'durationchange', 'play', 'emptied'].forEach(function(type) {
         window.addEventListener(type, function(e) {
-            if (e.target && e.target.tagName == 'VIDEO') scanElements();
+            if (e.target && e.target.tagName == 'VIDEO') scanVideo(e.target);
         }, true);
     });
     document.addEventListener('DOMContentLoaded', scanElements);
     window.addEventListener('load', scanElements);
     // a frame that goes away (or into the back-forward cache) has no videos for the app
     window.addEventListener('pagehide', function() {
+        if (timer) {
+            clearTimeout(timer);
+            timer = null;
+        }
         lastSent = '';
-        send(JSON.stringify({videos: []}));
+        if (order.length > 0) send(EMPTY_VIDEOS);
     }, true);
     window.addEventListener('pageshow', function(e) {
-        if (e.persisted) {
+        if (e.persisted && order.length > 0) {
             lastSent = '';
             schedule();
         }

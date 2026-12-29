@@ -5,6 +5,7 @@ import com.simplesoftware.browser.model.FavoriteItem
 import com.simplesoftware.browser.model.dao.FavoritesDao
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.TreeMap
 
 /**
  * Bookmarks: the user's ones and the ones of the built-in home page.
@@ -95,7 +96,11 @@ class FavoritesRepository(private val dao: FavoritesDao) {
 
     /** The number of bookmarks right in the [folder] */
     suspend fun countBookmarks(folder: Long): Int =
-        if (folder == HOME_PAGE) dao.getHomePageBookmarks().size else dao.countBookmarks(folder)
+        if (folder == HOME_PAGE) dao.countHomePageBookmarks() else dao.countBookmarks(folder)
+
+    /** Bookmark counts grouped by parent folder for non-home-page folders */
+    suspend fun bookmarkCountsByParent(): Map<Long, Int> =
+        dao.bookmarkCountsByParent().mapNotNull { row -> row.parent?.let { it to row.count } }.toMap()
 
     /** A bookmark of the url, a user's one before a home page one */
     suspend fun findByUrl(url: String): FavoriteItem? = dao.findByUrl(url)
@@ -183,8 +188,11 @@ class FavoritesRepository(private val dao: FavoritesDao) {
             choose(nodes)
             if (toAdd.isEmpty()) return null
 
+            val hasNewCache = IdentityHashMap<BookmarksHtml.Node, Boolean>()
             fun hasNew(node: BookmarksHtml.Node): Boolean =
-                if (node is BookmarksHtml.Folder) node.children.any { hasNew(it) } else node in toAdd
+                hasNewCache.getOrPut(node) {
+                    if (node is BookmarksHtml.Folder) node.children.any { hasNew(it) } else node in toAdd
+                }
 
             suspend fun addAll(nodes: List<BookmarksHtml.Node>, parent: Long) {
                 val items = ArrayList<FavoriteItem>()
@@ -210,6 +218,8 @@ class FavoritesRepository(private val dao: FavoritesDao) {
             val newItems = ArrayList<FavoriteItem>()
             //the folders of the Home page folder go to the top level
             val subfolders = ArrayList<BookmarksHtml.Folder>()
+            // Loaded once per parent on the first folder node encountered.
+            var existingFolders: MutableMap<String, FavoriteItem>? = null
             for (node in nodes) {
                 when (node) {
                     is BookmarksHtml.Folder -> when {
@@ -217,12 +227,17 @@ class FavoritesRepository(private val dao: FavoritesDao) {
                         parent == HOME_PAGE -> subfolders += node
                         else -> {
                             val title = node.title.trim()
-                            var folder = children(parent).firstOrNull {
-                                it.isFolder && (it.title ?: "").trim().equals(title, ignoreCase = true)
+                            val folders = existingFolders ?: TreeMap<String, FavoriteItem>(String.CASE_INSENSITIVE_ORDER).also { map ->
+                                for (child in children(parent)) {
+                                    if (child.isFolder) map.putIfAbsent((child.title ?: "").trim(), child)
+                                }
+                                existingFolders = map
                             }
+                            var folder = folders[title]
                             if (folder == null) {
                                 folder = newItem(node)
                                 add(folder, parent)
+                                folders.putIfAbsent(title, folder)
                                 newItems += folder
                             }
                             merge(node.children, folder.id)
@@ -358,8 +373,6 @@ class FavoritesRepository(private val dao: FavoritesDao) {
     }
 
     suspend fun delete(id: Long) = dao.delete(id)
-
-    suspend fun markAsUseful(id: Long) = dao.markAsUseful(id)
 
     /** The order of a new home page bookmark: after the others */
     suspend fun nextHomePageOrder(): Int = (dao.maxHomePageOrder() ?: -1) + 1
