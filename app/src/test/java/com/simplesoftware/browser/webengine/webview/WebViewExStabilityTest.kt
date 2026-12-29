@@ -3,6 +3,7 @@ package com.simplesoftware.browser.webengine.webview
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Looper
 import android.view.View
@@ -62,6 +63,16 @@ class WebViewExStabilityTest {
     fun mixedContentUsesTheCompatibilityMode() {
         val webView = webView(activity())
         assertEquals(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE, webView.settings.mixedContentMode)
+    }
+
+    @Test
+    fun fileAndContentAccessAreDisabledAndSafeBrowsingIsDeclared() {
+        val activity = activity()
+        val webView = webView(activity)
+        assertEquals(false, webView.settings.allowFileAccess)
+        assertEquals(false, webView.settings.allowContentAccess)
+        val appInfo = activity.packageManager.getApplicationInfo(activity.packageName, PackageManager.GET_META_DATA)
+        assertEquals(true, appInfo.metaData?.getBoolean("android.webkit.WebView.EnableSafeBrowsing"))
     }
 
     @Test
