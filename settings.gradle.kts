@@ -17,7 +17,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Simple Browser"
+rootProject.name = "SimpleBrowser"
 include(":app")
 include(":app:common")
 include(":adblock")
