@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -30,6 +29,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 
 /**
  * The server of a TV: paired phones connect to it to open tabs and to send bookmarks and files, a new phone pairs
@@ -55,6 +55,7 @@ class SyncServer(
 ) {
     companion object {
         private const val TAG = "SyncServer"
+        private const val MAX_CONCURRENT_SESSIONS = 4
         private const val HANDSHAKE_TIMEOUT = 15_000
         /** A phone keeps its session while its sync page is open */
         private const val IDLE_TIMEOUT = 120_000
@@ -95,6 +96,8 @@ class SyncServer(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
+    private val sessionDispatcher = Dispatchers.IO.limitedParallelism(MAX_CONCURRENT_SESSIONS)
+    private val sessionSlots = Semaphore(MAX_CONCURRENT_SESSIONS)
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     /** The connections of the sessions: cancelling a coroutine does not end a blocked read, closing its socket does */
@@ -129,10 +132,27 @@ class SyncServer(
                     } catch (e: IOException) {
                         break
                     }
+                    if (!sessionSlots.tryAcquire()) {
+                        Log.w(TAG, "rejecting connection: max concurrent sessions ($MAX_CONCURRENT_SESSIONS) reached")
+                        try {
+                            client.close()
+                        } catch (e: IOException) {
+                        }
+                        continue
+                    }
                     sessionSockets += client
                     //destroy() may have closed the sessions before this one was added
                     if (destroyed) closeSessions()
-                    scope.launch(Dispatchers.IO) { handle(client) }
+                    try {
+                        scope.launch(sessionDispatcher) { handle(client) }
+                    } catch (e: Exception) {
+                        sessionSockets -= client
+                        sessionSlots.release()
+                        try {
+                            client.close()
+                        } catch (io: IOException) {
+                        }
+                    }
                 }
             }
         }
@@ -226,6 +246,7 @@ class SyncServer(
             Log.e(TAG, "session of $address", e)
         } finally {
             sessionSockets -= socket
+            sessionSlots.release()
         }
     }
 
@@ -234,7 +255,7 @@ class SyncServer(
         //the secret is read once: pairing with it ends it
         val secret = pairingSecret
         val accepted = SyncChannel.accept(socket.getInputStream(), socket.getOutputStream()) { pairingId ->
-            if (pairingId == null) secret else runBlocking {
+            if (pairingId == null) secret else {
                 repo.findByPairingId(pairingId)?.takeIf { it.kind == PairedDevice.KIND_PHONE }?.let(repo::keyOf)
             }
         }

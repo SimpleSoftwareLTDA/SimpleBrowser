@@ -13,7 +13,8 @@ import javax.crypto.spec.SecretKeySpec
 object SyncCrypto {
     const val KEY_SIZE = 32
     const val NONCE_SIZE = 16
-    private const val GCM_TAG_BITS = 128
+    const val GCM_TAG_BITS = 128
+    const val GCM_TAG_BYTES = GCM_TAG_BITS / 8
     private const val GCM_IV_SIZE = 12
 
     private val random = SecureRandom()
@@ -58,11 +59,43 @@ object SyncCrypto {
 
     private fun cipher(mode: Int, key: ByteArray, counter: Long): Cipher {
         val iv = ByteArray(GCM_IV_SIZE)
-        for (i in 0 until 8) {
-            iv[GCM_IV_SIZE - 1 - i] = (counter ushr (8 * i)).toByte()
-        }
+        writeCounterIv(iv, counter)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
         return cipher
+    }
+
+    private fun writeCounterIv(iv: ByteArray, counter: Long) {
+        for (i in 0 until 8) {
+            iv[GCM_IV_SIZE - 1 - i] = (counter ushr (8 * i)).toByte()
+        }
+    }
+
+    /**
+     * Reusable per-direction AES-256-GCM cipher state (avoids allocating [Cipher], [SecretKeySpec],
+     * and IV array for every frame). Not thread-safe.
+     */
+    internal class SessionCipher(key: ByteArray) {
+        private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        private val secretKey = SecretKeySpec(key, "AES")
+        private val iv = ByteArray(GCM_IV_SIZE)
+
+        /**
+         * Encrypts `plain[offset until offset + length]` directly into `out[outOffset..]`.
+         * Caller must ensure `out.size - outOffset >= length + GCM_TAG_BYTES`.
+         * @return the number of bytes written (ciphertext + GCM tag)
+         */
+        fun sealInto(counter: Long, plain: ByteArray, offset: Int, length: Int, out: ByteArray, outOffset: Int): Int {
+            writeCounterIv(iv, counter)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            return cipher.doFinal(plain, offset, length, out, outOffset)
+        }
+
+        /** @throws javax.crypto.AEADBadTagException if the data was not sealed with this key and counter */
+        fun open(counter: Long, sealed: ByteArray, offset: Int = 0, length: Int = sealed.size - offset): ByteArray {
+            writeCounterIv(iv, counter)
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            return cipher.doFinal(sealed, offset, length)
+        }
     }
 }

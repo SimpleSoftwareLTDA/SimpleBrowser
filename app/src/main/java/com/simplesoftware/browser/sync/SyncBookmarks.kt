@@ -129,8 +129,33 @@ class BookmarksReplacer(private val favorites: FavoritesRepository) {
         val isEmpty: Boolean get() = added == 0 && updated == 0 && removed == 0
     }
 
-    suspend fun replace(root: SyncBookmark.Folder, dryRun: Boolean): Changes {
-        val run = Run(dryRun)
+    /** Cached folder children loaded at most once per folder across preview, backup export, and apply */
+    internal class Snapshot(private val favorites: FavoritesRepository) {
+        private val childrenByFolder = HashMap<Long, List<FavoriteItem>>()
+
+        suspend fun childrenOf(folder: Long): List<FavoriteItem> =
+            childrenByFolder[folder] ?: favorites.children(folder).also { childrenByFolder[folder] = it }
+
+        /** Exports the bookmarks tree using the already-loaded snapshot (no extra DB walks) */
+        suspend fun exportTree(homePageTitle: String): List<BookmarksHtml.Node> {
+            suspend fun nodes(folder: Long): List<BookmarksHtml.Node> = childrenOf(folder).map { item ->
+                if (item.isFolder) {
+                    BookmarksHtml.Folder(item.title ?: "", nodes(item.id))
+                } else {
+                    BookmarksHtml.Link(item.title ?: "", item.url ?: "")
+                }
+            }
+            val homePage = nodes(FavoritesRepository.HOME_PAGE)
+            val top = nodes(FavoritesRepository.ROOT)
+            return if (homePage.isEmpty()) top else listOf(BookmarksHtml.Folder(homePageTitle, homePage, isHomePage = true)) + top
+        }
+    }
+
+    suspend fun replace(root: SyncBookmark.Folder, dryRun: Boolean): Changes =
+        replace(root, dryRun, Snapshot(favorites))
+
+    internal suspend fun replace(root: SyncBookmark.Folder, dryRun: Boolean, snapshot: Snapshot): Changes {
+        val run = Run(dryRun, snapshot)
         run.syncFolder(FavoritesRepository.ROOT, root.children, root.all)
         root.children.firstOrNull { it is SyncBookmark.Folder && it.homePage }?.let {
             run.syncHomePage(it as SyncBookmark.Folder)
@@ -138,7 +163,7 @@ class BookmarksReplacer(private val favorites: FavoritesRepository) {
         return Changes(run.added, run.updated, run.removed, run.removedTitles)
     }
 
-    private inner class Run(private val dryRun: Boolean) {
+    private inner class Run(private val dryRun: Boolean, private val snapshot: Snapshot) {
         var added = 0
         var updated = 0
         var removed = 0
@@ -146,7 +171,7 @@ class BookmarksReplacer(private val favorites: FavoritesRepository) {
 
         /** @param folder null for a folder that is only to be made (in a dry run) */
         suspend fun syncFolder(folder: Long?, nodes: List<SyncBookmark>, all: Boolean) {
-            val existing = if (folder == null) emptyList() else favorites.children(folder)
+            val existing = if (folder == null) emptyList() else snapshot.childrenOf(folder)
             val matched = HashSet<Long>()
             //the items in the order of the nodes: an item of the folder, or null for a new one
             val placed = ArrayList<FavoriteItem?>()
@@ -208,7 +233,7 @@ class BookmarksReplacer(private val favorites: FavoritesRepository) {
         /** The Home page folder holds bookmarks only; a link's order is its place on the page */
         suspend fun syncHomePage(node: SyncBookmark.Folder) {
             val folder = FavoritesRepository.HOME_PAGE
-            val existing = favorites.children(folder)
+            val existing = snapshot.childrenOf(folder)
             val matched = HashSet<Long>()
             val placed = ArrayList<Pair<SyncBookmark.Link, FavoriteItem?>>()
             for (link in node.children.filterIsInstance<SyncBookmark.Link>()) {
@@ -263,7 +288,7 @@ class BookmarksReplacer(private val favorites: FavoritesRepository) {
         }
 
         private suspend fun countBookmarks(item: FavoriteItem): Int =
-            if (!item.isFolder) 1 else favorites.children(item.id).sumOf { countBookmarks(it) }
+            if (!item.isFolder) 1 else snapshot.childrenOf(item.id).sumOf { countBookmarks(it) }
     }
 
     companion object {
@@ -326,15 +351,20 @@ class LocalBookmarks(
      */
     suspend fun replace(tree: SyncBookmark.Folder, expected: BookmarksReplacer.Changes?): BookmarksReplacer.Changes =
         lock.withLock {
-            val preview = run(tree, dryRun = true)
-            if (expected != null && (expected.added != preview.added || expected.updated != preview.updated ||
-                    expected.removed != preview.removed)) {
-                throw SyncException(SyncRequests.CHANGED)
+            val data = data()
+            val snapshot = BookmarksReplacer.Snapshot(data.favorites)
+            val (preview, before) = data.database.withTransaction {
+                val changes = BookmarksReplacer(data.favorites).replace(tree, dryRun = true, snapshot)
+                if (expected != null && (expected.added != changes.added || expected.updated != changes.updated ||
+                        expected.removed != changes.removed)) {
+                    throw SyncException(SyncRequests.CHANGED)
+                }
+                val export = if (changes.isEmpty) null else snapshot.exportTree(homePageTitle)
+                changes to export
             }
-            if (preview.isEmpty) return@withLock preview
-            val before = data().favorites.exportTree(homePageTitle)
+            if (preview.isEmpty || before == null) return@withLock preview
             withContext(Dispatchers.IO) { backup.save(before) }
-            run(tree, dryRun = false)
+            data.database.withTransaction { BookmarksReplacer(data.favorites).replace(tree, dryRun = false, snapshot) }
         }
 
     /** Brings back the bookmarks of before the last change; null if there is no backup */

@@ -30,9 +30,12 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ## Encrypted channel
 
-- `SyncChannel` starts with a handshake in the clear (nonces, the pairing id).
+- `SyncChannel` starts with a handshake in the clear (nonces, the pairing id); `SyncChannel.accept` takes a
+  `suspend` key lookup to avoid blocking during handshake, and `SyncServer` bounds concurrent accepted
+  sessions to 4.
 - Then JSON frames are sealed with AES-GCM by keys derived with HKDF from the shared key: the secret of the QR
-  code, then the pairing key the TV gives.
+  code, then the pairing key the TV gives. Each direction reuses its `Cipher`, `SecretKeySpec`, IV array, and
+  bounded chunk buffers, writing the 4-byte length prefix and ciphertext in one coalesced write.
 - Both sides keep the pairing in `paired_devices` (`PairedDevicesRepository`). The key is wrapped by a key of
   the Android keystore (`SyncKeyStore`), so restored backups do not carry it.
 

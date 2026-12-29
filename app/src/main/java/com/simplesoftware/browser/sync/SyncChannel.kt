@@ -32,15 +32,19 @@ class SyncException(val code: String, message: String? = null) : IOException(mes
 class SyncChannel private constructor(
     private val input: DataInputStream,
     private val output: DataOutputStream,
-    private val sendKey: ByteArray,
-    private val receiveKey: ByteArray
+    sendKey: ByteArray,
+    receiveKey: ByteArray
 ) {
+    private val sealer = SyncCrypto.SessionCipher(sendKey)
+    private val opener = SyncCrypto.SessionCipher(receiveKey)
+    private var sendBuf = ByteArray(0)
+    private var recvBuf = ByteArray(0)
     private var sent = 0L
     private var received = 0L
 
     fun send(message: JSONObject) {
-        val sealed = SyncCrypto.seal(sendKey, sent++, message.toString().toByteArray(Charsets.UTF_8))
-        writeFrame(output, sealed)
+        val plain = message.toString().toByteArray(Charsets.UTF_8)
+        sendBytes(plain, 0, plain.size)
     }
 
     /** @throws SyncException [BAD_KEY] if the frame was not sealed with the key of the other side */
@@ -50,14 +54,36 @@ class SyncChannel private constructor(
 
     /** A frame of bytes (a chunk of a file), sealed as a message is */
     fun sendBytes(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset) {
-        writeFrame(output, SyncCrypto.seal(sendKey, sent++, bytes, offset, length))
+        val maxFrameBytes = 4 + length + SyncCrypto.GCM_TAG_BYTES
+        val buf = if (maxFrameBytes <= REUSABLE_BUF_MAX) {
+            if (sendBuf.size < maxFrameBytes) sendBuf = ByteArray(maxFrameBytes)
+            sendBuf
+        } else {
+            ByteArray(maxFrameBytes)
+        }
+        val sealedLen = sealer.sealInto(sent++, bytes, offset, length, buf, 4)
+        buf[0] = (sealedLen ushr 24).toByte()
+        buf[1] = (sealedLen ushr 16).toByte()
+        buf[2] = (sealedLen ushr 8).toByte()
+        buf[3] = sealedLen.toByte()
+        // Coalesce 4-byte length prefix and ciphertext into a single write (1 TCP packet with tcpNoDelay)
+        output.write(buf, 0, 4 + sealedLen)
+        output.flush()
     }
 
     /** @throws SyncException [BAD_KEY] if the frame was not sealed with the key of the other side */
     fun receiveBytes(): ByteArray {
-        val sealed = readFrame(input)
+        val size = input.readInt()
+        if (size < 0 || size > MAX_FRAME) throw SyncException(BAD_MESSAGE, "frame of $size bytes")
+        val buf = if (size <= REUSABLE_BUF_MAX) {
+            if (recvBuf.size < size) recvBuf = ByteArray(size)
+            recvBuf
+        } else {
+            ByteArray(size)
+        }
+        input.readFully(buf, 0, size)
         return try {
-            SyncCrypto.open(receiveKey, received++, sealed)
+            opener.open(received++, buf, 0, size)
         } catch (e: GeneralSecurityException) {
             throw SyncException(BAD_KEY)
         }
@@ -75,6 +101,8 @@ class SyncChannel private constructor(
         const val MAX_FRAME = 8 * 1024 * 1024
         /** The handshake comes before anything shows that the other side has a key */
         private const val MAX_HANDSHAKE_FRAME = 4 * 1024
+        /** Max per-direction reusable frame buffer size so large bookmark trees do not stay pinned */
+        private const val REUSABLE_BUF_MAX = 256 * 1024
 
         const val BAD_KEY = "bad_key"
         const val UNKNOWN_PAIRING = "unknown_pairing"
@@ -112,7 +140,7 @@ class SyncChannel private constructor(
          * @param keyOf the key of a pairing, or of a QR code when the client gives no pairing (null if there
          *   is no such pairing, or no QR code is shown: the client is told [UNKNOWN_PAIRING] or [PAIRING_CLOSED])
          */
-        fun accept(input: InputStream, output: OutputStream, keyOf: (pairingId: String?) -> ByteArray?): Accepted {
+        suspend fun accept(input: InputStream, output: OutputStream, keyOf: suspend (pairingId: String?) -> ByteArray?): Accepted {
             val dataIn = DataInputStream(input)
             val dataOut = DataOutputStream(output)
             val hello = parse(readFrame(dataIn, MAX_HANDSHAKE_FRAME))

@@ -65,8 +65,10 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   everywhere. Dead selector bytes, dead exclusion domain lists, and unmatched `domain#@#selector` exceptions
   are omitted from the compiled engine.
 - `FilterEngine.hidingStyles` gives the CSS of a page (its site's selectors and the high generic ones, the
-  latter cached and preserved whenever site exceptions do not intersect `highSelectors`) in rules of 50
-  selectors, so one bad selector loses only its rule. It also says whether to ask for the generic ones.
+  latter cached and preserved whenever site exceptions do not intersect `highSelectors`, plus a small bounded
+  LRU cache for hosts that except high-generic selectors) in rules of 50 selectors, so one bad selector loses
+  only its rule. It uses primitive ordered `Int` sets and thread-local scratch buffers for decoding selectors
+  from mapped pools. It also says whether to ask for the generic ones.
 - `$document`/`$elemhide` exceptions of the page give nothing; `$generichide` gives only the site's selectors.
 - `genericHidingStyles` gives the CSS of the generic selectors of the classes and ids a page has (returning
   early before checking page exceptions when `hasGeneric` is false or both collections are empty).
@@ -121,6 +123,8 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   user's own list.
 - `ListFetcher` downloads them with conditional requests when their `! Expires:` comes (1 to 7 days): right
   away on the first start, otherwise 30 s after start and then every 6 h while the process lives.
+  Downloads run outside the global service lock so disabling ad blocking or cancelling aborts active
+  `HttpURLConnection`s promptly, and `lists.json` is saved once per update batch.
 - A failed download keeps the list, its date and the engine, and is tried again after 1 h, 6 h, then a day.
   A page of HTML counts as a failure.
 

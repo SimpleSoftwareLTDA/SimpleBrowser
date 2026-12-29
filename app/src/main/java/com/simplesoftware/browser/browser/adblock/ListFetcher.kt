@@ -8,6 +8,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /** Downloads filter lists (a fake one in tests) */
 interface ListFetcher {
@@ -38,12 +40,28 @@ interface ListFetcher {
         return result
     }
 
+    /** Aborts any in-flight downloads (safe to call from any thread). */
+    fun cancel() {}
+
     companion object {
         const val IO_BUFFER_BYTES = 32 * 1024
     }
 }
 
 class HttpListFetcher : ListFetcher {
+    private val activeConnections: MutableSet<HttpURLConnection> =
+        Collections.newSetFromMap(ConcurrentHashMap())
+
+    override fun cancel() {
+        for (connection in activeConnections) {
+            activeConnections -= connection
+            try {
+                connection.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     override fun fetch(url: String, etag: String?, lastModified: String?, destination: File): ListFetcher.Result =
         withConnection(url, etag, lastModified) { input ->
             BufferedOutputStream(FileOutputStream(destination), ListFetcher.IO_BUFFER_BYTES).use { output ->
@@ -70,6 +88,7 @@ class HttpListFetcher : ListFetcher {
         } catch (e: IllegalArgumentException) {
             throw IOException(e)
         }
+        activeConnections += connection
         try {
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
@@ -84,6 +103,7 @@ class HttpListFetcher : ListFetcher {
             connection.inputStream.buffered(ListFetcher.IO_BUFFER_BYTES).use(consume)
             return ListFetcher.Result.Downloaded(connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified"))
         } finally {
+            activeConnections -= connection
             connection.disconnect()
         }
     }
