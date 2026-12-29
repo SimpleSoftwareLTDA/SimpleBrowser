@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.5 (2026-12-29)
+
+- Applied high-ROI design patterns across sync, AdBlock, core/data, and UI lifecycle: reused ciphers/buffers, bounded sessions, snapshotted bookmarks, optimized cosmetic hiding and parallel list downloads, batched blocked-ad callbacks, async tab restore, transactional imports, event-driven UI lifecycle, clear-on-hide overlays, favicon fast-paths, and thread-safe cached `DateFormat` formatters (`-21%` AdBlock p99, `-49.7%` hiding styles, `-11.6%` TV Home cold start, and `121 → 67` Home views) (PR #110).
+- Prevented cross-instance `PlaybackPositions` eviction by reading `KEY_RECENT` from `SharedPreferences` on writes while still skipping redundant `KEY_RECENT` writes and `apply()` calls (PR #110).
+- Applied the pure OLED black (`#000000`) and gold (`#dfb15b`) dark mode palette across the app, error/certificate pages, and phone sync page.
+- Hardened injected JS assets and the `AndroidJSInterface` bridge.
+- Kept active tab engines alive when a stale activity detaches.
+- Regenerated Baseline and Startup Profiles.
+- Build and tooling updates: pinned Java 21 with `mise`, removed the space from `rootProject.name`, enabled Gradle build caches and parallel builds, and switched release signing reads to Gradle environment providers.
+
 ## 1.2.4 (2026-12-28)
 
 - Replaced the virtual cursor edge touch-drag scroll hack with mouse wheel (`ACTION_SCROLL`) events so holding D-pad arrows on video pages no longer triggers false clicks (PR #103).

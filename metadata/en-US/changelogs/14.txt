@@ -1,0 +1,5 @@
+* Faster TV startup, lower RAM, and leaner AdBlock/sync/UI via design pattern optimizations: reused ciphers/buffers, async tab restore, batched callbacks, clear-on-hide overlays, and thread-safe cached formatters (PR #110)
+* Fixed cross-instance PlaybackPositions eviction when sharing prefs (PR #110)
+* Applied pure OLED black and gold dark mode palette
+* Hardened injected JS assets and AndroidJSInterface bridge
+* Kept active tab engines when a stale activity detaches; refreshed profiles
