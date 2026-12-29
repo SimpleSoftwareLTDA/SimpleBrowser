@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.Config
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The settings of the app for the settings screens: [Config], the [SettingsModel] and the models of ad
@@ -293,6 +295,7 @@ class AppSettingsStore(
     }
 
     override val versionName: String get() = BuildConfig.VERSION_NAME
+    override val versionCode: Int get() = BuildConfig.VERSION_CODE
     override val buildName: String get() = BuildConfig.FLAVOR
     override val engineVersion: String get() = WebEngineFactory.getWebEngineVersionString()
     override val builtInUpdates: Boolean get() = BuildConfig.BUILT_IN_AUTO_UPDATE
@@ -381,8 +384,14 @@ class SettingsShellCallback(
     }
 
     override fun showNotice(title: String, assetPath: String) {
-        val text = activity.assets.open(assetPath).bufferedReader().use { it.readText() }
-        showNoticeDialog(activity, title, text)
+        activity.lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                activity.assets.open(assetPath).bufferedReader().use { it.readText() }
+            }
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                showNoticeDialog(activity, title, text)
+            }
+        }
     }
 
     /** The screen is closed already; the dialog of the update offers to download it */

@@ -120,6 +120,7 @@ class SettingsNavigatorTest {
         override val proxy get() =
             ProxySettings.of(proxyEnabled, proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword)
         override val versionName = "2.2.0"
+        override val versionCode = 42
         override val buildName = "generic"
         override val engineVersion = "WebView 1.0"
         override var builtInUpdates = true
@@ -632,6 +633,15 @@ class SettingsNavigatorTest {
         assertEquals("notice ${SettingsNavigator.ASSET_LICENSE}", log.last())
         navigator.act(row<Row.Link>(Key.LINK_THIRD_PARTY))
         assertEquals("notice ${SettingsNavigator.ASSET_THIRD_PARTY}", log.last())
+        navigator.act(row<Row.Link>(Key.LINK_PRIVACY))
+        assertEquals("notice ${SettingsNavigator.ASSET_PRIVACY_POLICY}", log.last())
+    }
+
+    @Test
+    fun aboutVersionLineIncludesVersionCode() {
+        val navigator = navigator(tvUi = true)
+        navigator.show(Category.ABOUT)
+        assertEquals("Version 2.2.0 (generic, 42) · WebView 1.0", row<Row.Info>(Key.INFO).summary)
     }
 
     @Test
