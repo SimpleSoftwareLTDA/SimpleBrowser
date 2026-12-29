@@ -9,8 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "com.simplesoftware.browser"
-        versionCode = 12
-        versionName = "1.2.3"
+        versionCode = 13
+        versionName = "1.2.4"
         buildConfigField("String", "WEB_ENGINE_CLASS",
             "\"com.simplesoftware.browser.webengine.webview.WebViewWebEngine\"")
     }

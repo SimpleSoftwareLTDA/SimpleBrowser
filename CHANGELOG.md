@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.4 (2026-12-28)
+
+- Replaced the virtual cursor edge touch-drag scroll hack with mouse wheel (`ACTION_SCROLL`) events so holding D-pad arrows on video pages no longer triggers false clicks (PR #103).
+- Memory-mapped AdBlock `engine.bin` read-only (`~99.95%` lower retained Java heap), compacted it to format v3 (`-24.3%` on disk), gzip-compressed cached filter lists (`-66.9%` on disk), streamed download-to-gzip compilation, and trimmed redundant parsing, matching, and cosmetic work (PR #104, #106, #107, #108, #109).
+- Paused and hid the background WebView while the built-in player (`PlayerScreenView`) plays video, cutting background renderer CPU sharply while restoring cleanly on Back (PR #105).
+- Eliminated unnecessary work across startup, sync, JS/WebView, and core/UI: on-demand `SyncServer`/NSD on TV, lazy `HomeScreenView` (`ViewStub`) and WebView initialization, `HomeChannels` and legacy cleanup guards, leaner injected scripts (`element_hiding.js`, `generic_injects.js`, `media_controls.js`, `page_videos.js`), vsync-paced `PinchZoomGesture`, reduced download/database/thumbnail churn, and `ConstraintLayout` removal (PR #109).
+- Hardened microphone permissions, voice input, and dictation compliance, and prepared the `google` flavor for Google Play release (PR #101, #102).
+- Updated CI and release workflows to use `setup-gradle@v6` and the pre-installed Android SDK (PR #100).
+
 ## 1.2.3 (2026-12-26)
 
 - Replaced the WebView home page with a native `HomeScreenView`, avoiding WebView creation on the home screen (PR #95).

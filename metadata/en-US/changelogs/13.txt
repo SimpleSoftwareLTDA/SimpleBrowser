@@ -1,0 +1,5 @@
+* Replaced cursor edge touch-drag scrolling with mouse wheel events (PR #103)
+* Memory-mapped AdBlock engine v3, gzip-compressed filter lists, and faster matching/compilation (PR #104, #106–#109)
+* Paused WebView behind the built-in player to cut background CPU (PR #105)
+* Faster TV startup and lower idle RAM: on-demand sync/NSD, lazy Home/WebView, leaner JS, no ConstraintLayout (PR #109)
+* Hardened microphone/voice compliance and prepared Google Play flavor (PR #101, #102)
