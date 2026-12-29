@@ -192,6 +192,122 @@ function runElementHidingTests() {
         assert.strictEqual(sentCount, 20000, "batch growth must be capped at MAX_NAMES");
         assert.strictEqual(JSON.stringify(env.observers[0].options), JSON.stringify({ childList: true, subtree: true }));
     }
+
+    // 5. adoptedStyleSheets used when supported (CSP-safe, single stylesheet replaced in place)
+    {
+        const replaced = [];
+        class MockCSSStyleSheet {
+            replaceSync(text) { replaced.push(text); }
+        }
+        const doc = {
+            URL: "https://example.com/",
+            adoptedStyleSheets: [],
+            documentElement: null,
+            head: { appendChild() { throw new Error("must not append <style> when adoptedStyleSheets works"); } },
+            createElement() { throw new Error("must not create <style> when adoptedStyleSheets works"); },
+            createTextNode() { throw new Error("must not create Text nodes when adoptedStyleSheets works"); },
+        };
+        const timers = [];
+        let genericCb = null;
+        const api = {
+            frames: true,
+            styles(cb) { cb({ css: ".a{display:none}", generic: true }); },
+            generic(_c, _i, cb) { genericCb = cb; },
+        };
+        const ctx = vm.createContext({
+            document: doc,
+            Set,
+            CSSStyleSheet: MockCSSStyleSheet,
+            MutationObserver: class { observe() {} disconnect() {} },
+            setTimeout(fn) { timers.push(fn); return timers.length; },
+            clearTimeout() {},
+        });
+        vm.runInContext(src, ctx);
+        ctx.tvBroHideElements(api, doc);
+        assert.strictEqual(doc.adoptedStyleSheets.length, 1);
+        assert.strictEqual(JSON.stringify(replaced), JSON.stringify([".a{display:none}"]));
+        doc.tvBroHidingState; // sanity
+        // Triggering id attribute mutation must not read classList
+        let classRead = false;
+        const obs = { id: "ad-id", hasAttribute: () => true, get classList() { classRead = true; return []; } };
+        assert.strictEqual(genericCb, null);
+        // Directly verify cssText accumulates when add is invoked via a fresh env with documentElement
+        const env2Doc = {
+            URL: "https://example.com/",
+            adoptedStyleSheets: [],
+            documentElement: { tagName: "HTML", firstElementChild: {}, querySelectorAll: () => [obs] },
+            head: { appendChild() { throw new Error("unexpected <style>"); } },
+            createElement() { throw new Error("unexpected createElement"); },
+            createTextNode() { throw new Error("unexpected createTextNode"); },
+        };
+        const replaced2 = [];
+        class MockSheet2 { replaceSync(t) { replaced2.push(t); } }
+        const timers2 = [];
+        const ctx2 = vm.createContext({
+            document: env2Doc,
+            Set,
+            CSSStyleSheet: MockSheet2,
+            MutationObserver: class { constructor(cb) { this.cb = cb; } observe() {} disconnect() {} },
+            setTimeout(fn) { timers2.push(fn); return timers2.length; },
+            clearTimeout() {},
+        });
+        vm.runInContext(src, ctx2);
+        const api2 = {
+            frames: false,
+            styles(cb) { cb({ css: ".a{display:none}", generic: true }); },
+            generic(_c, ids, cb) { assert.strictEqual(JSON.stringify(ids), JSON.stringify(["ad-id"])); cb(".b{display:none}"); },
+        };
+        ctx2.tvBroHideElements(api2, env2Doc);
+        assert.strictEqual(classRead, true); // initial full scan checks both id and class
+        timers2.shift()();
+        assert.strictEqual(JSON.stringify(replaced2), JSON.stringify([".a{display:none}", ".a{display:none}.b{display:none}"]));
+    }
+
+    // 6. attribute mutation only checks the mutated attribute (id change skips classList)
+    {
+        let classRead = false;
+        const el = {
+            tagName: "DIV",
+            id: "banner",
+            hasAttribute: () => true,
+            get classList() { classRead = true; return ["foo"]; },
+        };
+        const env = createEnv({ stylesResult: { css: "", generic: true }, documentElement: null });
+        env.run(env.doc);
+        env.observers[0].cb([{ type: "attributes", target: el, attributeName: "id" }]);
+        assert.strictEqual(classRead, false, "id mutation must not inspect classList");
+    }
+
+    // 7. document.open() replacing documentElement on about:blank resets tvBroHidingStarted
+    {
+        const aboutDoc = {
+            URL: "about:blank",
+            head: { appendChild(c) { c.parentNode = this; } },
+            documentElement: { tagName: "HTML", firstElementChild: null },
+            createElement() { return { setAttribute() {}, appendChild() {}, parentNode: null }; },
+            createTextNode(t) { return { text: t }; },
+        };
+        const listeners = {};
+        const aboutFrame = {
+            tagName: "IFRAME",
+            contentDocument: aboutDoc,
+            addEventListener(t, fn) { listeners[t] = fn; },
+            removeEventListener(t, fn) { if (listeners[t] === fn) delete listeners[t]; },
+        };
+        const root = {
+            tagName: "HTML",
+            firstElementChild: {},
+            querySelectorAll() { return [aboutFrame]; },
+        };
+        const env = createEnv({ stylesResult: { css: ".ad{display:none}", generic: false }, documentElement: root });
+        env.run(env.doc);
+        assert.strictEqual(env.createdStyles.length, 1);
+        // Simulate document.open() swapping documentElement while keeping expandos
+        aboutDoc.documentElement = { tagName: "HTML", firstElementChild: null };
+        const prevState = aboutDoc.tvBroHidingState;
+        listeners.load();
+        assert.notStrictEqual(aboutDoc.tvBroHidingState, prevState, "must re-apply after document.open()");
+    }
 }
 
 function runGenericInjectsTests() {
@@ -328,6 +444,97 @@ function runGenericInjectsTests() {
         const env = createEnv({ onQuery: () => { queried++; } });
         assert.strictEqual(queried, 0);
         assert.ok(env.win.simpleBrowserVideoIframeObserver);
+        // IIFE keeps internal IME state off window
+        assert.strictEqual("softInputRequested" in env.win, false);
+        assert.strictEqual("lastFocusedEditable" in env.win, false);
+        assert.strictEqual("lastFocusInTime" in env.win, false);
+    }
+
+    // 6. Shadow DOM composedPath + activeElement + contenteditable="" work for TV IME
+    {
+        const env = createEnv({ tvUi: true });
+        const innerInput = { tagName: "INPUT", type: "text" };
+        const host = { tagName: "MY-INPUT", shadowRoot: { activeElement: innerInput } };
+        env.document.activeElement = host;
+        env.dispatchDoc("focusin", host, { composedPath: () => [innerInput, host] });
+        assert.strictEqual(env.getRequested(), 1);
+        env.dispatchDoc("focusout", host, { composedPath: () => [innerInput, host] });
+        assert.strictEqual(env.timers.length, 1);
+        env.timers.shift()();
+        assert.strictEqual(env.getBlurred(), 0, "still focused inside shadowRoot must not blur");
+
+        const editable = { tagName: "DIV", isContentEditable: false, getAttribute: (n) => n === "contenteditable" ? "" : null };
+        env.dispatchDoc("focusin", editable);
+        assert.strictEqual(env.getRequested(), 2, "empty contenteditable attribute must be editable");
+    }
+
+    // 7. Blob click works on child element inside <a href="blob:..."> and respects size cap / defaultPrevented
+    {
+        const sentBlobs = [];
+        const xhrCalls = [];
+        class MockXHR {
+            open(m, u) { xhrCalls.push([m, u]); }
+            send() {
+                this.status = 200;
+                this.response = { size: this._size || 10, type: "text/plain" };
+                this.onload && this.onload();
+            }
+        }
+        class MockFileReader {
+            readAsDataURL(blob) {
+                if (blob.size > 12 * 1024 * 1024) throw new Error("must not read oversized blob");
+                this.result = "data:text/plain;base64,QQ==";
+                this.onloadend && this.onloadend();
+            }
+        }
+        const docListeners = new Map();
+        const win = {
+            tvBroTvUi: false,
+            addEventListener() {},
+            SimpleBrowser: {
+                takeBlobDownloadData(data, name, url, mime) { sentBlobs.push({ data, name, url, mime }); },
+            },
+            MutationObserver: class { observe() {} },
+        };
+        win.window = win;
+        const doc = {
+            nodeType: 9,
+            baseURI: "https://example.com/",
+            documentElement: null,
+            addEventListener(t, fn) {
+                if (!docListeners.has(t)) docListeners.set(t, []);
+                docListeners.get(t).push(fn);
+            },
+        };
+        win.document = doc;
+        const ctx = vm.createContext(Object.assign(win, {
+            location: { protocol: "https:" },
+            URL,
+            XMLHttpRequest: MockXHR,
+            FileReader: MockFileReader,
+            Date: { now: () => 1000 },
+            setTimeout,
+        }));
+        vm.runInContext(src, ctx);
+        const anchor = {
+            tagName: "A",
+            download: "file.txt",
+            attributes: { href: { value: "blob:https://example.com/123" } },
+        };
+        const span = {
+            tagName: "SPAN",
+            closest(sel) { return sel === "a[href]" ? anchor : null; },
+        };
+        let prevented = 0;
+        let stopped = 0;
+        const clickFn = docListeners.get("click")[0];
+        clickFn({ target: span, button: 0, defaultPrevented: true, preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+        assert.strictEqual(xhrCalls.length, 0, "defaultPrevented click must be ignored");
+        clickFn({ target: span, button: 0, defaultPrevented: false, preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+        assert.strictEqual(sentBlobs.length, 1);
+        assert.strictEqual(sentBlobs[0].name, "file.txt");
+        assert.strictEqual(prevented, 1);
+        assert.strictEqual(stopped, 1);
     }
 }
 
@@ -368,24 +575,25 @@ function runMediaControlsTests() {
     dispatch("fullscreenchange");
     assert.strictEqual(sent.length, 0);
 
-    // 2. pick() calls getBoundingClientRect() once per element (and 0 times for 1 element)
-    function makeVideo(area, currentTime) {
-        const v = Object.create(HTMLMediaElement.prototype);
-        v.paused = false;
-        v.ended = false;
-        v.readyState = 4;
-        v.playbackRate = 1;
-        v.currentTime = currentTime;
-        v.duration = 120;
-        v.muted = false;
-        v.volume = 1;
-        v.currentSrc = "https://cdn.example.com/v.mp4";
-        v.isConnected = true;
-        v.getBoundingClientRect = () => {
-            rectCalls++;
-            return { width: area, height: 1 };
+    // 2. pick() calls getBoundingClientRect() once per element (and cross-realm nodes work without instanceof)
+    function makeVideo(area, currentTime, opts = {}) {
+        return {
+            tagName: "VIDEO",
+            paused: false,
+            ended: false,
+            readyState: 4,
+            playbackRate: 1,
+            currentTime: currentTime,
+            duration: 120,
+            muted: !!opts.muted,
+            volume: opts.volume !== undefined ? opts.volume : 1,
+            currentSrc: opts.src || "https://cdn.example.com/v.mp4",
+            isConnected: true,
+            getBoundingClientRect() {
+                rectCalls++;
+                return { width: area, height: 1 };
+            },
         };
-        return v;
     }
 
     const v1 = makeVideo(100, 0);
@@ -413,12 +621,29 @@ function runMediaControlsTests() {
     dispatch("timeupdate", { target: v2 });
     assert.strictEqual(sent.length, 2, "large drift > 1.5s posts immediately");
 
-    // 4. pagehide after media was reported sends {media: false} once
+    // 4. Muted preview play does not hijack lastPlayed from audible playing video; emptied/pagehide clears it
+    dispatch("play", { target: v1 });
+    const ad = makeVideo(50, 0, { muted: true, volume: 0, src: "https://cdn.example.com/ad.mp4" });
+    mediaList.push(ad);
+    dispatch("play", { target: ad });
+    v1.paused = true;
+    v2.paused = true;
+    v3.paused = true;
+    ad.paused = true;
+    sent.length = 0;
+    dispatch("pause", { target: ad });
+    assert.strictEqual(sent[0].src, "https://cdn.example.com/v.mp4", "muted ad must not hijack audible lastPlayed");
+
+    // 5. emptied clears lastPlayed (allowing fallback to v2) and pagehide sends {media: false} once
+    v1.isConnected = false;
+    sent.length = 0;
+    dispatch("emptied", { target: v1 });
+    assert.strictEqual(sent.length, 1);
     dispatch("pagehide");
-    assert.strictEqual(sent.length, 3);
-    assert.strictEqual(JSON.stringify(sent[2]), JSON.stringify({ media: false }));
+    assert.strictEqual(sent.length, 2);
+    assert.strictEqual(JSON.stringify(sent[1]), JSON.stringify({ media: false }));
     dispatch("pagehide");
-    assert.strictEqual(sent.length, 3);
+    assert.strictEqual(sent.length, 2);
 }
 
 function runPageVideosAndWrapperTests() {
@@ -496,7 +721,38 @@ function runPageVideosAndWrapperTests() {
     assert.strictEqual("ua" in sent[1], false, "ua must not be sent from JS");
     assert.strictEqual(sent[1].videos[0].url, "https://cdn.example.com/movie.mp4");
 
-    // 5. webview_media.js works without page_videos.js loaded
+    // 5. PerformanceObserver detects .m3u8/.mpd with query/hash and ignores non-manifests
+    {
+        const pSent = [];
+        const pTimers = [];
+        let obsCb = null;
+        const pCtx = vm.createContext({
+            window: { addEventListener() {} },
+            document: { title: "S", addEventListener() {}, querySelectorAll: () => [] },
+            location: { href: "https://example.com/" },
+            PerformanceObserver: class {
+                constructor(cb) { obsCb = cb; }
+                observe() {}
+            },
+            setTimeout(fn) { pTimers.push(fn); return pTimers.length; },
+            clearTimeout() {},
+        });
+        vm.runInContext(pageVideosSrc, pCtx);
+        pCtx.tvBroWatchPageVideos((m) => pSent.push(JSON.parse(m)));
+        obsCb({
+            getEntries: () => [
+                { name: "https://cdn.example.com/a/master.M3U8?token=1#frag", initiatorType: "fetch" },
+                { name: "https://cdn.example.com/b/stream.mpd#t=1", initiatorType: "xmlhttprequest" },
+                { name: "https://cdn.example.com/style.css?file=x.m3u8", initiatorType: "link" },
+            ],
+        });
+        assert.strictEqual(pTimers.length, 1);
+        pTimers.shift()();
+        assert.strictEqual(pSent.length, 1);
+        assert.strictEqual(pSent[0].videos.length, 2);
+    }
+
+    // 6. webview_media.js works without page_videos.js loaded
     const wWin = {
         tvBroMedia: { postMessage() {}, onmessage: null },
         addEventListener() {},

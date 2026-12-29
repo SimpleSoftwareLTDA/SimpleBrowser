@@ -94,19 +94,12 @@
 <script>
   (function () {
     var fragment = location.hash;
-    var params = {};
-    fragment.replace(/^#/, "").split("&").forEach(function (part) {
-      var at = part.indexOf("=");
-      if (at <= 0) return;
-      try {
-        params[part.substring(0, at)] = decodeURIComponent(part.substring(at + 1).replace(/\+/g, " "));
-      } catch (e) {
-      }
-    });
-    var isPairing = params.v && params.k && params.p && params.a;
+    var params = new URLSearchParams(fragment.replace(/^#/, ""));
+    var isPairing = params.get("v") && params.get("k") && params.get("p") && params.get("a");
     document.getElementById(isPairing ? "pair" : "howto").hidden = false;
     if (!isPairing) return;
-    if (params.n) document.getElementById("tvName").textContent = params.n;
+    var name = params.get("n");
+    if (name) document.getElementById("tvName").textContent = name;
     //the app opens simplebrowser://sync links too; the fragment stays on the phone
     document.getElementById("open").href = "simplebrowser://sync" + fragment;
   })();

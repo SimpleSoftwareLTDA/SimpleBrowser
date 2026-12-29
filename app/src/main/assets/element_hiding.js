@@ -14,16 +14,53 @@ function tvBroHideElements(api, doc, initialResult) {
     const MAX_NAMES = 20000;
     const BATCH_DELAY_MS = 50;
     let style = null;
+    let sheet = null;
+    let cssText = '';
+    let useAdopted = typeof CSSStyleSheet !== 'undefined' &&
+        Array.isArray(doc.adoptedStyleSheets) &&
+        typeof CSSStyleSheet.prototype.replaceSync === 'function';
+    const rootAtStart = doc.documentElement || null;
 
     // the head may not exist yet at the start of the document, and pages may remove the element
     function attach() {
+        if (sheet) {
+            try {
+                if (doc.adoptedStyleSheets.indexOf(sheet) < 0) {
+                    doc.adoptedStyleSheets = doc.adoptedStyleSheets.concat(sheet);
+                }
+                return;
+            } catch (e) {
+                useAdopted = false;
+                sheet = null;
+            }
+        }
+        if (!style && cssText) {
+            style = doc.createElement('style');
+            style.setAttribute('data-tvbro-hiding', '');
+            style.appendChild(doc.createTextNode(cssText));
+        }
         if (!style) return;
         const parent = doc.head || doc.documentElement;
         if (parent && style.parentNode !== parent) parent.appendChild(style);
+        if (doc.tvBroHidingState && !doc.tvBroHidingState.root && doc.documentElement) {
+            doc.tvBroHidingState.root = doc.documentElement;
+        }
     }
 
     function add(css) {
         if (!css) return;
+        cssText += css;
+        if (useAdopted) {
+            try {
+                if (!sheet) sheet = new CSSStyleSheet();
+                sheet.replaceSync(cssText);
+                attach();
+                return;
+            } catch (e) {
+                useAdopted = false;
+                sheet = null;
+            }
+        }
         if (!style) {
             style = doc.createElement('style');
             style.setAttribute('data-tvbro-hiding', '');
@@ -60,6 +97,11 @@ function tvBroHideElements(api, doc, initialResult) {
                 }
                 const frameUrl = frameDocument.URL || '';
                 if (frameUrl.startsWith('about:')) {
+                    // document.open()/write() can reset an about:blank document while preserving JS expandos
+                    const state = frameDocument.tvBroHidingState;
+                    if (frameDocument.tvBroHidingStarted && state && state.root && frameDocument.documentElement && frameDocument.documentElement !== state.root) {
+                        frameDocument.tvBroHidingStarted = false;
+                    }
                     tvBroHideElements(api, frameDocument, result);
                     if (frameUrl !== 'about:blank') frame.removeEventListener('load', onLoad);
                 } else if (frameUrl) {
@@ -88,16 +130,19 @@ function tvBroHideElements(api, doc, initialResult) {
         let timer = 0;
         let observingAttrs = generic;
 
-        function note(element) {
+        function note(element, attrName) {
             if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') watchFrame(element);
             // past the limit only frames are still watched (WebView), names are not collected
             if (!generic || !observingAttrs || names + classes.length + ids.length >= MAX_NAMES) return;
-            const id = element.id;
-            if (id && typeof id === 'string' && !seenIds.has(id)) {
-                seenIds.add(id);
-                ids.push(id);
-                if (names + classes.length + ids.length >= MAX_NAMES) return;
+            if (!attrName || attrName === 'id') {
+                const id = element.id;
+                if (id && typeof id === 'string' && !seenIds.has(id)) {
+                    seenIds.add(id);
+                    ids.push(id);
+                    if (names + classes.length + ids.length >= MAX_NAMES) return;
+                }
             }
+            if (attrName && attrName !== 'class') return;
             if (element.hasAttribute && !element.hasAttribute('class')) return;
             const list = element.classList;
             if (!list) return;
@@ -112,13 +157,13 @@ function tvBroHideElements(api, doc, initialResult) {
         }
 
         function noteTree(root) {
-            note(root);
+            note(root, null);
             if (!root.firstElementChild || !root.querySelectorAll) return;
             const selector = !observingAttrs
                 ? 'iframe,frame'
                 : (api.frames ? '[id],[class],iframe,frame' : '[id],[class]');
             const elements = root.querySelectorAll(selector);
-            for (let i = 0; i < elements.length; i++) note(elements[i]);
+            for (let i = 0; i < elements.length; i++) note(elements[i], null);
         }
 
         function flush() {
@@ -156,7 +201,7 @@ function tvBroHideElements(api, doc, initialResult) {
             for (let i = 0; i < mutations.length; i++) {
                 const mutation = mutations[i];
                 if (mutation.type === 'attributes') {
-                    note(mutation.target);
+                    note(mutation.target, mutation.attributeName);
                 } else {
                     const added = mutation.addedNodes;
                     for (let k = 0; k < added.length; k++) if (added[k].nodeType === 1) noteTree(added[k]);
@@ -165,6 +210,7 @@ function tvBroHideElements(api, doc, initialResult) {
             if (style && !style.parentNode) attach();
             later();
         });
+        doc.tvBroHidingState = { root: doc.documentElement || rootAtStart };
         const observeOptions = observingAttrs
             ? { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] }
             : { childList: true, subtree: true };

@@ -66,9 +66,20 @@ function tvBroWatchPageVideos(send) {
         for (var i = 0; i < videos.length; i++) scanVideo(videos[i]);
     }
 
+    function isManifestUrl(url) {
+        if (!url) return false;
+        var end = url.length;
+        var query = url.indexOf('?');
+        if (query >= 0 && query < end) end = query;
+        var hash = url.indexOf('#');
+        if (hash >= 0 && hash < end) end = hash;
+        if (end >= 5 && url.slice(end - 5, end).toLowerCase() === '.m3u8') return true;
+        if (end >= 4 && url.slice(end - 4, end).toLowerCase() === '.mpd') return true;
+        return false;
+    }
+
     function onResource(entry) {
-        var path = entry.name.split(/[?#]/)[0].toLowerCase();
-        if (/\.(m3u8|mpd)$/.test(path)) {
+        if (isManifestUrl(entry.name)) {
             add(entry.name, false, null);
         } else if (entry.initiatorType == 'video') {
             add(entry.name, true, null);

@@ -1,109 +1,159 @@
-// Blob downloads: WebView cannot hand a blob: URL to the download listener, so a click on a blob link reads the blob and passes its data to the app.
-if (!window.tvBroClicksListener && typeof location !== "undefined" && /^https?:$/.test(location.protocol)) {
-    window.tvBroClicksListener = function(e) {
-        if (e.target && e.target.tagName && e.target.tagName.toUpperCase() == "A" &&
-            e.target.attributes && e.target.attributes.href &&
-            e.target.attributes.href.value.toLowerCase().startsWith("blob:")) {
-            var fileName = e.target.download;
-            var url = e.target.attributes.href.value;
-            var xhr=new XMLHttpRequest();
-            xhr.open('GET', e.target.attributes.href.value, true);
-            xhr.responseType = 'blob';
-            xhr.onload = function(e) {
-                if (this.status == 200) {
-                    var blob = this.response;
-                    var reader = new FileReader();
-                    reader.readAsDataURL(blob);
-                    reader.onloadend = function() {
-                        const base64data = reader.result;
-                        SimpleBrowser.takeBlobDownloadData(base64data, fileName, url, blob.type);
+(function() {
+    "use strict";
+
+    var MAX_BLOB_BYTES = 12 * 1024 * 1024;
+
+    function deepTarget(e) {
+        if (e && typeof e.composedPath === "function") {
+            var path = e.composedPath();
+            if (path && path.length > 0) return path[0];
+        }
+        return e ? e.target : null;
+    }
+
+    function deepActiveElement() {
+        var el = document.activeElement;
+        while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+            el = el.shadowRoot.activeElement;
+        }
+        return el;
+    }
+
+    function findBlobLink(node) {
+        if (!node) return null;
+        if (typeof node.closest === "function") {
+            return node.closest("a[href]");
+        }
+        var cur = node;
+        while (cur) {
+            if (cur.tagName && cur.tagName.toUpperCase() === "A" && cur.attributes && cur.attributes.href) {
+                return cur;
+            }
+            cur = cur.parentNode;
+        }
+        return null;
+    }
+
+    // Blob downloads: WebView cannot hand a blob: URL to the download listener, so a click on a blob link reads the blob and passes its data to the app.
+    if (!window.tvBroClicksListener && typeof location !== "undefined" && /^https?:$/.test(location.protocol)) {
+        window.tvBroClicksListener = function(e) {
+            if (!e || e.defaultPrevented || (typeof e.button === "number" && e.button !== 0)) return;
+            var link = findBlobLink(deepTarget(e));
+            if (!link || !link.attributes || !link.attributes.href) return;
+            var url = link.attributes.href.value;
+            if (!url || !url.toLowerCase().startsWith("blob:")) return;
+            if (!window.SimpleBrowser || typeof window.SimpleBrowser.takeBlobDownloadData !== "function") return;
+            var fileName = link.download;
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", url, true);
+            xhr.responseType = "blob";
+            xhr.onload = function() {
+                if (this.status !== 200) return;
+                var blob = this.response;
+                if (!blob || blob.size > MAX_BLOB_BYTES) return;
+                var reader = new FileReader();
+                reader.onloadend = function() {
+                    const base64data = reader.result;
+                    if (typeof base64data === "string" &&
+                        window.SimpleBrowser && typeof window.SimpleBrowser.takeBlobDownloadData === "function") {
+                        window.SimpleBrowser.takeBlobDownloadData(base64data, fileName, url, blob.type);
                     }
-                }
+                };
+                reader.readAsDataURL(blob);
             };
+            xhr.onerror = function() {};
+            xhr.onabort = function() {};
             xhr.send();
             e.stopPropagation();
             e.preventDefault();
-        }
-    };
-    document.addEventListener("click", window.tvBroClicksListener);
-}
-
-// Context menu: remember the element under a touch or the virtual cursor, so a long press can open a menu for it.
-if (window.tvBroTvUi !== false && !window.tvBroPointerListener) {
-    window.tvBroPointerListener = true;
-    window.addEventListener("touchstart", function(e) {
-        window.TVBRO_activeElement = e.target;
-    }, {passive: true});
-    // the virtual cursor is a mouse for pages in the desktop view: its long press touches nothing
-    window.addEventListener("mousemove", function(e) {
-        window.TVBRO_activeElement = e.target;
-    }, {capture: true, passive: true});
-}
-
-// Virtual keyboard and IME support for TV remote navigation
-if (window.tvBroTvUi !== false && !window.tvBroImeListener) {
-    window.tvBroImeListener = true;
-    var softInputRequested = false;
-    var lastFocusedEditable = null;
-    var lastFocusInTime = 0;
-
-    function isEditableElement(el) {
-        if (!el) return false;
-        var tag = el.tagName ? el.tagName.toUpperCase() : "";
-        if (tag === "INPUT") {
-            var type = (el.type || "").toLowerCase();
-            return type !== "button" && type !== "submit" && type !== "reset" &&
-                   type !== "checkbox" && type !== "radio" && type !== "image" &&
-                   type !== "file" && type !== "range" && type !== "color" && type !== "hidden";
-        }
-        if (tag === "TEXTAREA") return true;
-        if (el.isContentEditable) return true;
-        if (el.getAttribute && el.getAttribute("contenteditable") === "true") return true;
-        return false;
+        };
+        document.addEventListener("click", window.tvBroClicksListener);
     }
 
-    function requestSoftInput(el) {
-        if (window.SimpleBrowser && window.SimpleBrowser.requestSoftInput) {
-            softInputRequested = true;
-            lastFocusedEditable = el;
-            window.SimpleBrowser.requestSoftInput();
-        }
+    // Context menu: remember the element under a touch or the virtual cursor, so a long press can open a menu for it.
+    if (window.tvBroTvUi !== false && !window.tvBroPointerListener) {
+        window.tvBroPointerListener = true;
+        window.addEventListener("touchstart", function(e) {
+            window.TVBRO_activeElement = deepTarget(e);
+        }, {passive: true});
+        // the virtual cursor is a mouse for pages in the desktop view: its long press touches nothing
+        window.addEventListener("mousemove", function(e) {
+            window.TVBRO_activeElement = deepTarget(e);
+        }, {capture: true, passive: true});
     }
 
-    document.addEventListener("focusin", function(e) {
-        if (isEditableElement(e.target)) {
-            lastFocusInTime = Date.now();
-            requestSoftInput(e.target);
-        }
-    }, true);
+    // Virtual keyboard and IME support for TV remote navigation
+    if (window.tvBroTvUi !== false && !window.tvBroImeListener) {
+        window.tvBroImeListener = true;
+        var softInputRequested = false;
+        var lastFocusedEditable = null;
+        var lastFocusInTime = 0;
 
-    document.addEventListener("click", function(e) {
-        if (!isEditableElement(e.target)) return;
-        // Skip the synthetic click that immediately follows focusin on the same editable element
-        if (e.target === lastFocusedEditable && softInputRequested && (Date.now() - lastFocusInTime) < 500) {
-            return;
-        }
-        requestSoftInput(e.target);
-    }, true);
-
-    document.addEventListener("focusout", function(e) {
-        if (!softInputRequested || !isEditableElement(e.target)) return;
-        if (e.relatedTarget && isEditableElement(e.relatedTarget)) return;
-        setTimeout(function() {
-            if (!isEditableElement(document.activeElement)) {
-                softInputRequested = false;
-                lastFocusedEditable = null;
-                if (window.SimpleBrowser && window.SimpleBrowser.onInputBlurred) {
-                    window.SimpleBrowser.onInputBlurred();
+        function isEditableElement(el) {
+            if (!el) return false;
+            var tag = el.tagName ? el.tagName.toUpperCase() : "";
+            if (tag === "INPUT") {
+                var type = (el.type || "").toLowerCase();
+                return type !== "button" && type !== "submit" && type !== "reset" &&
+                       type !== "checkbox" && type !== "radio" && type !== "image" &&
+                       type !== "file" && type !== "range" && type !== "color" && type !== "hidden";
+            }
+            if (tag === "TEXTAREA") return true;
+            if (el.isContentEditable) return true;
+            if (el.getAttribute) {
+                var contentEditable = el.getAttribute("contenteditable");
+                if (contentEditable !== null && contentEditable !== undefined) {
+                    var lowered = String(contentEditable).toLowerCase();
+                    if (lowered === "" || lowered === "true") return true;
                 }
             }
-        }, 100);
-    }, true);
-}
+            return false;
+        }
 
-// Embedded video iframes: let the player go fullscreen. A player inside an iframe can only enter fullscreen
-// when the iframe allows it, with the allowfullscreen attribute or with fullscreen in its allow list.
-(function() {
+        function requestSoftInput(el) {
+            if (window.SimpleBrowser && window.SimpleBrowser.requestSoftInput) {
+                softInputRequested = true;
+                lastFocusedEditable = el;
+                window.SimpleBrowser.requestSoftInput();
+            }
+        }
+
+        document.addEventListener("focusin", function(e) {
+            var target = deepTarget(e);
+            if (isEditableElement(target)) {
+                lastFocusInTime = Date.now();
+                requestSoftInput(target);
+            }
+        }, true);
+
+        document.addEventListener("click", function(e) {
+            var target = deepTarget(e);
+            if (!isEditableElement(target)) return;
+            // Skip the synthetic click that immediately follows focusin on the same editable element
+            if (target === lastFocusedEditable && softInputRequested && (Date.now() - lastFocusInTime) < 500) {
+                return;
+            }
+            requestSoftInput(target);
+        }, true);
+
+        document.addEventListener("focusout", function(e) {
+            var target = deepTarget(e);
+            if (!softInputRequested || !isEditableElement(target)) return;
+            if (e.relatedTarget && isEditableElement(e.relatedTarget)) return;
+            setTimeout(function() {
+                if (!isEditableElement(deepActiveElement())) {
+                    softInputRequested = false;
+                    lastFocusedEditable = null;
+                    if (window.SimpleBrowser && window.SimpleBrowser.onInputBlurred) {
+                        window.SimpleBrowser.onInputBlurred();
+                    }
+                }
+            }, 100);
+        }, true);
+    }
+
+    // Embedded video iframes: let the player go fullscreen. A player inside an iframe can only enter fullscreen
+    // when the iframe allows it, with the allowfullscreen attribute or with fullscreen in its allow list.
     if (window.simpleBrowserVideoIframeFullscreen) return;
     window.simpleBrowserVideoIframeFullscreen = true;
 
@@ -124,10 +174,10 @@ if (window.tvBroTvUi !== false && !window.tvBroImeListener) {
     }
 
     function isVideoIframe(frame) {
-        var src = frame.getAttribute("src") || "";
+        var src = (frame.getAttribute("src") || "").trim();
         // a lazy loaded iframe keeps a placeholder in src and the real address in data-src
         if (!src || src === "about:blank" || src.slice(0, 5).toLowerCase() === "data:") {
-            src = frame.getAttribute("data-src") || "";
+            src = (frame.getAttribute("data-src") || "").trim();
         }
         if (!src || src === "about:blank") return false;
         var url;
@@ -148,7 +198,7 @@ if (window.tvBroTvUi !== false && !window.tvBroImeListener) {
         if (!frame.hasAttribute("allowfullscreen")) frame.setAttribute("allowfullscreen", "");
         var allow = frame.getAttribute("allow") || "";
         var directives = [];
-        var names = {};
+        var names = Object.create(null);
         var parts = allow.split(";");
         for (var i = 0; i < parts.length; i++) {
             var directive = parts[i].replace(/^\s+|\s+$/g, "");

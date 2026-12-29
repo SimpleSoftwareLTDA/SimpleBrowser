@@ -13,6 +13,14 @@ function tvBroWatchMedia(send) {
     var lastReportedPos = -1;
     var lastReportedRate = 0;
 
+    function isMediaElement(el) {
+        return !!el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO');
+    }
+
+    function isAudible(m) {
+        return !m.muted && m.volume !== 0;
+    }
+
     function isPlaying(m) {
         return !m.paused && !m.ended;
     }
@@ -24,7 +32,7 @@ function tvBroWatchMedia(send) {
     }
 
     function mediaIn(root) {
-        if (root instanceof HTMLMediaElement) return [root];
+        if (isMediaElement(root)) return [root];
         return Array.prototype.slice.call(root.querySelectorAll('video, audio'));
     }
 
@@ -178,8 +186,15 @@ function tvBroWatchMedia(send) {
     ['play', 'pause', 'ended', 'emptied', 'seeked', 'playing', 'waiting', 'ratechange', 'durationchange',
             'loadedmetadata', 'volumechange', 'timeupdate'].forEach(function(type) {
         window.addEventListener(type, function(e) {
-            if (!(e.target instanceof HTMLMediaElement)) return;
-            if (type == 'play') lastPlayed = e.target;
+            if (!isMediaElement(e.target)) return;
+            if (type == 'play') {
+                // avoid letting a muted preview/ad hijack commands from an audible playing video
+                if (isAudible(e.target) || !lastPlayed || !lastPlayed.isConnected || !isPlaying(lastPlayed) || !isAudible(lastPlayed)) {
+                    lastPlayed = e.target;
+                }
+            } else if (type == 'emptied' && e.target === lastPlayed) {
+                lastPlayed = null;
+            }
             if (type == 'timeupdate') reportTime(); else report();
         }, true);
     });
@@ -188,6 +203,7 @@ function tvBroWatchMedia(send) {
     });
     // a frame that goes away (or into the back-forward cache) has no media for the app
     window.addEventListener('pagehide', function() {
+        lastPlayed = null;
         if (lastState === '') return;
         post(NO_MEDIA);
         lastState = '';
