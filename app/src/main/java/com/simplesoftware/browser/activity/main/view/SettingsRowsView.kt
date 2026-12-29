@@ -61,8 +61,10 @@ class SettingsRowsView @JvmOverloads constructor(
             if (holder == null || !holder.accepts(row)) {
                 holder = createHolder(row)
                 holders[row.id] = holder
+                holder.bind(row)
+            } else if (holder.boundRow != row) {
+                holder.bind(row)
             }
-            holder.bind(row)
         }
         holders.keys.retainAll(shown)
         val newStructure = sections.map { section -> section.title to section.rows.map { it.id } }
@@ -140,11 +142,14 @@ class SettingsRowsView @JvmOverloads constructor(
         private val tvTag: TextView = view.findViewById(R.id.tvTag)
         private val tvSummary: TextView = view.findViewById(R.id.tvSummary)
         protected lateinit var row: Row
+        var boundRow: Row? = null
+            private set
 
         abstract fun accepts(row: Row): Boolean
 
         open fun bind(row: Row) {
             this.row = row
+            this.boundRow = row
             tvTitle.text = row.title
             tvTag.isVisible = row.restart
             tvSummary.text = row.summary
@@ -247,14 +252,24 @@ class SettingsRowsView @JvmOverloads constructor(
         private val sbValue: SeekBar = view.findViewById(R.id.sbValue)
         private val tvValue: TextView = view.findViewById(R.id.tvValue)
         private var min = 0
+        private var trackingTouch = false
 
         init {
             sbValue.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                    if (fromUser) callback.setSlider(row.key, min + progress)
+                    if (!fromUser) return
+                    val value = min + progress
+                    tvValue.text = context.getString(R.string.settings_percent, value)
+                    // D-pad changes do not invoke onStartTrackingTouch/onStopTrackingTouch
+                    if (!trackingTouch) callback.setSlider(row.key, value)
                 }
-                override fun onStartTrackingTouch(seekBar: SeekBar) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar) {}
+                override fun onStartTrackingTouch(seekBar: SeekBar) {
+                    trackingTouch = true
+                }
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    trackingTouch = false
+                    callback.setSlider(row.key, min + seekBar.progress)
+                }
             })
         }
 

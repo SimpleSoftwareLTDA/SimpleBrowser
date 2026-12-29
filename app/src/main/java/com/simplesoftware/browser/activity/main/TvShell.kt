@@ -25,6 +25,7 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.RecyclerView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -140,6 +141,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     private fun getOrCreatePopupMenu(): PopupMenuView =
         popupMenu ?: (vb.stubPopupMenu.inflate() as PopupMenuView).also { view ->
+            view.onOpenChanged = { updatePageCovered() }
             popupMenu = view
             reregisterBackCallbacks()
         }
@@ -147,6 +149,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun getOrCreateTabMenu(): TabMenuView =
         tabMenu ?: (vb.stubTabMenu.inflate() as TabMenuView).also { view ->
             view.callback = tabMenuCallback
+            view.onOpenChanged = { updatePageCovered() }
             tabMenu = view
             reregisterBackCallbacks()
         }
@@ -154,6 +157,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun getOrCreateSitePanel(): SitePanelView =
         sitePanel ?: (vb.stubSitePanel.inflate() as SitePanelView).also { view ->
             view.callback = sitePanelCallback
+            view.onOpenChanged = { updatePageCovered() }
             sitePanel = view
             reregisterBackCallbacks()
         }
@@ -161,6 +165,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun getOrCreateBookmarksPanel(): BookmarksPanelView =
         bookmarksPanel ?: (vb.stubBookmarksPanel.inflate() as BookmarksPanelView).also { view ->
             view.attach(lifecycleScope, getOrCreatePopupMenu(), bookmarksCallback)
+            view.onOpenChanged = { updatePageCovered() }
             bookmarksPanel = view
             reregisterBackCallbacks()
         }
@@ -168,6 +173,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun getOrCreateDownloadsPanel(): DownloadsPanelView =
         downloadsPanel ?: (vb.stubDownloadsPanel.inflate() as DownloadsPanelView).also { view ->
             view.attach(lifecycleScope, getOrCreatePopupMenu(), downloadsCallback) { showAllDownloads(it) }
+            view.onOpenChanged = { updatePageCovered() }
             downloadsPanel = view
             reregisterBackCallbacks()
         }
@@ -175,6 +181,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun getOrCreateVideosPanel(): VideosPanelView =
         videosPanel ?: (vb.stubVideosPanel.inflate() as VideosPanelView).also { view ->
             view.attach(getOrCreatePopupMenu(), videosCallback)
+            view.onOpenChanged = { updatePageCovered() }
             view.render(latestPageVideos)
             view.setPlaying(latestPlayingVideoUrl)
             videosPanel = view
@@ -183,6 +190,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     private fun getOrCreateCursorMenu(): CursorMenuView =
         cursorMenu ?: (vb.stubCursorMenu.inflate() as CursorMenuView).also { view ->
+            view.onOpenChanged = { updatePageCovered() }
             cursorMenu = view
             reregisterBackCallbacks()
         }
@@ -237,14 +245,18 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             reregisterBackCallbacks()
         }
 
+    private val progressBarHideAnim: Animation by lazy {
+        AnimationUtils.loadAnimation(activity, android.R.anim.fade_out).apply {
+            setAnimationListener(object : BaseAnimationListener() {
+                override fun onAnimationEnd(animation: Animation) {
+                    vb.progressBar.visibility = View.GONE
+                }
+            })
+        }
+    }
+
     private val progressBarHideRunnable: Runnable = Runnable {
-        val anim = AnimationUtils.loadAnimation(activity, android.R.anim.fade_out)
-        anim.setAnimationListener(object : BaseAnimationListener() {
-            override fun onAnimationEnd(animation: Animation) {
-                vb.progressBar.visibility = View.GONE
-            }
-        })
-        vb.progressBar.startAnimation(anim)
+        vb.progressBar.startAnimation(progressBarHideAnim)
     }
 
     private val displayThumbnailRunnable = object : Runnable {
@@ -373,16 +385,14 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun syncTabOptionsHintListener(attachedAllowed: Boolean = true) {
         val shouldAttach = attachedAllowed && tabOptionsHintAnchor != null
         if (shouldAttach == tabOptionsHintListenerAttached) return
-        val observer = vb.rlRoot.viewTreeObserver
-        if (!observer.isAlive) {
-            tabOptionsHintListenerAttached = false
-            return
-        }
+        val rvTabs = vb.vTabs.tabsRecyclerView
         if (shouldAttach) {
-            observer.addOnPreDrawListener(tabOptionsHintDrawListener)
+            rvTabs.addOnScrollListener(tabOptionsHintScrollListener)
+            rvTabs.addOnLayoutChangeListener(tabOptionsHintLayoutListener)
             tabOptionsHintListenerAttached = true
         } else {
-            observer.removeOnPreDrawListener(tabOptionsHintDrawListener)
+            rvTabs.removeOnScrollListener(tabOptionsHintScrollListener)
+            rvTabs.removeOnLayoutChangeListener(tabOptionsHintLayoutListener)
             tabOptionsHintListenerAttached = false
         }
     }
@@ -394,10 +404,16 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         placeTabOptionsHint()
     }
 
-    /** The hint follows its tab when the tab moves or the strip scrolls */
-    private val tabOptionsHintDrawListener = ViewTreeObserver.OnPreDrawListener {
+    /** The hint follows its tab when the strip scrolls */
+    private val tabOptionsHintScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            if (tabOptionsHintAnchor != null) placeTabOptionsHint()
+        }
+    }
+
+    /** The hint follows its tab when the strip lays out */
+    private val tabOptionsHintLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
         if (tabOptionsHintAnchor != null) placeTabOptionsHint()
-        true
     }
 
     private fun placeTabOptionsHint() {
@@ -477,6 +493,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         engine?.mediaPlayback?.pausePlayback()
         if (fullscreen) engine?.hideFullscreenView()
         getOrCreatePlayerScreen().show(video, startPosition)
+        updatePageCovered()
         if (!showingHome) vb.flWebViewContainer.visibility = View.INVISIBLE
         controller.setPageSuspendedByOverlay(true)
     }
@@ -487,6 +504,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         override fun openInOtherApp(video: PageVideo): Boolean = this@TvShell.openInOtherApp(video)
 
         override fun onClosed() {
+            updatePageCovered()
             if (showingHome) {
                 getOrCreateHomeScreen().visibility = View.VISIBLE
             } else {
@@ -508,14 +526,16 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     override fun showAllDownloads(focusId: Long?) {
         downloadsPanel?.hide()
         getOrCreateDownloadsScreen().show(focusId)
+        updatePageCovered()
     }
 
     private val downloadsModel = ActiveModelsRepository.get(DownloadsModel::class, activity)
+    private val downloadDevice by lazy { DeviceDownloads(activity) }
 
     private val downloadsCallback = object : DownloadsNavigator.ShellCallback {
         override val downloads get() = downloadsModel.downloads
         override val downloadCommands get() = host.downloadCommands
-        override val downloadDevice = DeviceDownloads(activity)
+        override val downloadDevice get() = this@TvShell.downloadDevice
 
         override fun showMessage(icon: Int, message: String) {
             NotificationView.show(vb.rlRoot, icon, message)
@@ -527,6 +547,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** All downloads closed: the focus goes back to the bar, or to the page if the bar is closed */
     private fun onDownloadsScreenClosed() {
+        updatePageCovered()
         if (vb.rlActionBar.isVisible) {
             vb.vActionBar.downloadsButton.requestFocus()
         } else {
@@ -547,6 +568,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun showHistory() {
         popupMenu?.hide()
         getOrCreateHistoryScreen().show()
+        updatePageCovered()
     }
 
     private val historyCallback = object : HistoryNavigator.ShellCallback {
@@ -576,6 +598,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** The history closed: the focus goes back to the ⋮ button of the bar, or to the page if the bar is closed */
     private fun onHistoryScreenClosed() {
+        updatePageCovered()
         if (vb.rlActionBar.isVisible) {
             vb.vActionBar.moreButton.requestFocus()
         } else {
@@ -630,12 +653,17 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
         override fun startVoiceSearch(onResult: (String) -> Unit) = host.startVoiceSearch(onResult)
 
-        override val bookmarkFiles = DeviceBookmarkFiles(activity)
+        override val bookmarkFiles get() = this@TvShell.bookmarkFiles
     }
+
+    private val bookmarkFiles by lazy { DeviceBookmarkFiles(activity) }
 
     override fun showSettings(category: SettingsNavigator.Category?) {
         popupMenu?.hide()
-        val open = { getOrCreateSettingsScreen().show(category) }
+        val open = {
+            getOrCreateSettingsScreen().show(category)
+            updatePageCovered()
+        }
         val main = host as? MainActivity
         if (main != null) main.runWithWebEngine(open) else open()
     }
@@ -646,6 +674,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** The settings closed: the focus goes back to the ⋮ button of the bar, or to the page if the bar is closed */
     private fun onSettingsClosed() {
+        updatePageCovered()
         if (vb.rlActionBar.isVisible) {
             vb.vActionBar.moreButton.requestFocus()
         } else {
@@ -661,7 +690,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         //the view opens: the page has not reported the media of this view yet
         mediaReportedInFullscreen = false
         videoMode.setFullscreen(fullscreen)
-        syncPageCoveredListener()
         updatePageCovered()
         if (fullscreen) updateFullscreenScreenOn()
     }
@@ -725,7 +753,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     private fun onMediaVideoChanged(video: PageVideo?) {
         mediaVideo = video
         pageVideoHint.setMediaVideo(video)
-        syncPageCoveredListener()
+        updatePageCovered()
         updatePlayingVideo()
     }
 
@@ -767,8 +795,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
     })
 
-    private var pageCoveredListenerAttached = false
-
     /** Something covers the page (the hint waits): the bar, a panel, menu or screen, the player, fullscreen */
     private fun isPageCovered(): Boolean {
         if (fullscreen || vb.rlActionBar.isVisible || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -789,36 +815,8 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             playerScreen?.isVisible == true
     }
 
-    private fun updatePageCovered() = pageVideoHint.setBlocked(isPageCovered())
-
-    /**
-     * Overlays come and go with a redraw, so observe pre-draw only while a video hint could show
-     * (avoiding a 14-view scan on every frame during normal browsing or 60 fps fullscreen playback).
-     */
-    private fun syncPageCoveredListener(attachedAllowed: Boolean = true) {
-        val shouldAttach = attachedAllowed &&
-            mediaVideo != null &&
-            !fullscreen &&
-            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (shouldAttach == pageCoveredListenerAttached) return
-        val observer = vb.rlRoot.viewTreeObserver
-        if (!observer.isAlive) {
-            pageCoveredListenerAttached = false
-            return
-        }
-        if (shouldAttach) {
-            observer.addOnPreDrawListener(pageCoveredDrawListener)
-            pageCoveredListenerAttached = true
-            updatePageCovered()
-        } else {
-            observer.removeOnPreDrawListener(pageCoveredDrawListener)
-            pageCoveredListenerAttached = false
-        }
-    }
-
-    private val pageCoveredDrawListener = ViewTreeObserver.OnPreDrawListener {
-        if (mediaVideo != null && !fullscreen) updatePageCovered()
-        true
+    private fun updatePageCovered() {
+        pageVideoHint.setBlocked(isPageCovered())
     }
 
     /** The video of the fullscreen view goes on in the built-in player, from where it is; false if its stream is not known */
@@ -851,7 +849,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** The files phones send go to the downloads */
     private val phoneFiles by lazy {
-        PhoneFileReceiver(activity, host, { SimpleBrowser.container.data.downloads }) { message ->
+        PhoneFileReceiver(activity, host, { downloadsModel.downloads }) { message ->
             NotificationView.show(vb.rlRoot, R.drawable.ic_phone, message)
         }
     }
@@ -939,6 +937,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     /** Android 17 asks the user before the app talks to devices of the local network */
     private fun showPhoneSync() {
         getOrCreateSyncScreen().show()
+        updatePageCovered()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && ContextCompat.checkSelfPermission(activity,
                 Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
             activity.launchForResult(ActivityResultContracts.RequestPermission(), Manifest.permission.ACCESS_LOCAL_NETWORK) {}
@@ -991,6 +990,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
         /** The focus goes back to the ⋮ button of the bar (its menu opened it), or to the page if the bar is closed */
         override fun onClosed() {
+            updatePageCovered()
             if (vb.rlActionBar.isVisible) {
                 vb.vActionBar.moreButton.requestFocus()
             } else {
@@ -1050,13 +1050,11 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
             override fun onPause(owner: LifecycleOwner) {
                 playerScreen?.onPause()
-                syncPageCoveredListener(attachedAllowed = false)
                 syncTabOptionsHintFocusListener(attachedAllowed = false)
                 pageVideoHint.setBlocked(true)
             }
             override fun onResume(owner: LifecycleOwner) {
                 playerScreen?.onResume()
-                syncPageCoveredListener()
                 syncTabOptionsHintFocusListener()
                 updatePageCovered()
             }
@@ -1067,7 +1065,6 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             }
             override fun onDestroy(owner: LifecycleOwner) {
                 activityStarted = false
-                syncPageCoveredListener(attachedAllowed = false)
                 syncTabOptionsHintListener(attachedAllowed = false)
                 syncTabOptionsHintFocusListener(attachedAllowed = false)
                 uiHandler.removeCallbacksAndMessages(null)
@@ -1078,13 +1075,17 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         })
         lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                SimpleBrowser.container.data.pairedDevices.observe(PairedDevice.KIND_PHONE).collect { phones ->
-                    hasPairedPhones = phones.isNotEmpty()
-                    updateSyncServerRunning()
+                launch {
+                    SimpleBrowser.container.data.pairedDevices.observe(PairedDevice.KIND_PHONE).collect { phones ->
+                        hasPairedPhones = phones.isNotEmpty()
+                        updateSyncServerRunning()
+                    }
+                }
+                launch {
+                    downloadsModel.events.collect(::onDownloadEvent)
                 }
             }
         }
-        lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
 
         //TV screens do not rotate, but large screens may ignore the requested orientation:
         //the thumbnail under the open menu has the height of the screen it was shown on
@@ -1122,6 +1123,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     override fun showBusy(busy: Boolean) {
         vb.progressBarGeneric.visibility = if (busy) View.VISIBLE else View.GONE
+        updatePageCovered()
         if (busy) {
             vb.progressBarGeneric.requestFocus()
         }
@@ -1228,50 +1230,48 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
     }
 
-    private var cursorModesJob: Job? = null
-    private var mediaStateJob: Job? = null
-    private var pageVideosJob: Job? = null
-    private var mediaVideoJob: Job? = null
+    private var tabObserversJob: Job? = null
     private var cursorModes = CursorModes()
 
     /**
-     * Follows the cursor modes of the shown tab. The grab and direct navigation modes belong
-     * to the page they were turned on for, so they end when another tab is shown.
+     * Follows the cursor modes and media/video state of the shown tab. The grab and direct navigation
+     * modes belong to the page they were turned on for, so they end when another tab is shown.
      */
     private fun onRenderedTabChanged() {
-        mediaStateJob?.cancel()
-        mediaStateJob = null
+        tabObserversJob?.cancel()
+        tabObserversJob = null
         onMediaStateChanged(null)
-        val tab = controller.currentTab.value
-        val engine = tab?.takeIf { it.isWebEngineCreated && !showingHome }?.webEngine
-        engine?.mediaPlayback?.let { media ->
-            mediaStateJob = lifecycleScope.launch { media.mediaState.collect { onMediaStateChanged(it) } }
-        }
-        pageVideosJob?.cancel()
-        pageVideosJob = null
-        mediaVideoJob?.cancel()
-        mediaVideoJob = null
         onPageVideosChanged(emptyList())
         onMediaVideoChanged(null)
-        engine?.pageVideosSupport?.let { videos ->
-            pageVideosJob = lifecycleScope.launch { videos.pageVideos.collect { onPageVideosChanged(it) } }
-            mediaVideoJob = lifecycleScope.launch { videos.mediaVideo.collect { onMediaVideoChanged(it) } }
-        }
-        cursorModesJob?.cancel()
-        cursorModesJob = null
+        val tab = controller.currentTab.value
+        val engine = tab?.takeIf { it.isWebEngineCreated && !showingHome }?.webEngine
+        val media = engine?.mediaPlayback
+        val videos = engine?.pageVideosSupport
         val cursor = engine?.virtualCursor
         if (cursor == null) {
             onCursorModesChanged(CursorModes())
-            return
+        } else {
+            if (!cursor.isVirtualCursorMode()) {
+                cursor.setVirtualCursorMode(true)
+            }
+            cursor.getCursorDrawerDelegate()?.let {
+                if (it.canHandleBackNavigation()) it.handleBackNavigation()
+            }
         }
-        if (!cursor.isVirtualCursorMode()) {
-            cursor.setVirtualCursorMode(true)
-        }
-        cursor.getCursorDrawerDelegate()?.let {
-            if (it.canHandleBackNavigation()) it.handleBackNavigation()
-        }
-        cursorModesJob = lifecycleScope.launch {
-            cursor.cursorModes.collect { onCursorModesChanged(it) }
+        if (media == null && videos == null && cursor == null) return
+        tabObserversJob = lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                media?.let {
+                    launch { it.mediaState.collect { state -> onMediaStateChanged(state) } }
+                }
+                videos?.let {
+                    launch { it.pageVideos.collect { list -> onPageVideosChanged(list) } }
+                    launch { it.mediaVideo.collect { video -> onMediaVideoChanged(video) } }
+                }
+                cursor?.let {
+                    launch { it.cursorModes.collect { modes -> onCursorModesChanged(modes) } }
+                }
+            }
         }
     }
 
@@ -1409,7 +1409,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
      * instead of giving the focus to the address. The current tab stays live under the bar; ivMiniatures
      * only covers it when the user previews another tab in the strip.
      */
-    private fun showMenuOverlay(onShown: (() -> Unit)? = null) = traceSection("TvShell.showMenuOverlay") {
+    private fun showMenuOverlay(onShown: (() -> Unit)? = null): Unit = traceSection("TvShell.showMenuOverlay") {
         menuWantedVisible = true
         vb.ivMiniatures.visibility = View.INVISIBLE
         vb.llMiniaturePlaceholder.visibility = View.INVISIBLE
@@ -1425,6 +1425,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.rlActionBar.animate().cancel()
         vb.rlActionBar.visibility = View.VISIBLE
         syncTabOptionsHintFocusListener()
+        updatePageCovered()
 
         if (!areAnimatorsEnabled()) {
             vb.rlActionBar.translationY = 0f
@@ -1535,6 +1536,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.rlActionBar.animate().cancel()
         if (vb.rlActionBar.height == 0 || !areAnimatorsEnabled()) {
             vb.rlActionBar.visibility = View.GONE
+            updatePageCovered()
             return
         }
         vb.rlActionBar.animate()
@@ -1546,6 +1548,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 .withEndAction {
                     if (!menuWantedVisible) {
                         vb.rlActionBar.visibility = View.GONE
+                        updatePageCovered()
                     }
                 }
                 .start()

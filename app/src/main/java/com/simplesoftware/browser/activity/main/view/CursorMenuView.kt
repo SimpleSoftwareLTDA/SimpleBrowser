@@ -37,6 +37,13 @@ class CursorMenuView @JvmOverloads constructor(
     private var openAnimator: ValueAnimator? = null
     private var closeAnimator: ValueAnimator? = null
 
+    var onOpenChanged: ((Boolean) -> Unit)? = null
+
+    override fun onVisibilityChanged(changedView: android.view.View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView === this) onOpenChanged?.invoke(visibility == VISIBLE)
+    }
+
     /** Closes the menu on Back while it is shown */
     val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {

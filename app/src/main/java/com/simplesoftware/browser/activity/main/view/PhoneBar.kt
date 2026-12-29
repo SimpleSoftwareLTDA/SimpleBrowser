@@ -47,6 +47,11 @@ class PhoneBar @JvmOverloads constructor(
     /** The url of the page, edited when the pill is tapped */
     private var url = ""
     private var homePage = true
+    private var lastHost: String? = null
+    private var lastConnection: com.simplesoftware.browser.browser.SiteConnection? = null
+    private var lastCanGoBack: Boolean? = null
+    private var lastLoading: Boolean? = null
+    private var lastRenderedHomePage: Boolean? = null
     var editing = false
         private set
 
@@ -89,15 +94,32 @@ class PhoneBar @JvmOverloads constructor(
     }
 
     fun render(state: CurrentTabState) {
+        val prevUrl = url
         url = state.url
         homePage = state.isHomePage || isHomePage(state.url)
-        vb.tvHost.text = state.host.removePrefix("www.").ifEmpty { state.url }
-        vb.ibSite.showSiteConnection(state.host, state.connection)
-        //disabled icons are drawn at 40%
-        vb.ibBack.imageAlpha = if (state.canGoBack) 255 else 102
-        vb.ibRefresh.setImageResource(if (state.loading) R.drawable.ic_stop else R.drawable.ic_refresh)
-        vb.ibRefresh.contentDescription = context.getString(if (state.loading) R.string.stop_loading else R.string.refresh_page)
-        updatePill()
+        val hostChanged = state.host != lastHost
+        if (hostChanged || state.url != prevUrl) {
+            lastHost = state.host
+            vb.tvHost.text = state.host.removePrefix("www.").ifEmpty { state.url }
+        }
+        if (hostChanged || state.connection != lastConnection) {
+            lastConnection = state.connection
+            vb.ibSite.showSiteConnection(state.host, state.connection)
+        }
+        if (state.canGoBack != lastCanGoBack) {
+            lastCanGoBack = state.canGoBack
+            //disabled icons are drawn at 40%
+            vb.ibBack.imageAlpha = if (state.canGoBack) 255 else 102
+        }
+        if (state.loading != lastLoading) {
+            lastLoading = state.loading
+            vb.ibRefresh.setImageResource(if (state.loading) R.drawable.ic_stop else R.drawable.ic_refresh)
+            vb.ibRefresh.contentDescription = context.getString(if (state.loading) R.string.stop_loading else R.string.refresh_page)
+        }
+        if (homePage != lastRenderedHomePage) {
+            lastRenderedHomePage = homePage
+            updatePill()
+        }
     }
 
     fun setTabCount(count: Int) {

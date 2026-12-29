@@ -7,10 +7,13 @@ import com.simplesoftware.browser.R
 import com.simplesoftware.browser.browser.DownloadItem
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.utils.DownloadFileActions
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * What the downloads screens show and do, without their look: the panel under the button of the TV
@@ -26,7 +29,8 @@ class DownloadsNavigator(
     private val scope: CoroutineScope,
     private val host: Host,
     val look: Look,
-    private val canInstallApks: Boolean = BuildConfig.CAN_INSTALL_APKS
+    private val canInstallApks: Boolean = BuildConfig.CAN_INSTALL_APKS,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     companion object {
         /** Rows of the panel */
@@ -145,18 +149,27 @@ class DownloadsNavigator(
     class ClearAllRequest(val count: Int, val activeCount: Int, val filesSize: Long)
 
     private var job: Job? = null
+    private var freeSpaceJob: Job? = null
+    private var started = false
     private var filter: Kind? = null
     /** All the downloads, as they came last */
     private var all: List<DownloadItem> = emptyList()
     /** The downloads shown last */
     private var shown: List<DownloadItem> = emptyList()
+    /** Cached free space (bytes), computed off the main thread when download lifecycle states change */
+    private var cachedFreeSpace: Long? = null
+    private var lastFreeSpaceKey: List<Pair<Long, Int>>? = null
     /** The focus for the next render */
     private var pendingFocus: Focus? = null
 
     /** Shows the downloads, with the download [focusId] focused (else the first one) */
     fun start(focusId: Long? = null) {
-        if (job == null) commands.onScreenShown(true)
+        if (!started) commands.onScreenShown(true)
+        started = true
         job?.cancel()
+        freeSpaceJob?.cancel()
+        freeSpaceJob = null
+        lastFreeSpaceKey = null
         filter = null
         pendingFocus = Focus(focusId?.let { keyOf(it) })
         job = scope.launch {
@@ -169,9 +182,12 @@ class DownloadsNavigator(
 
     /** The screen closed */
     fun stop() {
-        val job = job ?: return
-        job.cancel()
+        if (!started) return
+        started = false
+        job?.cancel()
         this.job = null
+        freeSpaceJob?.cancel()
+        freeSpaceJob = null
         commands.onScreenShown(false)
     }
 
@@ -182,7 +198,23 @@ class DownloadsNavigator(
         render()
     }
 
-    private fun render() {
+    private fun refreshFreeSpaceIfNeeded() {
+        if (look == Look.PANEL) return
+        val key = all.map { it.id to it.status }
+        if (key == lastFreeSpaceKey) return
+        lastFreeSpaceKey = key
+        freeSpaceJob?.cancel()
+        freeSpaceJob = scope.launch {
+            val space = withContext(ioDispatcher) { device.freeSpace() }
+            if (space != cachedFreeSpace) {
+                cachedFreeSpace = space
+                if (started) render(refreshFreeSpace = false)
+            }
+        }
+    }
+
+    private fun render(refreshFreeSpace: Boolean = true) {
+        if (refreshFreeSpace) refreshFreeSpaceIfNeeded()
         val kinds = all.mapTo(HashSet()) { kindOf(it) }
         if (filter != null && filter !in kinds) filter = null
         val ordered = all.filter { it.isActive } + all.filter { !it.isActive }
@@ -191,7 +223,7 @@ class DownloadsNavigator(
             else -> ordered.filter { filter == null || kindOf(it) == filter }
         }
         val filters = if (look == Look.PANEL) emptyList() else Kind.entries.filter { it in kinds }
-        val freeSpace = if (look == Look.PANEL) 0L else device.freeSpace()
+        val freeSpace = if (look == Look.PANEL) 0L else cachedFreeSpace
         val focus = pendingFocus
         pendingFocus = null
         host.render(Screen(shown, filters, filter, freeSpace), focus)
