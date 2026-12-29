@@ -17,7 +17,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "tv-bro"
+rootProject.name = "Simple Browser"
 include(":app")
 include(":app:common")
 include(":adblock")

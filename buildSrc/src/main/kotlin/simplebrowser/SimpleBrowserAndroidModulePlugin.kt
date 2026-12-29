@@ -1,4 +1,4 @@
-package tvbro
+package simplebrowser
 
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryExtension
@@ -10,7 +10,7 @@ import org.gradle.kotlin.dsl.getByType
 
 internal enum class AndroidModuleType { APPLICATION, LIBRARY }
 
-internal object TvBroAndroidModulePlugin {
+internal object SimpleBrowserAndroidModulePlugin {
 
     fun configure(project: Project, type: AndroidModuleType) {
         val catalogs = project.extensions.getByType<VersionCatalogsExtension>()
@@ -57,10 +57,10 @@ internal object TvBroAndroidModulePlugin {
     }
 }
 
-class TvBroAndroidApplicationPlugin : Plugin<Project> {
-    override fun apply(project: Project) = TvBroAndroidModulePlugin.configure(project, AndroidModuleType.APPLICATION)
+class SimpleBrowserAndroidApplicationPlugin : Plugin<Project> {
+    override fun apply(project: Project) = SimpleBrowserAndroidModulePlugin.configure(project, AndroidModuleType.APPLICATION)
 }
 
-class TvBroAndroidLibraryPlugin : Plugin<Project> {
-    override fun apply(project: Project) = TvBroAndroidModulePlugin.configure(project, AndroidModuleType.LIBRARY)
+class SimpleBrowserAndroidLibraryPlugin : Plugin<Project> {
+    override fun apply(project: Project) = SimpleBrowserAndroidModulePlugin.configure(project, AndroidModuleType.LIBRARY)
 }

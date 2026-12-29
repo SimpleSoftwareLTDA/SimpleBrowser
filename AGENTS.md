@@ -80,7 +80,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 - `:adblock`: the ad blocker engine. Plain Kotlin without `android.*`, a dependency of `:app` only.
   See [Ad blocking](docs/architecture/adblock.md).
 - `buildSrc`: convention plugins `simplesoftware.android.application` and
-  `simplesoftware.android.library` (both in `TvBroAndroidModulePlugin.kt`).
+  `simplesoftware.android.library` (both in `SimpleBrowserAndroidModulePlugin.kt`).
   - They apply AGP and set compileSdk, minSdk and targetSdk from `gradle/libs.versions.toml`.
   - The product flavors are declared in `app/build.gradle.kts`.
   - All dependency versions live in that version catalog.
