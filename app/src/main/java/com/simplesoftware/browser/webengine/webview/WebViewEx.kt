@@ -294,6 +294,8 @@ open class WebViewEx(
             builtInZoomControls = true
             displayZoomControls = false
             domStorageEnabled = true
+            // Defaults to true on Android 7.0-10 (minSdk 24..29); file:///android_asset/ still loads
+            allowFileAccess = false
             allowContentAccess = false
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = !config.allowAutoplayMedia
