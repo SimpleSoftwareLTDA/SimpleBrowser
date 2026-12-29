@@ -10,6 +10,9 @@ interface DownloadDao {
     fun observeAll(): Flow<List<Download>>
 
     @Query("SELECT * FROM downloads WHERE id = :id")
+    fun observeById(id: Long): Flow<Download?>
+
+    @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun get(id: Long): Download?
 
     @Query("SELECT * FROM downloads WHERE status = :status")

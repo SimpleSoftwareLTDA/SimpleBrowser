@@ -21,6 +21,7 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
     /** What to do with the saved position of a video at [positionMs] */
     enum class Update { SAVE, REMOVE, KEEP }
 
+    private var cachedRecent: MutableList<String>? = null
 
     /** The saved position of [video] in milliseconds, or null if there is none */
     fun load(video: PageVideo): Long? {
@@ -33,7 +34,7 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
     fun save(video: PageVideo, positionMs: Long) {
         val key = keyOf(video)
         val entry = entryKey(key)
-        val recent = recentKeys()
+        val recent = ensureRecentKeys()
         val alreadyLast = recent.lastOrNull() == key
         val orderNeedsWrite = !alreadyLast || recent.size > MAX_ENTRIES
         if (!orderNeedsWrite && prefs.contains(entry) && prefs.getLong(entry, Long.MIN_VALUE) == positionMs) {
@@ -41,15 +42,18 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
         }
         val edit = prefs.edit().putLong(entry, positionMs)
         if (orderNeedsWrite) {
-            val reordered = if (alreadyLast) recent else recent.filter { it != key } + key
-            val kept = if (reordered.size > MAX_ENTRIES) reordered.takeLast(MAX_ENTRIES) else reordered
-            if (reordered.size > kept.size) {
-                val keptSet = kept.toSet()
-                for (oldKey in reordered) {
-                    if (oldKey !in keptSet) edit.remove(entryKey(oldKey))
-                }
+            if (!alreadyLast) {
+                recent.remove(key)
+                recent.add(key)
             }
-            edit.putString(KEY_RECENT, JSONArray(kept).toString())
+            if (recent.size > MAX_ENTRIES) {
+                val excess = recent.size - MAX_ENTRIES
+                for (i in 0 until excess) {
+                    edit.remove(entryKey(recent[i]))
+                }
+                recent.subList(0, excess).clear()
+            }
+            edit.putString(KEY_RECENT, JSONArray(recent).toString())
         }
         edit.apply()
     }
@@ -57,17 +61,41 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
     /** Forgets the saved position of [video] */
     fun remove(video: PageVideo) {
         val key = keyOf(video)
-        if (!prefs.contains(entryKey(key))) return
-        val recent = recentKeys().filter { it != key }
-        prefs.edit().remove(entryKey(key)).putString(KEY_RECENT, JSONArray(recent).toString()).apply()
+        val entry = entryKey(key)
+        if (!prefs.contains(entry)) return
+        val recent = ensureRecentKeys()
+        val removedFromRecent = recent.remove(key)
+        val edit = prefs.edit().remove(entry)
+        if (removedFromRecent) {
+            edit.putString(KEY_RECENT, JSONArray(recent).toString())
+        }
+        edit.apply()
+    }
+
+    private fun ensureRecentKeys(): MutableList<String> {
+        cachedRecent?.let { return it }
+        val raw = prefs.getString(KEY_RECENT, null)
+        val loaded = if (raw == null) {
+            ArrayList()
+        } else {
+            val array = try { JSONArray(raw) } catch (e: org.json.JSONException) { null }
+            if (array == null) {
+                ArrayList()
+            } else {
+                val list = ArrayList<String>(array.length())
+                for (i in 0 until array.length()) {
+                    val k = array.getString(i)
+                    if (prefs.contains(entryKey(k))) list.add(k)
+                }
+                list
+            }
+        }
+        cachedRecent = loaded
+        return loaded
     }
 
     /** The keys of the saved videos, the least recently used first */
-    internal fun recentKeys(): List<String> {
-        val raw = prefs.getString(KEY_RECENT, null) ?: return emptyList()
-        val array = try { JSONArray(raw) } catch (e: org.json.JSONException) { return emptyList() }
-        return (0 until array.length()).map { array.getString(it) }.filter { prefs.contains(entryKey(it)) }
-    }
+    internal fun recentKeys(): List<String> = ArrayList(ensureRecentKeys())
 
     companion object {
         const val PREFS_NAME = "playback_positions"
@@ -80,7 +108,7 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
         /** From this share of the duration on the video counts as watched */
         const val WATCHED_FRACTION = 0.95
         /** How often the position is saved while the video plays */
-        const val SAVE_INTERVAL_MS = 5_000L
+        const val SAVE_INTERVAL_MS = 20_000L
 
         fun open(context: Context): PlaybackPositions =
             PlaybackPositions(context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))

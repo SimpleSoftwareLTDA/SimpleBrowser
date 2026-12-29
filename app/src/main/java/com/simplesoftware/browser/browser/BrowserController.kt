@@ -117,6 +117,21 @@ class BrowserController : ActiveModel() {
     private var activityResumed = false
     private var pageSuspendedByOverlay = false
     private val pendingThumbnails = HashMap<BrowserTab, Bitmap>()
+    private var suppressPublishDepth = 0
+    private var publishPending = false
+
+    private inline fun withCoalescedPublish(block: () -> Unit) {
+        suppressPublishDepth++
+        try {
+            block()
+        } finally {
+            suppressPublishDepth--
+            if (suppressPublishDepth == 0 && publishPending) {
+                publishPending = false
+                publishState()
+            }
+        }
+    }
 
     init {
         currentTab.subscribe({ publishState() }, false)
@@ -316,6 +331,7 @@ class BrowserController : ActiveModel() {
     override fun onClear() {
         mainHandler.removeCallbacksAndMessages(null)
         blockedAdsPublishScheduled = false
+        blockedAdsDirty = false
     }
 
     fun onDetachActivity(host: TabViewHost) {
@@ -414,6 +430,7 @@ class BrowserController : ActiveModel() {
 
     fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
         if (level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+        tabFiles.clearPrefetchedStates()
         val releaseWebViews = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         if (releaseWebViews) {
             FaviconsPool.clear()
@@ -433,10 +450,12 @@ class BrowserController : ActiveModel() {
     fun selectStartTab() {
         if (tabsStates.isEmpty()) {
             openInNewTab(config.homePage, 0, navigateImmediately = true)
+            tabFiles.clearPrefetchedStates()
             return
         }
         //no selected tab may happen in some error states
         changeTab(tabsStates.firstOrNull { it.selected } ?: tabsStates[0])
+        tabFiles.clearPrefetchedStates()
     }
 
     /**
@@ -499,20 +518,22 @@ class BrowserController : ActiveModel() {
     fun closeTab(tab: BrowserTab) {
         val position = tabsStates.indexOf(tab)
         if (position == -1) return
-        val wasCurrent = currentTab.value == tab
-        if (wasCurrent) {
-            currentTab.value = null
+        withCoalescedPublish {
+            val wasCurrent = currentTab.value == tab
+            if (wasCurrent) {
+                currentTab.value = null
+            }
+            when {
+                tabsStates.size == 1 -> openInNewTab(config.homePage, 0, navigateImmediately = true)
+
+                !wasCurrent -> {}
+
+                position < tabsStates.size - 1 -> changeTab(tabsStates[position + 1])
+
+                else -> changeTab(tabsStates[position - 1])
+            }
+            onCloseTab(tab)
         }
-        when {
-            tabsStates.size == 1 -> openInNewTab(config.homePage, 0, navigateImmediately = true)
-
-            !wasCurrent -> {}
-
-            position < tabsStates.size - 1 -> changeTab(tabsStates[position + 1])
-
-            else -> changeTab(tabsStates[position - 1])
-        }
-        onCloseTab(tab)
     }
 
     /**
@@ -819,65 +840,90 @@ class BrowserController : ActiveModel() {
         val host = viewHost ?: return
         val newTabIsHome = HomePageUrl.isBuiltInHome(newTab.url, config)
         if (currentTab.value == newTab && (newTabIsHome || (newTab.isWebEngineCreated && newTab.webEngine.getView() != null))) return
-        val switched = currentTab.value != newTab
-        if (switched) {
-            pageSuspendedByOverlay = false
-            tabsStates.forEach {
-                it.selected = false
-            }
-            currentTab.value?.apply {
-                //its engine will not report the end of the loading
-                loading = false
-                if (isWebEngineCreated) {
-                    webEngine.onDetachFromWindow(completely = false, destroyTab = false)
-                }
-                val alreadyPaused = pausedTab === this && pausedTabUrl == url && savedState != null
-                pausedTab = null
-                pausedTabUrl = null
-                if (!alreadyPaused && isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(url)) {
-                    onPause()
-                }
-                saveTab(this@apply, withFiles = !alreadyPaused && isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(url), defer = !activityStopped)
-            }
-
-            newTab.selected = true
-            currentTab.value = newTab
-        }
-        if (newTabIsHome) {
-            showHome(newTab, backToEngine = newTab.engineBackFromHome, forwardToEngine = newTab.engineForwardFromHome)
+        withCoalescedPublish {
+            val switched = currentTab.value != newTab
             if (switched) {
-                saveTab(newTab, withFiles = false, defer = !activityStopped)
+                pageSuspendedByOverlay = false
+                tabsStates.forEach {
+                    it.selected = false
+                }
+                currentTab.value?.apply {
+                    //its engine will not report the end of the loading
+                    loading = false
+                    if (isWebEngineCreated) {
+                        webEngine.onDetachFromWindow(completely = false, destroyTab = false)
+                    }
+                    val alreadyPaused = pausedTab === this && pausedTabUrl == url && savedState != null
+                    pausedTab = null
+                    pausedTabUrl = null
+                    if (!alreadyPaused && isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(url)) {
+                        onPause()
+                    }
+                    saveTab(this@apply, withFiles = !alreadyPaused && isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(url), defer = !activityStopped)
+                }
+
+                newTab.selected = true
+                currentTab.value = newTab
             }
-            return
-        }
-        var wv = if (newTab.isWebEngineCreated) newTab.webEngine.getView() else null
-        var needReloadUrl = false
-        val needsRestore = wv == null
-        if (wv == null) {
-            wv = host.createTabView(newTab)
+            if (newTabIsHome) {
+                showHome(newTab, backToEngine = newTab.engineBackFromHome, forwardToEngine = newTab.engineForwardFromHome)
+                if (switched) {
+                    saveTab(newTab, withFiles = false, defer = !activityStopped)
+                }
+                return@withCoalescedPublish
+            }
+            var wv = if (newTab.isWebEngineCreated) newTab.webEngine.getView() else null
+            var needReloadUrl = false
+            val needsRestore = wv == null
             if (wv == null) {
-                return
+                wv = host.createTabView(newTab)
+                if (wv == null) {
+                    return@withCoalescedPublish
+                }
+            }
+            //before the page is restored or loaded; a shown page whose view changed meanwhile loads again
+            val siteViewChanged = applySiteView(newTab)
+            val asyncStateFile = if (needsRestore && !tabFiles.hasReadyState(newTab)) {
+                newTab.wvStateFileName?.takeIf { tabFiles.matchesEnginePrefix(it, newTab.webEngine.stateFilePrefix) }
+            } else {
+                null
+            }
+            if (needsRestore && asyncStateFile == null) {
+                needReloadUrl = !tabFiles.restoreEngineState(newTab)
+                if (!needReloadUrl) newTab.pageUrl = newTab.url
+            }
+            newTab.webEngine.onAttachToWindow(engineCallback(newTab, host), host.tabsContainer)
+            if (asyncStateFile != null) {
+                restoreEngineStateAsync(newTab, asyncStateFile)
+            } else if (needReloadUrl) {
+                newTab.webEngine.loadUrl(HomePageUrl.resolve(newTab.url, config))
+            } else if (siteViewChanged && !needsRestore) {
+                newTab.webEngine.reload()
+            }
+            newTab.webEngine.setNetworkAvailable(Utils.isNetworkConnected(AppContext.get()))
+            if (switched) {
+                //the selection (and a new tab) is kept even if the process is killed without a pause;
+                //its files did not change: the engine state was just restored from them
+                saveTab(newTab, withFiles = false, defer = !activityStopped)
+                //the site settings of a page that is not loaded again
+                refreshHostConfigIfUncached(newTab)
             }
         }
-        //before the page is restored or loaded; a shown page whose view changed meanwhile loads again
-        val siteViewChanged = applySiteView(newTab)
-        if (needsRestore) {
-            needReloadUrl = !tabFiles.restoreEngineState(newTab)
-            if (!needReloadUrl) newTab.pageUrl = newTab.url
-        }
-        newTab.webEngine.onAttachToWindow(engineCallback(newTab, host), host.tabsContainer)
-        if (needReloadUrl) {
-            newTab.webEngine.loadUrl(HomePageUrl.resolve(newTab.url, config))
-        } else if (siteViewChanged && !needsRestore) {
-            newTab.webEngine.reload()
-        }
-        newTab.webEngine.setNetworkAvailable(Utils.isNetworkConnected(AppContext.get()))
-        if (switched) {
-            //the selection (and a new tab) is kept even if the process is killed without a pause;
-            //its files did not change: the engine state was just restored from them
-            saveTab(newTab, withFiles = false, defer = !activityStopped)
-            //the site settings of a page that is not loaded again
-            refreshHostConfigIfUncached(newTab)
+    }
+
+    private fun restoreEngineStateAsync(tab: BrowserTab, stateFileName: String) {
+        modelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                tabFiles.readEngineState(stateFileName)
+            }
+            if (currentTab.value !== tab || !tab.isWebEngineCreated || tab.webEngine.getView() == null) return@launch
+            val restored = loaded != null && tabFiles.applyEngineState(tab, stateFileName, loaded.first, loaded.second)
+            if (restored) {
+                tab.pageUrl = tab.url
+                publishState()
+            } else {
+                tab.webEngine.loadUrl(HomePageUrl.resolve(tab.url, config))
+            }
         }
     }
 
@@ -951,20 +997,28 @@ class BrowserController : ActiveModel() {
     }
 
     private var blockedAdsPublishScheduled = false
+    private var blockedAdsDirty = false
     private val flushBlockedAdsRunnable = Runnable { flushBlockedAds() }
 
     private fun scheduleBlockedAdsPublish(tab: BrowserTab) {
-        if (blockedAdsPublishScheduled) return
+        if (blockedAdsPublishScheduled) {
+            blockedAdsDirty = true
+            return
+        }
         // Leading update without IPC, then coalesce bursts over BLOCKED_ADS_PUBLISH_DELAY_MS
         updateBlockedAdsCount(tab)
         blockedAdsPublishScheduled = true
+        blockedAdsDirty = false
         mainHandler.postDelayed(flushBlockedAdsRunnable, BLOCKED_ADS_PUBLISH_DELAY_MS)
     }
 
     private fun flushBlockedAds() {
         blockedAdsPublishScheduled = false
-        val tab = currentTab.value ?: return
-        updateBlockedAdsCount(tab)
+        if (blockedAdsDirty) {
+            blockedAdsDirty = false
+            val tab = currentTab.value ?: return
+            updateBlockedAdsCount(tab)
+        }
     }
 
     private fun updateBlockedAdsCount(tab: BrowserTab) {
@@ -982,9 +1036,14 @@ class BrowserController : ActiveModel() {
             mainHandler.post { publishState() }
             return
         }
+        if (suppressPublishDepth > 0) {
+            publishPending = true
+            return
+        }
         if (blockedAdsPublishScheduled) {
             mainHandler.removeCallbacks(flushBlockedAdsRunnable)
             blockedAdsPublishScheduled = false
+            blockedAdsDirty = false
         }
         val tab = currentTab.value
         if (tab == null) {
@@ -1214,6 +1273,12 @@ class BrowserController : ActiveModel() {
             //the engine may still report requests blocked before the setting changed
             if (!policies.isAdBlockingEnabled()) return
             tab.blockedAds++
+            scheduleBlockedAdsPublish(tab)
+        }
+
+        override fun onBlockedAds(count: Int) {
+            if (count <= 0 || !policies.isAdBlockingEnabled()) return
+            tab.blockedAds += count
             scheduleBlockedAdsPublish(tab)
         }
 

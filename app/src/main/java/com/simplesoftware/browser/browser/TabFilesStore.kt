@@ -54,6 +54,46 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
     /** The file of a saved thumbnail ([BrowserTab.thumbnailHash]); null if it is not there (the cache was cleared) */
     fun existingThumbnailFile(name: String): File? = thumbnailFile(name).takeIf { it.isFile }
 
+    /** Drops any unused prefetched engine state bytes to free memory after startup or on trimMemory. */
+    fun clearPrefetchedStates() {
+        prefetchedStates.clear()
+    }
+
+    /** True if the tab's engine state is already in memory or prefetched from disk. */
+    fun hasReadyState(tab: BrowserTab): Boolean {
+        if (tab.savedState != null) return true
+        val stateFileName = tab.wvStateFileName ?: return false
+        return prefetchedStates.containsKey(stateFileName)
+    }
+
+    /**
+     * Reads a saved engine state file (preferring prefetched bytes) and computes its MD5 hash.
+     * Blocking: call on a background thread for non-prefetched files.
+     */
+    fun readEngineState(stateFileName: String): Pair<ByteArray, String?>? {
+        return try {
+            val bytes = prefetchedStates.remove(stateFileName) ?: stateFile(stateFileName).readBytes()
+            bytes to Utils.hashMD5(bytes)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /** Applies previously read state bytes to [tab]'s engine on the main thread. */
+    fun applyEngineState(tab: BrowserTab, stateFileName: String, bytes: ByteArray, md5: String?): Boolean {
+        return try {
+            val state = tab.webEngine.stateFromBytes(bytes) ?: return false
+            md5?.let { lastWrittenStateHashes[stateFileName] = it }
+            tab.savedState = state
+            tab.webEngine.restoreState(state)
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
     /**
      * Restores the state of the tab's engine: the one kept in memory or the saved one.
      * @return false if there is nothing to restore (or it was saved by another engine)
@@ -69,18 +109,13 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
             //saved by another engine
             return false
         }
-        return try {
-            val bytes = prefetchedStates.remove(stateFileName) ?: stateFile(stateFileName).readBytes()
-            val state = webEngine.stateFromBytes(bytes) ?: return false
-            Utils.hashMD5(bytes)?.let { lastWrittenStateHashes[stateFileName] = it }
-            tab.savedState = state
-            webEngine.restoreState(state)
-            true
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
+        val (bytes, md5) = readEngineState(stateFileName) ?: return false
+        return applyEngineState(tab, stateFileName, bytes, md5)
     }
+
+    /** True if [stateFileName] was saved by the given [enginePrefix]. */
+    fun matchesEnginePrefix(stateFileName: String, enginePrefix: String): Boolean =
+        stateFilePrefix(stateFileName) == enginePrefix
 
     /**
      * Writes an engine state to a file (blocking).

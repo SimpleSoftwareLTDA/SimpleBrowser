@@ -52,6 +52,7 @@ object FaviconsPool {
     private const val MAX_PARALLEL_FETCHES = 4
     /** A host whose page gave no icon is not asked again for this long (lists bind its rows often) */
     private const val FAILURE_MEMORY_MS = 10 * 60 * 1000L
+    private const val FAILURE_EVICT_THRESHOLD = 64
     /** A saved icon smaller than [MIN_SHARP_SIZE] is looked up again when its file is older */
     private const val UPGRADE_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000L
     private val TAG: String = FaviconsPool::class.java.simpleName
@@ -107,31 +108,60 @@ object FaviconsPool {
     private val loads = HashMap<String, Deferred<Bitmap?>>()
     private val failures = ConcurrentHashMap<String, Long>()
     private val fetches = Semaphore(MAX_PARALLEL_FETCHES)
+    private val sha1Digest = object : ThreadLocal<MessageDigest>() {
+        override fun initialValue(): MessageDigest = MessageDigest.getInstance("SHA-1")
+    }
 
     private val Bitmap.side: Int get() = max(width, height)
 
     /** The icon of a host ("example.com") or of a page (an http or https url), null if none is found */
     suspend fun get(urlOrHost: String): Bitmap? {
+        val isHttpUrl = isHttp(urlOrHost)
         val host: String
-        val pageUrls: List<URL>
-        try {
-            if (isHttp(urlOrHost)) {
-                val url = URL(urlOrHost)
-                host = url.host
-                pageUrls = listOf(url)
-            } else {
-                //not http or https
-                if (urlOrHost.contains("://")) return null
-                host = urlOrHost
-                pageUrls = listOf(URL("https://$host/"), URL("http://$host/"))
-            }
-        } catch (e: Exception) {
-            return null
+        if (isHttpUrl) {
+            host = extractHost(urlOrHost) ?: return null
+        } else {
+            //not http or https
+            if (urlOrHost.contains("://")) return null
+            host = urlOrHost
         }
         if (host.isEmpty()) return null
         //a provisional icon is shown while onEngineIcon looks at the page
         cache.get(host)?.let { return it.bitmap }
+        val pageUrls = try {
+            if (isHttpUrl) {
+                listOf(URL(urlOrHost))
+            } else {
+                listOf(URL("https://$host/"), URL("http://$host/"))
+            }
+        } catch (e: Exception) {
+            return null
+        }
         return load(host, pageUrls)
+    }
+
+    private fun extractHost(httpUrl: String): String? {
+        val schemeEnd = httpUrl.indexOf("://")
+        if (schemeEnd < 0) return null
+        val start = schemeEnd + 3
+        if (start >= httpUrl.length) return null
+        var end = httpUrl.length
+        var inIpv6 = false
+        for (i in start until httpUrl.length) {
+            val c = httpUrl[i]
+            if (c == '[') {
+                inIpv6 = true
+            } else if (c == ']') {
+                inIpv6 = false
+            } else if (c == '/' || c == '?' || c == '#' || (!inIpv6 && c == ':')) {
+                end = i
+                break
+            }
+        }
+        val authority = httpUrl.substring(start, end)
+        val at = authority.lastIndexOf('@')
+        val host = if (at >= 0) authority.substring(at + 1) else authority
+        return host.takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -232,7 +262,11 @@ object FaviconsPool {
         val fetched = fetch(pageUrls)
         if (fetched == null) {
             if (AppContext.isDebugBuild()) Log.d(TAG, "load: no icon found for $host")
-            failures[host] = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            failures[host] = now
+            if (failures.size >= FAILURE_EVICT_THRESHOLD) {
+                evictExpiredFailures(now)
+            }
             //the web engine might have reported an icon meanwhile
             return cache.get(host)?.bitmap
         }
@@ -324,9 +358,20 @@ object FaviconsPool {
 
     private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
+    private fun evictExpiredFailures(now: Long) {
+        val it = failures.entries.iterator()
+        while (it.hasNext()) {
+            if (now - it.next().value >= FAILURE_MEMORY_MS) {
+                it.remove()
+            }
+        }
+    }
+
     /** A stable name of the host's file (hashCode() of different hosts can be the same) */
     private fun fileNameOf(host: String): String {
-        val digest = MessageDigest.getInstance("SHA-1").digest(host.toByteArray())
+        val md = sha1Digest.get()!!
+        md.reset()
+        val digest = md.digest(host.toByteArray())
         val chars = CharArray(20)
         for (i in 0 until 8) {
             val v = digest[i].toInt() and 0xFF
@@ -368,13 +413,14 @@ object FaviconsPool {
                 connection.errorStream?.close()
                 return null
             }
-            connection.getInputStream().use { readLimited(it) } ?: return null
+            connection.getInputStream().use { readLimited(it, connection.contentLength) } ?: return null
         }
         return decodeIcon(bytes)
     }
 
-    private fun readLimited(input: InputStream): ByteArray? {
-        val output = ByteArrayOutputStream()
+    private fun readLimited(input: InputStream, contentLength: Int = -1): ByteArray? {
+        val initialSize = if (contentLength in 1..MAX_ICON_BYTES) contentLength else 4 * 1024
+        val output = ByteArrayOutputStream(initialSize)
         val buffer = ByteArray(16 * 1024)
         while (true) {
             val count = input.read(buffer)

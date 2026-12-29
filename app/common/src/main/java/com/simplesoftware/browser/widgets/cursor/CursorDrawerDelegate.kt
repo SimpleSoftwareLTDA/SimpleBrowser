@@ -29,7 +29,9 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     private val displayWidth = CursorRenderer.readDisplayWidth(context)
     private val renderer = CursorRenderer(context, displayWidth)
     private val scroller = CursorScroller(surface, mouseEmulator).also { it.pointer = touchEmulator }
-    private val pinchZoom = PinchZoomGesture(surface, target)
+    private var pinchZoom: PinchZoomGesture? = null
+    private fun getOrCreatePinchZoom(): PinchZoomGesture =
+        pinchZoom ?: PinchZoomGesture(surface, target).also { pinchZoom = it }
 
     /** The emulator [pointerMode] selects; every synthetic pointer event of the cursor goes through it */
     private var pointer: PointerEmulator = touchEmulator
@@ -49,7 +51,13 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
         }
 
     private var cursorRadiusAnimationMultiplier: Float = 1f
-    private var appearAnimator: ValueAnimator? = null
+    private val appearAnimator: ValueAnimator = ValueAnimator.ofFloat(2f, 1f).apply {
+        duration = 300
+        addUpdateListener { valueAnimator ->
+            cursorRadiusAnimationMultiplier = valueAnimator.animatedValue as Float
+            surface.invalidate()
+        }
+    }
     /** Pixels/sec cap baseline from display width (see [init]); scaled by [Config.cursorMaxSpeedPercent]. */
     private var maxSpeedBaselinePx: Float = 0f
     private var scrollStartPadding = 100
@@ -193,11 +201,10 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
      * a stuck pointer. The grab mode is left as it is.
      */
     fun cancelActiveGestures() {
-        val wasVisible = !isCursorDisappear || grabMode || appearAnimator != null || cursorNeedsReveal
+        val wasVisible = !isCursorDisappear || grabMode || appearAnimator.isRunning || cursorNeedsReveal
         val wasPressed = dpadCenterPressed || mousePressPending
         val wasMoving = cursorDirection.x != 0f || cursorDirection.y != 0f || cursorSpeed != 0f
-        appearAnimator?.cancel()
-        appearAnimator = null
+        appearAnimator.cancel()
         cursorRadiusAnimationMultiplier = 1f
         cursorNeedsReveal = false
         if (wasPressed) {
@@ -206,7 +213,7 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
         if (wasMoving) {
             surface.removeCallbacks(cursorUpdateRunnable)
         }
-        pinchZoom.cancel()
+        pinchZoom?.cancel()
         endPress(cancel = true)
         pointer.detach()
         cursorDirection.set(0f, 0f)
@@ -418,34 +425,26 @@ class CursorDrawerDelegate(val context: Context, val surface: View, private val 
     }
 
     fun tryZoomIn() {
-        pinchZoom.start(zoomIn = true)
+        getOrCreatePinchZoom().start(zoomIn = true)
     }
 
     fun tryZoomOut() {
-        pinchZoom.start(zoomIn = false)
+        getOrCreatePinchZoom().start(zoomIn = false)
     }
 
     fun animateAppearing() {
-        appearAnimator?.cancel()
+        appearAnimator.cancel()
         cursorNeedsReveal = false
         lastCursorUpdate = SystemClock.uptimeMillis()
         scheduleCursorHide()
         cursorRadiusAnimationMultiplier = 2f
-        appearAnimator = ValueAnimator.ofFloat(2f, 1f).apply {
-            duration = 300
-            addUpdateListener { valueAnimator ->
-                cursorRadiusAnimationMultiplier = valueAnimator.animatedValue as Float
-                surface.invalidate()
-            }
-            start()
-        }
+        appearAnimator.start()
     }
 
     fun hideCursor() {
-        val wasVisible = !isCursorDisappear || grabMode || appearAnimator != null || cursorNeedsReveal
+        val wasVisible = !isCursorDisappear || grabMode || appearAnimator.isRunning || cursorNeedsReveal
         mainHandler.removeCallbacks(cursorHideRunnable)
-        appearAnimator?.cancel()
-        appearAnimator = null
+        appearAnimator.cancel()
         cursorRadiusAnimationMultiplier = 1f
         cursorNeedsReveal = false
         // a press already in the page is released as before, a mouse press that waited is dropped

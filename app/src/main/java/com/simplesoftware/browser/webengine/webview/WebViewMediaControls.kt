@@ -43,6 +43,7 @@ internal class WebViewMediaControls(
     /** The videos other apps can play, also reported by the script of each frame (page_videos.js) */
     private val videos = PageVideoList<JavaScriptReplyProxy>()
     private var state: MediaState? = null
+    private var cachedUserAgent: String? = null
 
     init {
         if (allFrames) {
@@ -71,7 +72,7 @@ internal class WebViewMediaControls(
             val withUa = if (parsed.isEmpty()) {
                 parsed
             } else {
-                val ua = webView.settings.userAgentString
+                val ua = cachedUserAgent ?: webView.settings.userAgentString?.also { cachedUserAgent = it }
                 if (ua.isNullOrBlank()) parsed else parsed.map { if (it.userAgent == null) it.copy(userAgent = ua) else it }
             }
             onVideosChanged(videos.onFrameVideos(frame, withUa))
@@ -118,6 +119,7 @@ internal class WebViewMediaControls(
 
     /** The main frame starts another page */
     fun onPageStarted() {
+        cachedUserAgent = null
         frames.clear()
         sources.clear()
         updateState()

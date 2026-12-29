@@ -56,13 +56,14 @@ class DownloadService : Service() {
         const val DOWNLOAD_NOTIFICATION_ID = 101101
         /** How long the service waits after the last browser unbound before it stops when idle */
         private const val IDLE_STOP_DELAY = 1000L
+        private const val MAX_CONCURRENT_DOWNLOADS = 3
         private const val NOTIFICATION_PERCENT_INDETERMINATE = -1
         private const val NOTIFICATION_PERCENT_UNSET = -2
     }
 
     private val repository get() = SimpleBrowser.container.data.downloads
     private val scope = MainScope()
-    private val executor = Executors.newCachedThreadPool()
+    private val executor = Executors.newFixedThreadPool(MAX_CONCURRENT_DOWNLOADS)
     private val handler = Handler(Looper.getMainLooper())
     /** The running downloads by id, changed on the main thread */
     private val tasks = LinkedHashMap<Long, DownloadTask>()
