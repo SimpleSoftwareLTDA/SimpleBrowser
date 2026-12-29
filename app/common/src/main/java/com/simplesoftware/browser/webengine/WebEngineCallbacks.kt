@@ -21,6 +21,9 @@ interface TabEngineEvents {
     fun onPageFinished(url: String?)
     fun onPageCertificateError(url: String?)
     fun onBlockedAd(uri: String)
+    fun onBlockedAds(count: Int) {
+        repeat(count) { onBlockedAd("") }
+    }
     fun onBlockedDialog(newTab: Boolean)
     fun onCreateWindow(dialog: Boolean, userGesture: Boolean): View?
     fun closeWindow(internalRepresentation: Any)

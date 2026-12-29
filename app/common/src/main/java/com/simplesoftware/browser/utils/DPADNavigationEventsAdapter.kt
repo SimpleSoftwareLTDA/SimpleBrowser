@@ -67,8 +67,8 @@ class DPADNavigationEventsAdapter(
         var stickY = 0f
     }
 
-    /** The direction keys held now */
-    private val heldKeys = mutableSetOf<Int>()
+    /** Bitmask of the direction keys held now (bits 0..7) */
+    private var heldKeysMask = 0
 
     private val devices = HashMap<Int, DeviceAxes>()
 
@@ -91,7 +91,8 @@ class DPADNavigationEventsAdapter(
         }
 
         val keyCode = event.keyCode
-        if (keyCode !in KEY_DIRECTIONS) {
+        val keyBit = directionBit(keyCode)
+        if (keyBit == 0) {
             return try {
                 onKeyEvent(event)
             } catch (t: Throwable) {
@@ -108,22 +109,32 @@ class DPADNavigationEventsAdapter(
                 // A repeat of a held key says the same again; it is sent anyway, so a cursor that
                 // was stopped meanwhile (its gestures cancelled) moves on. A down of a key not held
                 // is a press, also as a repeat: the key may have gone down while the focus was elsewhere.
-                val repeat = keyCode in heldKeys
+                val repeat = (heldKeysMask and keyBit) != 0
                 if (!repeat) {
                     // The last press wins on its axes: a held key pointing the other way is let go.
                     // Its up may never come (it went up while the focus was elsewhere), and it
                     // must not move the cursor back once this one is released.
-                    val (newX, newY) = KEY_DIRECTIONS.getValue(keyCode)
-                    heldKeys.removeAll {
-                        val (x, y) = KEY_DIRECTIONS.getValue(it)
-                        x * newX < 0 || y * newY < 0
+                    val newX = directionX(keyBit)
+                    val newY = directionY(keyBit)
+                    var mask = heldKeysMask
+                    var bit = 1
+                    while (mask != 0 && bit <= MAX_DIR_BIT) {
+                        if ((heldKeysMask and bit) != 0) {
+                            val x = directionX(bit)
+                            val y = directionY(bit)
+                            if (x * newX < 0 || y * newY < 0) {
+                                heldKeysMask = heldKeysMask and bit.inv()
+                            }
+                            mask = mask and bit.inv()
+                        }
+                        bit = bit shl 1
                     }
-                    heldKeys += keyCode
+                    heldKeysMask = heldKeysMask or keyBit
                 }
                 emit(force = repeat)
             }
             KeyEvent.ACTION_UP -> {
-                heldKeys.remove(keyCode)
+                heldKeysMask = heldKeysMask and keyBit.inv()
                 emit()
             }
         }
@@ -163,14 +174,14 @@ class DPADNavigationEventsAdapter(
      * to stop: the ups of what was held would no longer stop it.
      */
     fun resetState() {
-        heldKeys.clear()
+        heldKeysMask = 0
         devices.clear()
         emit()
     }
 
     /** Releases every source and tells the cursor, if anything was held */
     private fun releaseAll() {
-        heldKeys.clear()
+        heldKeysMask = 0
         devices.clear()
         emit()
     }
@@ -179,18 +190,25 @@ class DPADNavigationEventsAdapter(
         // the D-pad channel: the keys and the hats together (a pad may send its D-pad as both)
         var dpadX = 0f
         var dpadY = 0f
-        for (keyCode in heldKeys) {
-            val dir = KEY_DIRECTIONS.getValue(keyCode)
-            dpadX += dir.first
-            dpadY += dir.second
+        var mask = heldKeysMask
+        var bit = 1
+        while (mask != 0 && bit <= MAX_DIR_BIT) {
+            if ((mask and bit) != 0) {
+                dpadX += directionX(bit)
+                dpadY += directionY(bit)
+                mask = mask and bit.inv()
+            }
+            bit = bit shl 1
         }
         var stickX = 0f
         var stickY = 0f
-        for (axes in devices.values) {
-            dpadX += axes.hatX
-            dpadY += axes.hatY
-            stickX += axes.stickX
-            stickY += axes.stickY
+        if (devices.isNotEmpty()) {
+            for (axes in devices.values) {
+                dpadX += axes.hatX
+                dpadY += axes.hatY
+                stickX += axes.stickX
+                stickY += axes.stickY
+            }
         }
         dpadX = dpadX.coerceIn(-1f, 1f)
         dpadY = dpadY.coerceIn(-1f, 1f)
@@ -269,17 +287,39 @@ class DPADNavigationEventsAdapter(
         /** Deflection past the dead zone is raised to this power: slow near the center, full at the edge */
         private const val STICK_RESPONSE_EXPONENT = 2f
 
-        /** The direction keys and their steps */
-        private val KEY_DIRECTIONS: Map<Int, Pair<Int, Int>> = hashMapOf(
-            KeyEvent.KEYCODE_DPAD_LEFT to (-1 to 0),
-            KeyEvent.KEYCODE_DPAD_RIGHT to (1 to 0),
-            KeyEvent.KEYCODE_DPAD_UP to (0 to -1),
-            KeyEvent.KEYCODE_DPAD_DOWN to (0 to 1),
-            KeyEvent.KEYCODE_DPAD_UP_LEFT to (-1 to -1),
-            KeyEvent.KEYCODE_DPAD_UP_RIGHT to (1 to -1),
-            KeyEvent.KEYCODE_DPAD_DOWN_LEFT to (-1 to 1),
-            KeyEvent.KEYCODE_DPAD_DOWN_RIGHT to (1 to 1),
-        )
+        private const val BIT_LEFT = 1 shl 0
+        private const val BIT_RIGHT = 1 shl 1
+        private const val BIT_UP = 1 shl 2
+        private const val BIT_DOWN = 1 shl 3
+        private const val BIT_UP_LEFT = 1 shl 4
+        private const val BIT_UP_RIGHT = 1 shl 5
+        private const val BIT_DOWN_LEFT = 1 shl 6
+        private const val BIT_DOWN_RIGHT = 1 shl 7
+        private const val MAX_DIR_BIT = BIT_DOWN_RIGHT
+
+        private fun directionBit(keyCode: Int): Int = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> BIT_LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> BIT_RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> BIT_UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> BIT_DOWN
+            KeyEvent.KEYCODE_DPAD_UP_LEFT -> BIT_UP_LEFT
+            KeyEvent.KEYCODE_DPAD_UP_RIGHT -> BIT_UP_RIGHT
+            KeyEvent.KEYCODE_DPAD_DOWN_LEFT -> BIT_DOWN_LEFT
+            KeyEvent.KEYCODE_DPAD_DOWN_RIGHT -> BIT_DOWN_RIGHT
+            else -> 0
+        }
+
+        private fun directionX(bit: Int): Int = when (bit) {
+            BIT_LEFT, BIT_UP_LEFT, BIT_DOWN_LEFT -> -1
+            BIT_RIGHT, BIT_UP_RIGHT, BIT_DOWN_RIGHT -> 1
+            else -> 0
+        }
+
+        private fun directionY(bit: Int): Int = when (bit) {
+            BIT_UP, BIT_UP_LEFT, BIT_UP_RIGHT -> -1
+            BIT_DOWN, BIT_DOWN_LEFT, BIT_DOWN_RIGHT -> 1
+            else -> 0
+        }
 
         /**
          * True for a key made of joystick motion, not pressed: `ViewRootImpl` makes D-pad keys of

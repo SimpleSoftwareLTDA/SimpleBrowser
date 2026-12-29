@@ -16,7 +16,8 @@ import java.util.EnumMap
 
 class ShortcutMgr @VisibleForTesting internal constructor(private val prefs: SharedPreferences) {
     private val bindings = EnumMap<Shortcut, KeyBinding>(Shortcut::class.java)
-    private var trackingShortcuts: List<Shortcut>? = null
+    private val trackingShortcuts = ArrayList<Shortcut>(2)
+    private var hasTrackingShortcuts = false
     private val uiHandler = Handler(Looper.getMainLooper())
 
     init {
@@ -56,14 +57,19 @@ class ShortcutMgr @VisibleForTesting internal constructor(private val prefs: Sha
         }
     }
 
-    private fun shortCutsForEvent(keyCode: Int, modifiers: Int): List<Shortcut> =
-        bindings.filter { (_, binding) -> binding.isSet && binding.keyCode == keyCode && binding.modifiers == modifiers }
-            .keys.toList()
+    private fun collectShortcutsForEvent(keyCode: Int, modifiers: Int): Boolean {
+        trackingShortcuts.clear()
+        for ((shortcut, binding) in bindings) {
+            if (binding.isSet && binding.keyCode == keyCode && binding.modifiers == modifiers) {
+                trackingShortcuts.add(shortcut)
+            }
+        }
+        hasTrackingShortcuts = trackingShortcuts.isNotEmpty()
+        return hasTrackingShortcuts
+    }
 
     private fun onKeyDown(event: KeyEvent, commands: BrowserCommands): Boolean {
-        val shortcuts = shortCutsForEvent(event.keyCode, event.modifiers)
-        if (shortcuts.isEmpty()) return false
-        trackingShortcuts = shortcuts
+        if (!collectShortcutsForEvent(event.keyCode, event.modifiers)) return false
         if (event.repeatCount == 0) {
             event.startTracking()
         }
@@ -74,28 +80,32 @@ class ShortcutMgr @VisibleForTesting internal constructor(private val prefs: Sha
     }
 
     private fun onKeyUp(event: KeyEvent, commands: BrowserCommands): Boolean {
-        val trackingShortcuts = trackingShortcuts ?: return false
-        for (shortcut in trackingShortcuts) {
+        if (!hasTrackingShortcuts) return false
+        for (i in 0 until trackingShortcuts.size) {
+            val shortcut = trackingShortcuts[i]
             val binding = bindingOf(shortcut)
             if (binding.longPress || event.modifiers != binding.modifiers) {
                 continue
             }
             uiHandler.post { process(shortcut, commands) }
-            this.trackingShortcuts = null
+            trackingShortcuts.clear()
+            hasTrackingShortcuts = false
             return true
         }
         return false
     }
 
     private fun onKeyLongPress(event: KeyEvent, commands: BrowserCommands): Boolean {
-        val trackingShortcuts = trackingShortcuts ?: return false
-        for (shortcut in trackingShortcuts) {
+        if (!hasTrackingShortcuts) return false
+        for (i in 0 until trackingShortcuts.size) {
+            val shortcut = trackingShortcuts[i]
             val binding = bindingOf(shortcut)
             if (!binding.longPress || event.modifiers != binding.modifiers) {
                 continue
             }
             uiHandler.post { process(shortcut, commands) }
-            this.trackingShortcuts = null
+            trackingShortcuts.clear()
+            hasTrackingShortcuts = false
             return true
         }
         return false

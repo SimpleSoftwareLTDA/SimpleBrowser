@@ -534,6 +534,12 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
             callback?.onBlockedAd(if (BuildConfig.DEBUG) url.toString() else "")
         }
 
+        override fun onBlockedAds(count: Int) {
+            if (count > 0) {
+                callback?.onBlockedAds(count)
+            }
+        }
+
         override fun onBlockedDialog(newTab: Boolean) {
             callback?.onBlockedDialog(newTab)
         }
@@ -693,9 +699,9 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                 override fun supportsSetting(setting: EngineSpecificSetting): Boolean = when (setting) {
                     //the same features WebViewEx uses for it
                     EngineSpecificSetting.ALGORITHMIC_DARKENING -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+                        WebViewEx.supportsAlgorithmicDarkening()
                     } else {
-                        WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)
+                        WebViewEx.supportsForceDark()
                     }
                     //WebView has no blocking of trackers of its own
                     EngineSpecificSetting.TRACKING_PROTECTION -> false

@@ -104,8 +104,13 @@ class SimpleBrowser : Application() {
      * Runs browser startup work lazily so non-browser entrypoints (such as [com.simplesoftware.browser.channels.ChannelPostersProvider])
      * do not pay for WebView cleanup, ad blocking, proxy setup, or notification channel creation.
      */
-    @Synchronized
     internal fun ensureBrowserStarted() {
+        if (isBrowserStarted) return
+        ensureBrowserStartedLocked()
+    }
+
+    @Synchronized
+    private fun ensureBrowserStartedLocked() {
         if (isBrowserStarted) return
         isBrowserStarted = true
 

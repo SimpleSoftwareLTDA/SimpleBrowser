@@ -24,6 +24,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.net.HttpURLConnection
 
@@ -104,6 +105,10 @@ abstract class DownloadTask(val download: Download, private val listener: Listen
         } catch (e: StorageException) {
             Log.e(TAG, "Can not write ${download.filename}", e)
             error = Download.Error.STORAGE
+        } catch (e: InterruptedIOException) {
+            if (stopRequest == Stop.NONE) {
+                error = Download.Error.CONNECTION
+            }
         } catch (e: IOException) {
             if (BuildConfig.DEBUG) {
                 Log.w(TAG, "Download of ${download.url} failed", e)
@@ -195,7 +200,7 @@ class HttpDownloadTask(download: Download, listener: Listener, folder: Uri?, pri
         val exists = resume && fileExists(download)
         val offset = if (exists && download.bytesReceived > 0) download.bytesReceived else 0L
         if (offset == 0L && resume && !exists) download.filepath = ""
-        val response = HttpDownloads.open(download, offset, proxy = proxy)
+        val response = HttpDownloads.open(download, offset, proxy = proxy, shouldStop = { stopRequest != Stop.NONE })
         connection = response.connection
         startOffset = response.start
         return response.input

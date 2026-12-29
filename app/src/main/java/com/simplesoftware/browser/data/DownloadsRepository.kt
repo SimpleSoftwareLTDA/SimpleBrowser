@@ -12,6 +12,9 @@ class DownloadsRepository(private val dao: DownloadDao) {
     /** All the downloads, the latest first */
     fun observeAll(): Flow<List<Download>> = dao.observeAll()
 
+    /** Observes a single download by [id], or null if it was removed */
+    fun observeById(id: Long): Flow<Download?> = dao.observeById(id)
+
     suspend fun get(id: Long): Download? = dao.get(id)
 
     suspend fun withStatus(status: Int): List<Download> = dao.withStatus(status)

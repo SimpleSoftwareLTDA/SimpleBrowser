@@ -20,11 +20,17 @@ class CursorRenderer(context: Context, displayWidth: Int = readDisplayWidth(cont
     private val strokeWidth: Float = (displayWidth / 400).toFloat()
 
     companion object {
+        @Volatile
+        private var cachedDisplayWidth: Int = 0
+
         internal fun readDisplayWidth(context: Context): Int {
+            val cached = cachedDisplayWidth
+            if (cached > 0) return cached
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val displaySize = Point()
             @Suppress("DEPRECATION")
             wm.defaultDisplay.getSize(displaySize)
+            if (displaySize.x > 0) cachedDisplayWidth = displaySize.x
             return displaySize.x
         }
     }
