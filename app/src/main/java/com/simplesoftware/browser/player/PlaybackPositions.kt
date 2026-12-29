@@ -21,8 +21,6 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
     /** What to do with the saved position of a video at [positionMs] */
     enum class Update { SAVE, REMOVE, KEEP }
 
-    private var cachedRecent: MutableList<String>? = null
-
     /** The saved position of [video] in milliseconds, or null if there is none */
     fun load(video: PageVideo): Long? {
         val key = keyOf(video)
@@ -34,7 +32,7 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
     fun save(video: PageVideo, positionMs: Long) {
         val key = keyOf(video)
         val entry = entryKey(key)
-        val recent = ensureRecentKeys()
+        val recent = loadRecentKeys()
         val alreadyLast = recent.lastOrNull() == key
         val orderNeedsWrite = !alreadyLast || recent.size > MAX_ENTRIES
         if (!orderNeedsWrite && prefs.contains(entry) && prefs.getLong(entry, Long.MIN_VALUE) == positionMs) {
@@ -63,7 +61,7 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
         val key = keyOf(video)
         val entry = entryKey(key)
         if (!prefs.contains(entry)) return
-        val recent = ensureRecentKeys()
+        val recent = loadRecentKeys()
         val removedFromRecent = recent.remove(key)
         val edit = prefs.edit().remove(entry)
         if (removedFromRecent) {
@@ -72,30 +70,19 @@ class PlaybackPositions(private val prefs: SharedPreferences) {
         edit.apply()
     }
 
-    private fun ensureRecentKeys(): MutableList<String> {
-        cachedRecent?.let { return it }
-        val raw = prefs.getString(KEY_RECENT, null)
-        val loaded = if (raw == null) {
-            ArrayList()
-        } else {
-            val array = try { JSONArray(raw) } catch (e: org.json.JSONException) { null }
-            if (array == null) {
-                ArrayList()
-            } else {
-                val list = ArrayList<String>(array.length())
-                for (i in 0 until array.length()) {
-                    val k = array.getString(i)
-                    if (prefs.contains(entryKey(k))) list.add(k)
-                }
-                list
-            }
+    private fun loadRecentKeys(): MutableList<String> {
+        val raw = prefs.getString(KEY_RECENT, null) ?: return ArrayList()
+        val array = try { JSONArray(raw) } catch (e: org.json.JSONException) { return ArrayList() }
+        val list = ArrayList<String>(array.length())
+        for (i in 0 until array.length()) {
+            val k = array.getString(i)
+            if (prefs.contains(entryKey(k))) list.add(k)
         }
-        cachedRecent = loaded
-        return loaded
+        return list
     }
 
     /** The keys of the saved videos, the least recently used first */
-    internal fun recentKeys(): List<String> = ArrayList(ensureRecentKeys())
+    internal fun recentKeys(): List<String> = loadRecentKeys()
 
     companion object {
         const val PREFS_NAME = "playback_positions"

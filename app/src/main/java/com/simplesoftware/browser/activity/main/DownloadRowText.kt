@@ -15,8 +15,15 @@ import java.util.Date
 /** The caption under the name of a download in the downloads screens */
 class DownloadRowText(private val context: Context) {
     private val separator = " · "
-    private val timeFormat by lazy { DateFormat.getTimeFormat(context) }
-    private val mediumDateFormat by lazy { DateFormat.getMediumDateFormat(context) }
+    // Avoid ThreadLocal.withInitial (API 26) to stay minSdk 24 compatible.
+    private val timeFormatCache = ThreadLocal<java.text.DateFormat>()
+    private val mediumDateFormatCache = ThreadLocal<java.text.DateFormat>()
+
+    private fun timeFormat(): java.text.DateFormat =
+        timeFormatCache.get() ?: DateFormat.getTimeFormat(context).also { timeFormatCache.set(it) }
+
+    private fun mediumDateFormat(): java.text.DateFormat =
+        mediumDateFormatCache.get() ?: DateFormat.getMediumDateFormat(context).also { mediumDateFormatCache.set(it) }
 
     /**
      * - in progress: "18.6 MB of 48.2 MB · 2.4 MB/s · 12 s left";
@@ -65,13 +72,13 @@ class DownloadRowText(private val context: Context) {
     fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
 
     private fun time(time: Long, withDay: Boolean, now: Long): String {
-        val clock = timeFormat.format(Date(time))
+        val clock = timeFormat().format(Date(time))
         if (!withDay) return clock
         val today = startOfDay(now)
         return when {
             time >= today -> clock
             time >= today - DateUtils.DAY_IN_MILLIS -> context.getString(R.string.yesterday)
-            else -> mediumDateFormat.format(Date(time))
+            else -> mediumDateFormat().format(Date(time))
         }
     }
 

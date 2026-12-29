@@ -66,17 +66,18 @@ fun bindDownloadRow(item: DownloadItem, navigator: DownloadsNavigator, text: Dow
     views.options?.contentDescription = context.getString(R.string.options_of, item.filename)
 }
 
-private var cachedFullDateLocale: Locale? = null
-private var cachedFullDateFormat: DateFormat? = null
+private class LocaleDateFormat(val locale: Locale, val format: DateFormat)
+
+// Avoid ThreadLocal.withInitial (API 26) to stay minSdk 24 compatible.
+private val fullDateFormatCache = ThreadLocal<LocaleDateFormat>()
 
 private fun fullDateFormat(): DateFormat {
     val locale = Locale.getDefault()
-    val cached = cachedFullDateFormat
-    if (cached != null && cachedFullDateLocale == locale) return cached
-    return DateFormat.getDateInstance(DateFormat.FULL, locale).also {
-        cachedFullDateLocale = locale
-        cachedFullDateFormat = it
-    }
+    val cached = fullDateFormatCache.get()
+    if (cached != null && cached.locale == locale) return cached.format
+    val format = DateFormat.getDateInstance(DateFormat.FULL, locale)
+    fullDateFormatCache.set(LocaleDateFormat(locale, format))
+    return format
 }
 
 /** The title of a section of all downloads: In progress, Today, Yesterday or the date */
