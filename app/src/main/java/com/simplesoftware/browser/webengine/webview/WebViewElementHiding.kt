@@ -9,6 +9,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import org.json.JSONObject
+import java.util.Collections
 
 /**
  * Element hiding of the ad blocker in a WebView: `element_hiding.js` runs at the start of every document of
@@ -93,8 +94,7 @@ internal class WebViewElementHiding(
             if (url == null) return EMPTY_STYLES
             val document = Uri.parse(url)
             val styles = blocker.hidingStyles(document, page(document, top))
-            if (styles.css.isEmpty() && !styles.generic) return EMPTY_STYLES
-            return JSONObject().put("css", styles.css).put("generic", styles.generic).toString()
+            return encodeStyles(styles.css, styles.generic)
         }
 
         @JavascriptInterface
@@ -116,19 +116,57 @@ internal class WebViewElementHiding(
     companion object {
         private const val BRIDGE = "TVBroHiding"
         internal const val EMPTY_STYLES = """{"css":"","generic":false}"""
+        internal const val EMPTY_STYLES_GENERIC = """{"css":"","generic":true}"""
         private const val CHECK_STARTED_JS = "!!(document&&document.tvBroHidingStarted)"
         @Volatile
         private var script: String? = null
 
+        internal fun encodeStyles(css: String, generic: Boolean): String {
+            if (css.isEmpty()) return if (generic) EMPTY_STYLES_GENERIC else EMPTY_STYLES
+            val sb = StringBuilder(css.length + 32)
+            sb.append("{\"css\":\"")
+            for (i in 0 until css.length) {
+                when (val c = css[i]) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> if (c.code < 0x20) {
+                        // Fall back to JSONObject for rare control characters
+                        return JSONObject().put("css", css).put("generic", generic).toString()
+                    } else {
+                        sb.append(c)
+                    }
+                }
+            }
+            sb.append("\",\"generic\":").append(generic).append('}')
+            return sb.toString()
+        }
+
         internal fun parseNames(text: String?): List<String> {
             if (text.isNullOrEmpty()) return emptyList()
-            val result = ArrayList<String>()
-            var start = 0
             val len = text.length
+            var start = 0
+            while (start < len && text[start] == ' ') start++
+            if (start == len) return emptyList()
+            var end = text.indexOf(' ', start)
+            if (end == -1) {
+                return Collections.singletonList(if (start == 0) text else text.substring(start))
+            }
+            val first = text.substring(start, end)
+            start = end + 1
+            while (start < len && text[start] == ' ') start++
+            if (start == len) return Collections.singletonList(first)
+            // Pre-size ArrayList with an approximate token count to avoid resizing churn
+            var spaces = 1
+            for (i in start until len) if (text[i] == ' ') spaces++
+            val result = ArrayList<String>(spaces + 1)
+            result.add(first)
             while (start < len) {
-                val end = text.indexOf(' ', start)
+                end = text.indexOf(' ', start)
                 if (end == -1) {
-                    if (start < len) result.add(text.substring(start))
+                    result.add(text.substring(start))
                     break
                 }
                 if (end > start) {

@@ -4,8 +4,10 @@ import com.simplesoftware.browser.adblock.parser.CosmeticFilter
 import com.simplesoftware.browser.adblock.parser.DomainList
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.CharBuffer
 import java.nio.IntBuffer
 import java.nio.LongBuffer
+import java.nio.charset.CodingErrorAction
 
 /**
  * The element hiding filters, compiled: each selector once in a pool, and sorted tables of 64-bit keys
@@ -47,11 +49,86 @@ internal class CosmeticIndex(
         if (selectorPool.hasArray()) {
             return String(selectorPool.array(), selectorPool.arrayOffset() + start, len, Charsets.UTF_8)
         }
-        val bytes = ByteArray(len)
+        val scratch = selectorScratch.get()!!
         val dup = poolDuplicate ?: selectorPool.duplicate()
-        dup.position(start)
-        dup.get(bytes)
-        return String(bytes, Charsets.UTF_8)
+        return scratch.decode(dup, start, len)
+    }
+
+    /** Appends selector [id] directly to [target] using thread-local scratch buffers (zero per-selector ByteArray alloc) */
+    fun appendSelector(id: Int, target: StringBuilder, poolDuplicate: ByteBuffer? = selectorPoolDuplicateOrNull()) {
+        val start = selectorOffsets.get(id)
+        val len = selectorOffsets.get(id + 1) - start
+        if (len == 0) return
+        if (selectorPool.hasArray()) {
+            target.append(String(selectorPool.array(), selectorPool.arrayOffset() + start, len, Charsets.UTF_8))
+            return
+        }
+        val scratch = selectorScratch.get()!!
+        val dup = poolDuplicate ?: selectorPool.duplicate()
+        scratch.appendTo(dup, start, len, target)
+    }
+
+    private class SelectorScratch {
+        var bytes = ByteArray(128)
+        var chars = CharArray(128)
+        private var byteBuf = ByteBuffer.wrap(bytes)
+        private var charBuf = CharBuffer.wrap(chars)
+        private val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+
+        private fun ensureBytes(len: Int): ByteArray {
+            if (bytes.size < len) {
+                var newSize = bytes.size
+                while (newSize < len) newSize = newSize shl 1
+                bytes = ByteArray(newSize)
+                byteBuf = ByteBuffer.wrap(bytes)
+            }
+            return bytes
+        }
+
+        private fun ensureChars(len: Int): CharArray {
+            if (chars.size < len) {
+                var newSize = chars.size
+                while (newSize < len) newSize = newSize shl 1
+                chars = CharArray(newSize)
+                charBuf = CharBuffer.wrap(chars)
+            }
+            return chars
+        }
+
+        private fun readAndDecode(pool: ByteBuffer, start: Int, len: Int): Int {
+            val b = ensureBytes(len)
+            pool.position(start)
+            pool.get(b, 0, len)
+            val c = ensureChars(len)
+            // Fast path for ASCII selectors (the vast majority)
+            var i = 0
+            while (i < len) {
+                val v = b[i].toInt()
+                if (v < 0) break
+                c[i] = v.toChar()
+                i++
+            }
+            if (i == len) return len
+            decoder.reset()
+            byteBuf.position(0).limit(len)
+            charBuf.position(0).limit(c.size)
+            decoder.decode(byteBuf, charBuf, true)
+            decoder.flush(charBuf)
+            return charBuf.position()
+        }
+
+        fun decode(pool: ByteBuffer, start: Int, len: Int): String {
+            if (len == 0) return ""
+            val decoded = readAndDecode(pool, start, len)
+            return String(chars, 0, decoded)
+        }
+
+        fun appendTo(pool: ByteBuffer, start: Int, len: Int, target: StringBuilder) {
+            val decoded = readAndDecode(pool, start, len)
+            target.append(chars, 0, decoded)
+        }
     }
 
     /** The first index of [key] in the sorted [keys]; the entries of the key follow it */
@@ -98,6 +175,10 @@ internal class CosmeticIndex(
 
     companion object {
         const val ARRAYS = 15
+
+        private val selectorScratch = object : ThreadLocal<SelectorScratch>() {
+            override fun initialValue() = SelectorScratch()
+        }
 
         fun of(buffers: List<Any>) = CosmeticIndex(
             selectorPool = buffers[0] as ByteBuffer,

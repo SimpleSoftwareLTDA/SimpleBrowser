@@ -1,5 +1,6 @@
 package com.simplesoftware.browser.sync
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,11 +29,11 @@ class SyncChannelTest {
     }
 
     /** Runs the server side on its own thread; its result (or its failure) is the future's */
-    private fun <T> serve(block: (Socket) -> T): CompletableFuture<T> {
+    private fun <T> serve(block: suspend (Socket) -> T): CompletableFuture<T> {
         val future = CompletableFuture<T>()
         Thread {
             try {
-                server.accept().use { future.complete(block(it)) }
+                server.accept().use { future.complete(runBlocking { block(it) }) }
             } catch (e: Throwable) {
                 future.completeExceptionally(e)
             }
@@ -42,7 +43,7 @@ class SyncChannelTest {
 
     private fun client(): Socket = Socket(server.inetAddress, server.localPort).apply { soTimeout = 5000 }
 
-    private fun codeOf(block: () -> Unit): String? = try {
+    private inline fun codeOf(block: () -> Unit): String? = try {
         block()
         null
     } catch (e: SyncException) {
