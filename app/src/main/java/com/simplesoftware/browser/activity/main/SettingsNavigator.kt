@@ -164,6 +164,7 @@ class SettingsNavigator(
         val proxy: ProxySettings?
 
         val versionName: String
+        val versionCode: Int
         /** The build (the app store flavor) */
         val buildName: String
         val engineVersion: String
@@ -304,11 +305,12 @@ class SettingsNavigator(
         const val URL_SOURCE = "https://github.com/SimpleSoftwareLTDA/SimpleBrowser"
         /** The original project: the license asks a modified version to link to it from its About screen */
         const val URL_TV_BRO = "https://github.com/truefedex/tv-bro"
-        const val URL_PRIVACY_POLICY = "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/blob/master/PRIVACY.md"
         /** The license of the app, shipped in its assets so it can be read offline */
         const val ASSET_LICENSE = "notices/LICENSE.md"
         /** The notices of the code and resources of other authors, shipped in the assets */
         const val ASSET_THIRD_PARTY = "notices/THIRD-PARTY.md"
+        /** The privacy policy of the app, shipped in its assets so it can be read offline */
+        const val ASSET_PRIVACY_POLICY = "notices/PRIVACY.md"
 
         /** The index of the custom search engine in the options of Search engine */
         val CUSTOM_SEARCH_ENGINE = Config.SearchEnginesURLs.size - 1
@@ -1008,7 +1010,8 @@ class SettingsNavigator(
     private fun aboutSections(): List<Section> {
         val sections = arrayListOf(Section(null, listOf(
             Row.Info(Key.INFO, string(R.string.web_browser_optimized_for_tvs),
-                context.getString(R.string.settings_version_line, store.versionName, store.buildName, store.engineVersion)),
+                context.getString(R.string.settings_version_line, store.versionName,
+                    "${store.buildName}, ${store.versionCode}", store.engineVersion)),
             //the license asks a modified version to state in its About screen that it uses TV Bro's sources
             Row.Info(Key.INFO_TV_BRO, string(R.string.settings_based_on_tv_bro), URL_TV_BRO)
         )))
@@ -1033,7 +1036,7 @@ class SettingsNavigator(
             Row.Link(Key.LINK_TV_BRO, string(R.string.settings_tv_bro_source_code), URL_TV_BRO),
             Row.Link(Key.LINK_LICENSE, string(R.string.settings_license), "", ASSET_LICENSE),
             Row.Link(Key.LINK_THIRD_PARTY, string(R.string.settings_third_party_licenses), "", ASSET_THIRD_PARTY),
-            Row.Link(Key.LINK_PRIVACY, string(R.string.settings_privacy_policy), URL_PRIVACY_POLICY)
+            Row.Link(Key.LINK_PRIVACY, string(R.string.settings_privacy_policy), "", ASSET_PRIVACY_POLICY)
         ))
         return sections
     }
