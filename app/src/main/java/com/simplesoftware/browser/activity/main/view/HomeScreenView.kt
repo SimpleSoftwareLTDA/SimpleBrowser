@@ -541,19 +541,19 @@ class HomeScreenView @JvmOverloads constructor(
         fun bind(link: HomePageLink, index: Int, showEditButton: Boolean) {
             boundItem = link
             boundIndex = index
-            val host = BookmarksNavigator.hostOf(link.url)
+            val rawHost = Uri.parse(link.url).host
+            val host = rawHost?.ifEmpty { null } ?: link.url
             val title = link.title.ifBlank { host }.ifBlank { link.url }
             vb.tvTitle.text = title
             vb.tvSubtitle.text = link.description?.takeIf { it.isNotBlank() } ?: host.ifBlank { link.url }
             vb.ibMore.isVisible = showEditButton
             vb.ibMore.contentDescription = context.getString(R.string.options_of, title)
-            loadFavicon(link, showEditButton)
+            loadFavicon(link, rawHost, showEditButton)
         }
 
-        private fun loadFavicon(link: HomePageLink, isBookmark: Boolean) {
+        private fun loadFavicon(link: HomePageLink, host: String?, isBookmark: Boolean) {
             faviconJob?.cancel()
             faviconJob = null
-            val host = Uri.parse(link.url).host
             val cached = host?.let { FaviconsPool.cachedBitmap(it) }
             if (cached != null) {
                 showBitmap(cached)

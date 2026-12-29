@@ -41,7 +41,19 @@ class WebViewElementHidingTest {
         assertEquals(emptyList<String>(), WebViewElementHiding.parseNames(""))
         assertEquals(emptyList<String>(), WebViewElementHiding.parseNames("   "))
         assertEquals(listOf("ad"), WebViewElementHiding.parseNames("ad"))
+        assertEquals(listOf("ad"), WebViewElementHiding.parseNames("  ad  "))
         assertEquals(listOf("ad", "banner", "slot"), WebViewElementHiding.parseNames(" ad  banner slot "))
+    }
+
+    @Test
+    fun encodeStylesMatchesJsonOutputAndReusesEmptyConstants() {
+        assertSame(WebViewElementHiding.EMPTY_STYLES, WebViewElementHiding.encodeStyles("", false))
+        assertSame(WebViewElementHiding.EMPTY_STYLES_GENERIC, WebViewElementHiding.encodeStyles("", true))
+        val css = ".ad,\"x\"\\y\n\t#id{display:none!important}\n"
+        val encoded = WebViewElementHiding.encodeStyles(css, true)
+        val parsed = org.json.JSONObject(encoded)
+        assertEquals(css, parsed.getString("css"))
+        assertTrue(parsed.getBoolean("generic"))
     }
 
     @Test

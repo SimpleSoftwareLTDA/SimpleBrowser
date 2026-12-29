@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Rect
+import android.net.Uri
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
@@ -33,6 +34,7 @@ import com.simplesoftware.browser.utils.activity
 import com.simplesoftware.browser.utils.observable.ListChangeObserver
 import com.simplesoftware.browser.utils.observable.ValueObserver
 import com.simplesoftware.browser.utils.themeColor
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -149,10 +151,11 @@ class PhoneTabSwitcher @JvmOverloads constructor(
         if (backCallback.isEnabled) return
         animate().cancel()
         backCallback.isEnabled = true
-        controller.tabsStates.subscribe(tabsObserver)
+        controller.tabsStates.subscribe(tabsObserver, notifyOnSubscribe = false)
         controller.currentTab.subscribe(currentTabObserver, notifyOnSubscribe = false)
         //titles and pictures have changed while the switcher was closed
-        adapter.rebindAll()
+        adapter.replaceAll(controller.tabsStates)
+        vb.tvTitle.text = resources.getQuantityString(R.plurals.tab_count, controller.tabsStates.size, controller.tabsStates.size)
         val current = controller.currentTab.value
         val index = controller.tabsStates.indexOf(current)
         if (index != -1) layoutManager.scrollToPosition(index)
@@ -203,6 +206,17 @@ class PhoneTabSwitcher @JvmOverloads constructor(
             }
         }
 
+        override fun onViewRecycled(holder: CardHolder) {
+            holder.recycle()
+            super.onViewRecycled(holder)
+        }
+
+        fun replaceAll(newTabs: List<BrowserTab>) {
+            tabs.clear()
+            tabs.addAll(newTabs)
+            notifyDataSetChanged()
+        }
+
         fun submit(newTabs: List<BrowserTab>) {
             val old = ArrayList(tabs)
             val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
@@ -219,8 +233,6 @@ class PhoneTabSwitcher @JvmOverloads constructor(
 
         fun updateCurrent() = notifyItemRangeChanged(0, tabs.size, PAYLOAD_CURRENT)
 
-        fun rebindAll() = notifyItemRangeChanged(0, tabs.size)
-
         fun updateThumbnail(tab: BrowserTab) {
             val index = tabs.indexOf(tab)
             if (index != -1) notifyItemChanged(index, PAYLOAD_THUMBNAIL)
@@ -229,6 +241,8 @@ class PhoneTabSwitcher @JvmOverloads constructor(
 
     private inner class CardHolder(val vb: ViewPhoneTabCardBinding) : RecyclerView.ViewHolder(vb.root) {
         var tab: BrowserTab? = null
+        private var faviconJob: Job? = null
+        private var thumbnailJob: Job? = null
 
         init {
             vb.ivFavicon.outlineProvider = object : ViewOutlineProvider() {
@@ -258,10 +272,21 @@ class PhoneTabSwitcher @JvmOverloads constructor(
         }
 
         private fun loadFavicon(tab: BrowserTab) {
-            vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
+            faviconJob?.cancel()
+            faviconJob = null
             val url = tab.url
-            if (url == Config.HOME_PAGE_URL || url == Config.HOME_URL_ALIAS) return
-            scope.launch {
+            if (url == Config.HOME_PAGE_URL || url == Config.HOME_URL_ALIAS) {
+                vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
+                return
+            }
+            val host = Uri.parse(url).host
+            val cached = host?.let { FaviconsPool.cachedBitmap(it) }
+            if (cached != null) {
+                vb.ivFavicon.setImageBitmap(cached)
+                return
+            }
+            vb.ivFavicon.setImageResource(R.mipmap.ic_launcher)
+            faviconJob = scope.launch {
                 val favicon = FaviconsPool.get(url) ?: return@launch
                 //the card may show another tab by now
                 if (this@CardHolder.tab === tab && tab.url == url) vb.ivFavicon.setImageBitmap(favicon)
@@ -269,17 +294,27 @@ class PhoneTabSwitcher @JvmOverloads constructor(
         }
 
         fun loadThumbnail() {
+            thumbnailJob?.cancel()
+            thumbnailJob = null
             val tab = tab ?: return
             vb.ivThumbnail.setImageBitmap(tab.thumbnail)
             cropToTop(vb.ivThumbnail)
             if (tab.thumbnail != null) return
-            scope.launch {
+            thumbnailJob = scope.launch {
                 val thumbnail = controller.loadThumbnail(tab) ?: return@launch
                 if (this@CardHolder.tab === tab) {
                     vb.ivThumbnail.setImageBitmap(thumbnail)
                     cropToTop(vb.ivThumbnail)
                 }
             }
+        }
+
+        fun recycle() {
+            faviconJob?.cancel()
+            faviconJob = null
+            thumbnailJob?.cancel()
+            thumbnailJob = null
+            tab = null
         }
     }
 

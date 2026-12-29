@@ -21,6 +21,7 @@ import com.simplesoftware.browser.widgets.datedlist.DatedRow
 import com.simplesoftware.browser.widgets.datedlist.startOfDay
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 
 /** The views of a row of the downloads screens (the TV panel and screen, the phone page) */
 class DownloadRowViews(
@@ -65,6 +66,20 @@ fun bindDownloadRow(item: DownloadItem, navigator: DownloadsNavigator, text: Dow
     views.options?.contentDescription = context.getString(R.string.options_of, item.filename)
 }
 
+private class LocaleDateFormat(val locale: Locale, val format: DateFormat)
+
+// Avoid ThreadLocal.withInitial (API 26) to stay minSdk 24 compatible.
+private val fullDateFormatCache = ThreadLocal<LocaleDateFormat>()
+
+private fun fullDateFormat(): DateFormat {
+    val locale = Locale.getDefault()
+    val cached = fullDateFormatCache.get()
+    if (cached != null && cached.locale == locale) return cached.format
+    val format = DateFormat.getDateInstance(DateFormat.FULL, locale)
+    fullDateFormatCache.set(LocaleDateFormat(locale, format))
+    return format
+}
+
 /** The title of a section of all downloads: In progress, Today, Yesterday or the date */
 fun sectionTitle(context: Context, day: Long, now: Long = System.currentTimeMillis()): String {
     val today = startOfDay(now)
@@ -72,7 +87,7 @@ fun sectionTitle(context: Context, day: Long, now: Long = System.currentTimeMill
         DatedRow.PINNED_GROUP -> context.getString(R.string.in_progress)
         today -> context.getString(R.string.today)
         startOfDay(today - 1) -> context.getString(R.string.yesterday)
-        else -> DateFormat.getDateInstance(DateFormat.FULL).format(Date(day))
+        else -> fullDateFormat().format(Date(day))
     }
 }
 

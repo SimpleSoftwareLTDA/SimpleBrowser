@@ -90,8 +90,10 @@ class AdBlockService(
     private val engineFile = File(dir, ENGINE_FILE)
     private val listsDir = File(dir, LISTS_DIR)
     private val psl by lazy(loadPsl)
-    /** Everything that reads or writes the store and the files */
+    /** Everything that reads or writes the store, files, and engine transitions */
     private val lock = Mutex()
+    /** Serializes list download batches without holding [lock] across blocking network I/O */
+    private val updateLock = Mutex()
     /** Guards lifecycle fields without blocking on [lock] */
     private val stateLock = Any()
     @Volatile
@@ -163,6 +165,7 @@ class AdBlockService(
             shouldPublish = storeLoaded
         }
         jobToCancel?.cancel()
+        fetcher.cancel()
         deferredToComplete.complete(Unit)
         engine = null
         updating = false
@@ -221,62 +224,70 @@ class AdBlockService(
 
     /** Downloads the lists that are due (all enabled ones if [force]); false if a download failed */
     suspend fun update(force: Boolean): Boolean = withContext(Dispatchers.IO) {
-        lock.withLock { updateLocked(force, only = null) }
+        updateWithLock(force, only = null)
     }
 
-    fun setListEnabled(id: String, enabled: Boolean): Job = launchLocked {
+    fun setListEnabled(id: String, enabled: Boolean): Job = launchConfigChange {
         val changed = if (enabled) store.enabled.add(id) else store.enabled.remove(id)
-        if (!changed) return@launchLocked
+        if (!changed) return@launchConfigChange null
         store.save()
         if (enabled && !listFile(id).exists()) {
-            updateLocked(force = false, only = id)
+            PendingUpdate(force = false, only = id)
         } else {
             val sources = availableSources()
             rebuild(sources, if (sources.isEmpty()) 0L else fingerprint(sources), publish = true)
+            null
         }
     }
 
     /** Turns on the regional list [id] (null: none) and off the other regional ones */
-    fun setRegionalList(id: String?): Job = launchLocked {
+    fun setRegionalList(id: String?): Job = launchConfigChange {
         val regional = FilterListCatalog.regional.map { it.id }.toSet()
         val before = store.enabled.toSet()
         store.enabled.removeAll(regional)
         if (id != null && id in regional) store.enabled += id
-        if (store.enabled == before) return@launchLocked
+        if (store.enabled == before) return@launchConfigChange null
         store.save()
         if (id != null && !listFile(id).exists()) {
-            updateLocked(force = false, only = id)
+            PendingUpdate(force = false, only = id)
         } else {
             val sources = availableSources()
             rebuild(sources, if (sources.isEmpty()) 0L else fingerprint(sources), publish = true)
+            null
         }
     }
 
     /** The address of the user's own list; "" for none */
-    fun setCustomUrl(url: String): Job = launchLocked {
+    fun setCustomUrl(url: String): Job = launchConfigChange {
         val trimmed = url.trim()
-        if (trimmed == store.customUrl) return@launchLocked
+        if (trimmed == store.customUrl) return@launchConfigChange null
         store.customUrl = trimmed
         store.forget(FilterListCatalog.CUSTOM)
         listFile(FilterListCatalog.CUSTOM).delete()
         store.save()
         if (trimmed.isNotEmpty()) {
-            updateLocked(force = true, only = FilterListCatalog.CUSTOM)
+            PendingUpdate(force = true, only = FilterListCatalog.CUSTOM)
         } else {
             val sources = availableSources()
             rebuild(sources, if (sources.isEmpty()) 0L else fingerprint(sources), publish = true)
+            null
         }
     }
 
-    private fun launchLocked(block: suspend () -> Unit): Job = scope.launch(Dispatchers.IO) {
+    private class PendingUpdate(val force: Boolean, val only: String?)
+
+    private fun launchConfigChange(block: suspend () -> PendingUpdate?): Job = scope.launch(Dispatchers.IO) {
         val deferred = synchronized(stateLock) { if (started) loaded else null }
         deferred?.await()
-        lock.withLock {
+        val pending = lock.withLock {
             if (!storeLoaded) {
                 store.load()
                 storeLoaded = true
             }
             block()
+        }
+        if (pending != null) {
+            updateWithLock(pending.force, pending.only)
         }
     }
 
@@ -305,29 +316,75 @@ class AdBlockService(
         }
     }
 
-    private suspend fun updateLocked(force: Boolean, only: String?): Boolean {
-        var ok = true
-        var downloaded = false
-        var startedUpdating = false
-        var compiler: FilterCompiler? = null
-        var compilerDirty = false
-        val parsedIds = HashSet<String>()
-        val tid = Process.myTid()
-        var savedPriority: Int? = null
-        var publishedSources: List<FilterListInfo>? = null
-        try {
+    private class DueList(
+        val source: FilterListInfo,
+        val etag: String?,
+        val lastModified: String?,
+    )
+
+    private sealed class FetchOutcome(val source: FilterListInfo) {
+        class Downloaded(
+            source: FilterListInfo,
+            val gzTemp: File,
+            val etag: String?,
+            val lastModified: String?,
+            val parsedStats: ParseStats?,
+            val timestamp: Long,
+        ) : FetchOutcome(source)
+
+        class NotModified(source: FilterListInfo, val timestamp: Long) : FetchOutcome(source)
+        class Failed(source: FilterListInfo, val timestamp: Long) : FetchOutcome(source)
+    }
+
+    /**
+     * Serializes downloads via [updateLock] and releases the global [lock] during blocking HTTP I/O so
+     * cancelling, disabling ad blocking, or toggling lists never waits on a 30s download timeout.
+     * Commits all metadata changes in one [FilterListsStore.save] per batch.
+     */
+    private suspend fun updateWithLock(force: Boolean, only: String?): Boolean = updateLock.withLock {
+        val due = lock.withLock {
+            if (!storeLoaded) {
+                store.load()
+                storeLoaded = true
+            }
             val enabled = store.enabledSources()
+            val list = ArrayList<DueList>()
             for (source in enabled) {
-                if (!currentCoroutineContext().isActive) return false
                 if (only != null && source.id != only) continue
                 val meta = store.meta(source.id)
                 val file = listFile(source.id)
                 if (!force && !isDue(meta, file.exists())) continue
-                if (!startedUpdating) {
-                    cleanStaleTempFiles()
-                    setUpdating(true)
-                    startedUpdating = true
+                list += DueList(
+                    source = source,
+                    etag = meta.etag.takeIf { file.exists() },
+                    lastModified = meta.lastModified.takeIf { file.exists() },
+                )
+            }
+            if (list.isNotEmpty()) {
+                cleanStaleTempFiles()
+                setUpdating(true)
+            }
+            list
+        }
+
+        val startedUpdating = due.isNotEmpty()
+        var ok = true
+        var compiler: FilterCompiler? = null
+        var compilerDirty = false
+        val outcomes = ArrayList<FetchOutcome>(due.size)
+        val tid = Process.myTid()
+        var savedPriority: Int? = null
+        var publishedSources: List<FilterListInfo>? = null
+        val ctx = currentCoroutineContext()
+
+        try {
+            // Perform blocking HTTP downloads and streaming gzip/parse OFF the global lock
+            for (item in due) {
+                if (!ctx.isActive) {
+                    ok = false
+                    break
                 }
+                val source = item.source
                 val temp = File(listsDir, source.id + ".txt.tmp")
                 val gzTemp = File(listsDir, source.id + ".txt.gz.tmp")
                 var parsedStats: ParseStats? = null
@@ -335,8 +392,8 @@ class AdBlockService(
                     if (!listsDir.exists()) listsDir.mkdirs()
                     val result = fetcher.fetch(
                         source.url,
-                        meta.etag.takeIf { file.exists() },
-                        meta.lastModified.takeIf { file.exists() },
+                        item.etag,
+                        item.lastModified,
                         temp,
                     ) { input ->
                         // Validate header before creating gzTemp or feeding FilterCompiler
@@ -376,53 +433,125 @@ class AdBlockService(
                         }
                     }
                     if (result is ListFetcher.Result.Downloaded) {
-                        replace(gzTemp, file)
-                        meta.etag = result.etag
-                        meta.lastModified = result.lastModified
-                        parsedStats?.let { stats ->
-                            meta.filters = stats.network
-                            meta.skipped = stats.skippedTotal
-                            meta.expiresHours = stats.expiresHours
-                            parsedIds += source.id
-                        }
-                        downloaded = true
+                        outcomes += FetchOutcome.Downloaded(
+                            source = source,
+                            gzTemp = gzTemp,
+                            etag = result.etag,
+                            lastModified = result.lastModified,
+                            parsedStats = parsedStats,
+                            timestamp = now(),
+                        )
+                    } else {
+                        outcomes += FetchOutcome.NotModified(source, now())
                     }
-                    meta.lastSuccess = now()
-                    meta.failures = 0
                 } catch (e: IOException) {
+                    if (!ctx.isActive) {
+                        ok = false
+                        break
+                    }
                     Log.w(TAG, "Can not update ${source.id}: $e")
-                    meta.failures++
-                    meta.lastAttempt = now()
+                    outcomes += FetchOutcome.Failed(source, now())
                     ok = false
                 } finally {
                     if (temp.exists()) temp.delete()
-                    if (gzTemp.exists()) gzTemp.delete()
                 }
-                store.save()
             }
-            val sources = enabled.filter { listFile(it.id).exists() }
-            publishedSources = sources
-            val fp = if (sources.isEmpty()) 0L else fingerprint(sources)
-            val currentEngine = engine
-            val ctx = currentCoroutineContext()
-            if (!ctx.isActive) return false
-            if (downloaded && !compilerDirty && compiler != null && sources.isNotEmpty() && parsedIds.isNotEmpty()) {
-                if (savedPriority == null) {
-                    savedPriority = Process.getThreadPriority(tid)
-                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+
+            // Commit files, save lists.json once for the batch, and rebuild/swap the engine under the global lock
+            lock.withLock {
+                var storeDirty = false
+                var downloaded = false
+                val parsedIds = HashSet<String>()
+                val currentEnabledById = store.enabledSources().associateBy { it.id }
+
+                for (outcome in outcomes) {
+                    val currentUrl = currentEnabledById[outcome.source.id]?.url
+                    if (currentUrl != outcome.source.url) {
+                        if (outcome is FetchOutcome.Downloaded && outcome.gzTemp.exists()) {
+                            outcome.gzTemp.delete()
+                        }
+                        compilerDirty = true
+                        continue
+                    }
+                    val meta = store.meta(outcome.source.id)
+                    when (outcome) {
+                        is FetchOutcome.Downloaded -> {
+                            try {
+                                replace(outcome.gzTemp, listFile(outcome.source.id))
+                                meta.etag = outcome.etag
+                                meta.lastModified = outcome.lastModified
+                                outcome.parsedStats?.let { stats ->
+                                    meta.filters = stats.network
+                                    meta.skipped = stats.skippedTotal
+                                    meta.expiresHours = stats.expiresHours
+                                    parsedIds += outcome.source.id
+                                }
+                                meta.lastSuccess = outcome.timestamp
+                                meta.failures = 0
+                                downloaded = true
+                                storeDirty = true
+                            } catch (e: IOException) {
+                                Log.w(TAG, "Can not save ${outcome.source.id}: $e")
+                                if (outcome.gzTemp.exists()) outcome.gzTemp.delete()
+                                meta.failures++
+                                meta.lastAttempt = outcome.timestamp
+                                storeDirty = true
+                                ok = false
+                            }
+                        }
+                        is FetchOutcome.NotModified -> {
+                            meta.lastSuccess = outcome.timestamp
+                            meta.failures = 0
+                            storeDirty = true
+                        }
+                        is FetchOutcome.Failed -> {
+                            meta.failures++
+                            meta.lastAttempt = outcome.timestamp
+                            storeDirty = true
+                        }
+                    }
                 }
-                finishBuild(compiler, sources, parsedIds, fp, publish = !startedUpdating) { ctx.isActive }
-            } else if (downloaded || (sources.isNotEmpty() && currentEngine?.fingerprint != fp) || (sources.isEmpty() && currentEngine != null)) {
-                rebuild(sources, fp, publish = !startedUpdating) { ctx.isActive }
+
+                val enabled = store.enabledSources()
+                val sources = enabled.filter { listFile(it.id).exists() }
+                publishedSources = sources
+                val fp = if (sources.isEmpty()) 0L else fingerprint(sources)
+                val currentEngine = engine
+
+                if (!ctx.isActive) {
+                    if (storeDirty) store.save()
+                    return@withLock false
+                }
+
+                var savedInBuild = false
+                if (downloaded && !compilerDirty && compiler != null && sources.isNotEmpty() && parsedIds.isNotEmpty()) {
+                    if (savedPriority == null) {
+                        savedPriority = Process.getThreadPriority(tid)
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                    }
+                    savedInBuild = finishBuild(compiler, sources, parsedIds, fp, publish = !startedUpdating, pendingStoreDirty = storeDirty) { ctx.isActive }
+                } else if (downloaded || (sources.isNotEmpty() && currentEngine?.fingerprint != fp) || (sources.isEmpty() && currentEngine != null)) {
+                    savedInBuild = rebuild(sources, fp, publish = !startedUpdating, pendingStoreDirty = storeDirty) { ctx.isActive }
+                }
+                if (storeDirty && !savedInBuild) {
+                    store.save()
+                }
             }
         } finally {
+            for (outcome in outcomes) {
+                if (outcome is FetchOutcome.Downloaded && outcome.gzTemp.exists()) {
+                    outcome.gzTemp.delete()
+                }
+            }
             savedPriority?.let { Process.setThreadPriority(tid, it) }
             if (startedUpdating) {
-                updating = false
-                publish(publishedSources)
+                lock.withLock {
+                    updating = false
+                    publish(publishedSources)
+                }
             }
         }
-        return ok
+        return@withLock ok
     }
 
     private fun cleanStaleTempFiles() {
@@ -470,10 +599,12 @@ class AdBlockService(
         alreadyParsed: Set<String>,
         fp: Long,
         publish: Boolean,
+        pendingStoreDirty: Boolean = false,
         isActive: () -> Boolean = { true },
-    ) = traceSection("AdBlock.rebuild") {
-        finishBuildLocked(compiler, sources, alreadyParsed, fp, isActive)
+    ): Boolean = traceSection("AdBlock.rebuild") {
+        val saved = finishBuildLocked(compiler, sources, alreadyParsed, fp, pendingStoreDirty, isActive)
         if (publish) publish(sources)
+        saved
     }
 
     private fun finishBuildLocked(
@@ -481,13 +612,14 @@ class AdBlockService(
         sources: List<FilterListInfo>,
         alreadyParsed: Set<String>,
         fp: Long,
+        pendingStoreDirty: Boolean = false,
         isActive: () -> Boolean,
-    ) {
+    ): Boolean {
         try {
             var statsChanged = false
             for (source in sources) {
                 if (source.id in alreadyParsed) continue
-                if (!isActive()) return
+                if (!isActive()) return false
                 val stats = listFile(source.id).inputStream().use { raw ->
                     GZIPInputStream(raw, IO_BUFFER_BYTES).bufferedReader().useLines { compiler.addList(it) }
                 }
@@ -499,7 +631,7 @@ class AdBlockService(
                     statsChanged = true
                 }
             }
-            if (!isActive()) return
+            if (!isActive()) return false
             val built = compiler.build(psl, fp)
             try {
                 built.writeTo(engineFile)
@@ -507,12 +639,15 @@ class AdBlockService(
                 //the engine still works until the process ends
                 Log.e(TAG, "Can not write the engine file", e)
             }
-            if (!isActive()) return
+            if (!isActive()) return false
             engine = built
-            if (statsChanged) store.save()
+            val shouldSave = pendingStoreDirty || statsChanged
+            if (shouldSave) store.save()
             Log.i(TAG, "Engine built: ${built.filterCount} filters of ${sources.map { it.id }}")
+            return shouldSave
         } catch (e: Exception) {
             Log.e(TAG, "Can not build the engine", e)
+            return false
         }
     }
 
@@ -520,24 +655,26 @@ class AdBlockService(
         sources: List<FilterListInfo>,
         fp: Long,
         publish: Boolean,
+        pendingStoreDirty: Boolean = false,
         isActive: () -> Boolean = { true },
-    ) = traceSection("AdBlock.rebuild") {
+    ): Boolean = traceSection("AdBlock.rebuild") {
         if (sources.isEmpty()) {
             engine = null
             engineFile.delete()
             if (publish) publish(sources)
-            return@traceSection
+            return@traceSection false
         }
         val tid = Process.myTid()
         val priority = Process.getThreadPriority(tid)
-        try {
+        val saved = try {
             //the pages being loaded come first on weak TVs
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-            finishBuildLocked(FilterCompiler(), sources, emptySet(), fp, isActive)
+            finishBuildLocked(FilterCompiler(), sources, emptySet(), fp, pendingStoreDirty, isActive)
         } finally {
             Process.setThreadPriority(tid, priority)
         }
         if (publish) publish(sources)
+        saved
     }
 
     /** The enabled lists that were downloaded */

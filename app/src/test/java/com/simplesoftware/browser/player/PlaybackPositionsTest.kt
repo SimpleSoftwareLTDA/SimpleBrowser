@@ -220,4 +220,29 @@ class PlaybackPositionsTest {
         assertTrue(writtenKeys.isEmpty())
         assertEquals(0, applyCalls)
     }
+
+    @Test
+    fun twoInstancesSharingPrefsDoNotEvictEachOther() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences(PlaybackPositions.PREFS_NAME, Context.MODE_PRIVATE)
+        val first = PlaybackPositions(prefs)
+        val second = PlaybackPositions(prefs)
+        val max = PlaybackPositions.MAX_ENTRIES
+
+        for (i in 1..max) first.save(video(title = "Video $i"), 10_000L + i)
+
+        // Second instance refreshes Video 1 and saves a new video, evicting Video 2.
+        second.save(video(title = "Video 1"), 20_000)
+        second.save(video(title = "From second"), 30_000)
+
+        // First instance must not overwrite KEY_RECENT or evict Video 1 using stale state.
+        first.save(video(title = "From first"), 40_000)
+
+        assertEquals(max, first.recentKeys().size)
+        assertEquals(20_000L, first.load(video(title = "Video 1")))
+        assertEquals(30_000L, first.load(video(title = "From second")))
+        assertEquals(40_000L, first.load(video(title = "From first")))
+        assertNull(first.load(video(title = "Video 2")))
+        assertNull(first.load(video(title = "Video 3")))
+        assertTrue(PlaybackPositions.keyOf(video(title = "From second")) in second.recentKeys())
+    }
 }

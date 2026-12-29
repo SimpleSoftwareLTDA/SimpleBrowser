@@ -56,9 +56,7 @@ class HomePageLinks(
                 val bookmarks = favorites.homePageBookmarks()
                 if (bookmarks.isEmpty() && !config.initialBookmarksSuggestionsLoaded) {
                     val suggestions = initialBookmarksSuggestions()
-                    for (s in suggestions) {
-                        favorites.save(s)
-                    }
+                    favorites.saveAll(suggestions)
                     config.initialBookmarksSuggestionsLoaded = true
                     _links.value = suggestions.mapIndexed { i, item -> HomePageLink.fromBookmarkItem(item, i) }
                 } else {

@@ -7,8 +7,7 @@ import android.view.View
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +35,7 @@ class CursorAppearAnimatorTest {
     }
 
     @Test
-    fun animateAppearingCancelsPreviousAnimatorAndHideOrCancelClearsIt() {
+    fun animateAppearingReusesAnimatorAndHideOrCancelStopsIt() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
             val activity = controller.get()
@@ -50,33 +49,29 @@ class CursorAppearAnimatorTest {
             delegate.animateAppearing()
             val second = animatorOf(delegate)
             assertNotNull(second)
-            assertNotSame(first, second)
-            assertFalse(first.isRunning)
+            assertSame(first, second)
             assertTrue(second!!.isRunning)
 
             delegate.cancelActiveGestures()
             assertFalse(second.isRunning)
-            assertNull(animatorOf(delegate))
             assertEquals(1f, radiusMultiplierOf(delegate), 0f)
 
             delegate.animateAppearing()
             val third = animatorOf(delegate)
-            assertNotNull(third)
+            assertSame(first, third)
             assertTrue(third!!.isRunning)
 
             delegate.hideCursor()
             assertFalse(third.isRunning)
-            assertNull(animatorOf(delegate))
             assertEquals(1f, radiusMultiplierOf(delegate), 0f)
 
             delegate.animateAppearing()
             val fourth = animatorOf(delegate)
-            assertNotNull(fourth)
+            assertSame(first, fourth)
             assertTrue(fourth!!.isRunning)
 
             delegate.onDetachedFromWindow()
             assertFalse(fourth.isRunning)
-            assertNull(animatorOf(delegate))
             assertEquals(1f, radiusMultiplierOf(delegate), 0f)
         } finally {
             controller.close()

@@ -510,15 +510,19 @@ class NativePlayer(
             return PlaybackPositions.open(context)
         }
 
+        @Volatile
+        private var cachedLowRam: Boolean? = null
+
         internal fun isLowRamMemory(isLowRamFlag: Boolean, totalMemBytes: Long): Boolean =
             isLowRamFlag || (totalMemBytes in 1..LOW_RAM_TOTAL_MEM_BYTES)
 
         internal fun isLowRamDevice(context: Context): Boolean {
+            cachedLowRam?.let { return it }
             val am = (context.applicationContext ?: context).getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                 ?: return false
             val memInfo = ActivityManager.MemoryInfo()
             am.getMemoryInfo(memInfo)
-            return isLowRamMemory(am.isLowRamDevice, memInfo.totalMem)
+            return isLowRamMemory(am.isLowRamDevice, memInfo.totalMem).also { cachedLowRam = it }
         }
 
         internal fun createLoadControl(lowRam: Boolean): DefaultLoadControl {

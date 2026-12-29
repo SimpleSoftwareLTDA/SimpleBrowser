@@ -26,6 +26,8 @@ class TabsView @JvmOverloads constructor(
 
   private var vb = ViewTabsBinding.inflate(LayoutInflater.from(context), this)
 
+  val tabsRecyclerView: RecyclerView get() = vb.rvTabs
+
   private lateinit var controller: BrowserController
   private val adapter: TabsAdapter = TabsAdapter(this)
   /** The place of the previewed tab, -1 if there is none */

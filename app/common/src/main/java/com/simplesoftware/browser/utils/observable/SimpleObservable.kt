@@ -3,7 +3,39 @@ package com.simplesoftware.browser.utils.observable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import java.util.WeakHashMap
 import kotlin.reflect.KProperty
+
+/**
+ * Tracks [LifecycleEventObserver]s registered by [Subscribable.subscribe] so
+ * [Subscribable.unsubscribe] also removes them and prevents detached observers from re-subscribing.
+ */
+private val lifecycleBindings =
+    WeakHashMap<Subscribable<*>, MutableMap<Any, MutableList<Pair<Lifecycle, LifecycleEventObserver>>>>()
+
+private fun addLifecycleBinding(
+    subscribable: Subscribable<*>,
+    observer: Any,
+    lifecycle: Lifecycle,
+    lifecycleObserver: LifecycleEventObserver,
+) {
+    synchronized(lifecycleBindings) {
+        val byObserver = lifecycleBindings.getOrPut(subscribable) { HashMap() }
+        byObserver.getOrPut(observer) { ArrayList(1) }.add(lifecycle to lifecycleObserver)
+    }
+}
+
+private fun removeLifecycleBindings(subscribable: Subscribable<*>, observer: Any) {
+    val toRemove = synchronized(lifecycleBindings) {
+        val byObserver = lifecycleBindings[subscribable] ?: return
+        val list = byObserver.remove(observer) ?: return
+        if (byObserver.isEmpty()) lifecycleBindings.remove(subscribable)
+        list
+    }
+    for ((lifecycle, lifecycleObserver) in toRemove) {
+        lifecycle.removeObserver(lifecycleObserver)
+    }
+}
 
 /**
  * Just simple and more convenient replacement of java.util.Observable/Observer
@@ -34,28 +66,39 @@ interface Subscribable<O> {
     }
 
     fun subscribe(lifecycle: Lifecycle, notifyOnSubscribe: Boolean = true, observer: O) {
-        lifecycle.addObserver(object : LifecycleEventObserver {
+        val lifecycleObserver = object : LifecycleEventObserver {
             override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
                 when (source.lifecycle.currentState) {
                     Lifecycle.State.INITIALIZED, Lifecycle.State.CREATED -> {
-                        unsubscribe(observer)
+                        observers.remove(observer)
                     }
                     Lifecycle.State.RESUMED -> {
                         subscribe(observer, notifyOnSubscribe)
                     }
                     Lifecycle.State.STARTED -> {
-                        unsubscribe(observer)
+                        observers.remove(observer)
                     }
                     Lifecycle.State.DESTROYED -> {
-                        lifecycle.removeObserver(this)
-                        unsubscribe(observer)
+                        if (observer != null) {
+                            removeLifecycleBindings(this@Subscribable, observer)
+                        } else {
+                            lifecycle.removeObserver(this)
+                        }
+                        observers.remove(observer)
                     }
                 }
             }
-        })
+        }
+        if (observer != null) {
+            addLifecycleBinding(this, observer, lifecycle, lifecycleObserver)
+        }
+        lifecycle.addObserver(lifecycleObserver)
     }
 
     fun unsubscribe(observer: O) {
+        if (observer != null) {
+            removeLifecycleBindings(this, observer)
+        }
         observers.remove(observer)
     }
 
@@ -73,6 +116,7 @@ typealias ValueObserver<T> = (value: T) -> Unit
 open class ObservableValue<T>(default: T) : Subscribable<ValueObserver<T>> {
     open var value: T = default
         set(value) {
+            if (field == value) return
             field = value
             notifyObservers()
         }

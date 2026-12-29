@@ -102,6 +102,8 @@ class TvSyncScreenView @JvmOverloads constructor(
         if (!isOpen) return
         jobs.forEach { it.cancel() }
         jobs = emptyList()
+        shownLink = null
+        vb.ivQr.setImageDrawable(null)
         callback.stopPairing()
         visibility = GONE
         backCallback.isEnabled = false

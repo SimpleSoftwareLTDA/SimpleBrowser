@@ -6,6 +6,7 @@ import com.simplesoftware.browser.net.ProxySettings
 import com.simplesoftware.browser.utils.DownloadUtils
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -80,6 +81,7 @@ object HttpDownloads {
     private const val MAX_REDIRECTS = 10
     const val MAX_CONNECT_RETRIES = 5
     private const val RETRY_DELAY = 3000L
+    private const val RETRY_SLEEP_STEP_MS = 100L
 
     /**
      * Opens the url of the [download] for its bytes from [offset] (0 for the whole file), and fills
@@ -89,9 +91,15 @@ object HttpDownloads {
      * The rest of a partial file is asked only with a validator of its version (If-Range); without one,
      * or when the response shows another version, the whole file is downloaded again.
      */
-    fun open(download: Download, offset: Long, retryDelay: Long = RETRY_DELAY, proxy: ProxySettings? = null): HttpResponse {
+    fun open(
+        download: Download,
+        offset: Long,
+        retryDelay: Long = RETRY_DELAY,
+        proxy: ProxySettings? = null,
+        shouldStop: () -> Boolean = { false },
+    ): HttpResponse {
         if (offset > 0 && ifRangeValidator(download.etag, download.lastModified) != null) {
-            val connection = connect(download, offset, retryDelay, proxy)
+            val connection = connect(download, offset, retryDelay, proxy, shouldStop)
             val code = connection.responseCode
             val contentRange = connection.getHeaderField("Content-Range")
             val decision = decideRange(code, offset, contentRangeStart(contentRange), download.size)
@@ -125,7 +133,7 @@ object HttpDownloads {
                 }
             }
         }
-        val connection = connect(download, 0, retryDelay, proxy)
+        val connection = connect(download, 0, retryDelay, proxy, shouldStop)
         val code = connection.responseCode
         if (code != HttpURLConnection.HTTP_OK) {
             connection.disconnect()
@@ -135,7 +143,24 @@ object HttpDownloads {
         return HttpResponse(connection, connection.inputStream, 0)
     }
 
-    private fun connect(download: Download, offset: Long, retryDelay: Long, proxy: ProxySettings?): HttpURLConnection {
+    private fun sleepInterruptibly(delayMs: Long, shouldStop: () -> Boolean) {
+        var remaining = delayMs
+        while (remaining > 0) {
+            if (shouldStop()) throw InterruptedIOException("Download stopped")
+            val step = remaining.coerceAtMost(RETRY_SLEEP_STEP_MS)
+            Thread.sleep(step)
+            remaining -= step
+        }
+        if (shouldStop()) throw InterruptedIOException("Download stopped")
+    }
+
+    private fun connect(
+        download: Download,
+        offset: Long,
+        retryDelay: Long,
+        proxy: ProxySettings?,
+        shouldStop: () -> Boolean,
+    ): HttpURLConnection {
         var url = URL(download.url)
         val siteHost = url.host
         var redirects = 0
@@ -169,7 +194,7 @@ object HttpDownloads {
                     connection.disconnect()
                     if (++retries >= MAX_CONNECT_RETRIES) throw HttpException(code)
                     // Wait before retrying a 503 or 504, so the server can recover.
-                    Thread.sleep(retryDelay)
+                    sleepInterruptibly(retryDelay, shouldStop)
                 }
                 else -> return connection
             }

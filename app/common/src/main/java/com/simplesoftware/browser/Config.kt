@@ -215,29 +215,38 @@ class Config(
             prefs.edit().putInt(INTERFACE_MODE_KEY, value.ordinal).apply()
         }
 
+    @Volatile
+    private var cachedHomePageMode: HomePageMode? = null
+
     var homePageMode: HomePageMode
-        get() = prefs.getInt(HOME_PAGE_MODE, 0)
-            .let {
-                //ignore value if search engine as home page is set
-                if (prefs.getBoolean(SEARCH_ENGINE_AS_HOME_PAGE_KEY, false)) {
-                    prefs.edit()
-                        .remove(SEARCH_ENGINE_AS_HOME_PAGE_KEY)
-                        .putInt(HOME_PAGE_MODE, HomePageMode.SEARCH_ENGINE.ordinal)
-                        .apply()
-                    HomePageMode.SEARCH_ENGINE.ordinal
-                } else it
-            }
-            .let { if (it < 0 || it >= HomePageMode.values().size) 0 else it }
-            .let { HomePageMode.values()[it] }
+        get() = cachedHomePageMode ?: readHomePageMode().also { cachedHomePageMode = it }
         set(value) {
+            cachedHomePageMode = value
             prefs.edit().putInt(HOME_PAGE_MODE, value.ordinal).apply()
         }
 
+    private fun readHomePageMode(): HomePageMode {
+        val ordinal = if (prefs.getBoolean(SEARCH_ENGINE_AS_HOME_PAGE_KEY, false)) {
+            prefs.edit()
+                .remove(SEARCH_ENGINE_AS_HOME_PAGE_KEY)
+                .putInt(HOME_PAGE_MODE, HomePageMode.SEARCH_ENGINE.ordinal)
+                .apply()
+            HomePageMode.SEARCH_ENGINE.ordinal
+        } else {
+            prefs.getInt(HOME_PAGE_MODE, 0)
+        }
+        return HomePageMode.entries.getOrElse(ordinal) { HomePageMode.HOME_PAGE }
+    }
+
+    @Volatile
+    private var cachedHomePageLinksMode: HomePageLinksMode? = null
+
     var homePageLinksMode: HomePageLinksMode
-        get() = prefs.getInt(HOME_PAGE_SUGGESTIONS_MODE, 0)
-            .let { if (it < 0 || it >= HomePageLinksMode.values().size) 0 else it }
-            .let { HomePageLinksMode.values()[it] }
+        get() = cachedHomePageLinksMode ?: HomePageLinksMode.entries
+            .getOrElse(prefs.getInt(HOME_PAGE_SUGGESTIONS_MODE, 0)) { HomePageLinksMode.BOOKMARKS }
+            .also { cachedHomePageLinksMode = it }
         set(value) {
+            cachedHomePageLinksMode = value
             prefs.edit().putInt(HOME_PAGE_SUGGESTIONS_MODE, value.ordinal).apply()
         }
 
@@ -316,22 +325,35 @@ class Config(
             prefs.edit().putBoolean(TRACKING_PROTECTION_KEY, value).apply()
         }
 
+    @Volatile
+    private var proxyInitialized = false
+    @Volatile
+    private var cachedProxy: ProxySettings? = null
+
     var proxyEnabled: Boolean
         get() = prefs.getBoolean(PROXY_ENABLED_KEY, false)
         set(value) {
+            proxyInitialized = false
             prefs.edit().putBoolean(PROXY_ENABLED_KEY, value).apply()
         }
 
+    @Volatile
+    private var cachedProxyType: ProxySettings.Type? = null
+
     var proxyType: ProxySettings.Type
-        get() = prefs.getString(PROXY_TYPE_KEY, null)
-            ?.let { name -> ProxySettings.Type.entries.find { it.name == name } } ?: ProxySettings.Type.HTTP
+        get() = cachedProxyType ?: (prefs.getString(PROXY_TYPE_KEY, null)
+            ?.let { name -> ProxySettings.Type.entries.find { it.name == name } } ?: ProxySettings.Type.HTTP)
+            .also { cachedProxyType = it }
         set(value) {
+            cachedProxyType = value
+            proxyInitialized = false
             prefs.edit().putString(PROXY_TYPE_KEY, value.name).apply()
         }
 
     var proxyHost: String
         get() = prefs.getString(PROXY_HOST_KEY, "")!!
         set(value) {
+            proxyInitialized = false
             prefs.edit().putString(PROXY_HOST_KEY, value).apply()
         }
 
@@ -339,18 +361,21 @@ class Config(
     var proxyPort: Int
         get() = prefs.getInt(PROXY_PORT_KEY, 0)
         set(value) {
+            proxyInitialized = false
             prefs.edit().putInt(PROXY_PORT_KEY, value).apply()
         }
 
     var proxyUsername: String
         get() = credentialsPrefs.getString(PROXY_USERNAME_KEY, "")!!
         set(value) {
+            proxyInitialized = false
             credentialsPrefs.edit().putString(PROXY_USERNAME_KEY, value).apply()
         }
 
     var proxyPassword: String
         get() = credentialsPrefs.getString(PROXY_PASSWORD_KEY, "")!!
         set(value) {
+            proxyInitialized = false
             credentialsPrefs.edit().putString(PROXY_PASSWORD_KEY, value).apply()
         }
 
@@ -359,8 +384,14 @@ class Config(
      * a login.
      */
     val proxy: ProxySettings?
-        get() = if (!proxyEnabled) null else
-            ProxySettings.of(true, proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword)
+        get() {
+            if (!proxyInitialized) {
+                cachedProxy = if (!proxyEnabled) null else
+                    ProxySettings.of(true, proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword)
+                proxyInitialized = true
+            }
+            return cachedProxy
+        }
 
     /**
      * The folder the user chose for downloads (a tree uri of the Storage Access Framework), null for the public
@@ -388,10 +419,15 @@ class Config(
             prefs.edit().putBoolean(CHANNEL_BOOKMARKS_KEY, value).apply()
         }
 
+    @Volatile
+    private var cachedChannelBookmarksSource: ChannelBookmarksSource? = null
+
     var channelBookmarksSource: ChannelBookmarksSource
-        get() = prefs.getString(CHANNEL_BOOKMARKS_SOURCE_KEY, null)
-            ?.let { name -> ChannelBookmarksSource.entries.find { it.name == name } } ?: ChannelBookmarksSource.HOME_PAGE
+        get() = cachedChannelBookmarksSource ?: (prefs.getString(CHANNEL_BOOKMARKS_SOURCE_KEY, null)
+            ?.let { name -> ChannelBookmarksSource.entries.find { it.name == name } } ?: ChannelBookmarksSource.HOME_PAGE)
+            .also { cachedChannelBookmarksSource = it }
         set(value) {
+            cachedChannelBookmarksSource = value
             prefs.edit().putString(CHANNEL_BOOKMARKS_SOURCE_KEY, value.name).apply()
         }
 
@@ -416,23 +452,33 @@ class Config(
             prefs.edit().putBoolean(CHANNEL_DOWNLOADS_KEY, value).apply()
         }
 
+    @Volatile
+    private var cachedHomeChannelsMayExist: Boolean? = null
+
     /**
      * Whether any Android TV home screen channel may currently exist in TvProvider.
      * Defaults to true so a fresh install or cleared prefs performs one cleanup check.
      */
     var homeChannelsMayExist: Boolean
-        get() = prefs.getBoolean(HOME_CHANNELS_MAY_EXIST_KEY, true)
+        get() = cachedHomeChannelsMayExist ?: prefs.getBoolean(HOME_CHANNELS_MAY_EXIST_KEY, true)
+            .also { cachedHomeChannelsMayExist = it }
         set(value) {
-            if (prefs.getBoolean(HOME_CHANNELS_MAY_EXIST_KEY, true) != value) {
+            if (homeChannelsMayExist != value) {
+                cachedHomeChannelsMayExist = value
                 prefs.edit().putBoolean(HOME_CHANNELS_MAY_EXIST_KEY, value).apply()
             }
         }
 
+    @Volatile
+    private var cachedLegacyIncognitoCleanupDone: Boolean? = null
+
     /** Whether leftover process-isolation incognito directories have already been cleaned up */
     var legacyIncognitoCleanupDone: Boolean
-        get() = prefs.getBoolean(LEGACY_INCOGNITO_CLEANUP_DONE_KEY, false)
+        get() = cachedLegacyIncognitoCleanupDone ?: prefs.getBoolean(LEGACY_INCOGNITO_CLEANUP_DONE_KEY, false)
+            .also { cachedLegacyIncognitoCleanupDone = it }
         set(value) {
-            if (prefs.getBoolean(LEGACY_INCOGNITO_CLEANUP_DONE_KEY, false) != value) {
+            if (legacyIncognitoCleanupDone != value) {
+                cachedLegacyIncognitoCleanupDone = value
                 prefs.edit().putBoolean(LEGACY_INCOGNITO_CLEANUP_DONE_KEY, value).apply()
             }
         }

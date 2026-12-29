@@ -34,6 +34,7 @@ class DownloadsNavigatorTest {
     private val deletedFiles = ArrayList<Long>()
     private var hasFolderApp = true
     private var hasShareApp = true
+    private var freeSpaceCalls = 0
 
     private val commands = object : DownloadsNavigator.Commands {
         override fun pause(id: Long) { commandsLog += "pause $id" }
@@ -54,7 +55,10 @@ class DownloadsNavigatorTest {
         override fun share(item: DownloadItem) = fileExists(item) && hasShareApp
         override suspend fun deleteFile(item: DownloadItem) { deletedFiles += item.id }
         override fun copyLink(url: String) { commandsLog += "copy $url" }
-        override fun freeSpace(): Long? = 12_000L
+        override fun freeSpace(): Long? {
+            freeSpaceCalls++
+            return 12_000L
+        }
     }
 
     private fun navigator(look: Look, canInstallApks: Boolean = true) = DownloadsNavigator(context, downloads, commands, device,
@@ -69,7 +73,7 @@ class DownloadsNavigatorTest {
                 clearAllAnswer?.let(onConfirm)
             }
             override fun showAll(focusId: Long?) { shownAll = focusId }
-        }, look, canInstallApks = canInstallApks)
+        }, look, canInstallApks = canInstallApks, ioDispatcher = Dispatchers.Unconfined)
 
     private fun item(id: Long, status: Int = Download.Status.DONE, name: String = "file$id.zip", time: Long = id * 1000,
                      url: String = "https://site.com/$name", mimeType: String? = null, resumable: Boolean = false,
@@ -285,5 +289,23 @@ class DownloadsNavigatorTest {
         assertEquals(Action.OPEN, navigator.actionsOf(apk).first())
         navigator.onRowClick(apk)
         assertEquals(listOf("open 10"), commandsLog)
+    }
+
+    @Test
+    fun freeSpaceIsNotRequeriedOnProgressTicks() {
+        val inProgress = item(1, Download.Status.IN_PROGRESS, size = 1000)
+        downloads.value = listOf(inProgress)
+        freeSpaceCalls = 0
+        val navigator = navigator(Look.SCREEN)
+        navigator.start()
+        assertEquals(1, freeSpaceCalls)
+        assertEquals(12_000L, screen.freeSpace)
+
+        downloads.value = listOf(inProgress.copy(bytesReceived = 200, bytesPerSecond = 50))
+        downloads.value = listOf(inProgress.copy(bytesReceived = 500, bytesPerSecond = 100))
+        assertEquals(1, freeSpaceCalls)
+
+        downloads.value = listOf(inProgress.copy(status = Download.Status.DONE, bytesReceived = 1000))
+        assertEquals(2, freeSpaceCalls)
     }
 }

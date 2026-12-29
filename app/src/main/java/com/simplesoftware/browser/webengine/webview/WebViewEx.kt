@@ -73,7 +73,6 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 
 /**
@@ -108,6 +107,10 @@ open class WebViewEx(
         @Volatile
         private var webMessageListenerSupported: Boolean? = null
         @Volatile
+        private var algorithmicDarkeningSupported: Boolean? = null
+        @Volatile
+        private var forceDarkSupported: Boolean? = null
+        @Volatile
         private var lastWebContentsDebuggingEnabled: Boolean = false
 
         private fun supportsDocumentStartScript(): Boolean =
@@ -117,6 +120,14 @@ open class WebViewEx(
         private fun supportsWebMessageListener(): Boolean =
             webMessageListenerSupported ?: WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
                 .also { webMessageListenerSupported = it }
+
+        internal fun supportsAlgorithmicDarkening(): Boolean =
+            algorithmicDarkeningSupported ?: WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+                .also { algorithmicDarkeningSupported = it }
+
+        internal fun supportsForceDark(): Boolean =
+            forceDarkSupported ?: WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)
+                .also { forceDarkSupported = it }
 
         private fun isNonNetworkScheme(scheme: String?): Boolean =
             scheme != null && (
@@ -176,7 +187,6 @@ open class WebViewEx(
     private val blockedAdPending = AtomicBoolean(false)
     private val blockedAdCount = AtomicInteger(0)
     private val blockedAdUrls: ConcurrentLinkedQueue<Uri>? = if (BuildConfig.DEBUG) ConcurrentLinkedQueue() else null
-    private val lastBlockedAdUrl = AtomicReference<Uri?>()
     private val flushBlockedAdsRunnable = Runnable { flushBlockedAds() }
     private val uiHandler = Handler(Looper.getMainLooper())
     private val config = AppContext.provideConfig()
@@ -252,6 +262,9 @@ open class WebViewEx(
         fun onPageCertificateError(url: String?)
         fun isDialogsBlockingEnabled(): Boolean
         fun onBlockedAd(url: Uri)
+        fun onBlockedAds(count: Int) {
+            repeat(count) { onBlockedAd(Uri.EMPTY) }
+        }
         fun onBlockedDialog(newTab: Boolean)
         fun onCreateWindow(dialog: Boolean, userGesture: Boolean): WebViewEx?
         fun closeWindow(window: WebView)
@@ -301,7 +314,7 @@ open class WebViewEx(
             val uiNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                    if (supportsAlgorithmicDarkening()) {
                         if (uiNightMode == Configuration.UI_MODE_NIGHT_YES && allowDarkening) {
                             WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, true)
                         } else {
@@ -309,7 +322,7 @@ open class WebViewEx(
                         }
                     }
                 } else {
-                    if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                    if (supportsForceDark()) {
                         @Suppress("DEPRECATION")
                         if (uiNightMode == Configuration.UI_MODE_NIGHT_YES && allowDarkening) {
                             WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_ON)
@@ -762,7 +775,6 @@ open class WebViewEx(
         if (blockedAdUrls != null) {
             blockedAdUrls.add(url)
         } else {
-            lastBlockedAdUrl.set(url)
             blockedAdCount.incrementAndGet()
         }
         if (blockedAdPending.compareAndSet(false, true)) {
@@ -779,9 +791,8 @@ open class WebViewEx(
             }
         } else {
             val count = blockedAdCount.getAndSet(0)
-            val url = lastBlockedAdUrl.get()
-            if (count > 0 && url != null) {
-                repeat(count) { callback.onBlockedAd(url) }
+            if (count > 0) {
+                callback.onBlockedAds(count)
             }
         }
     }
@@ -909,7 +920,6 @@ open class WebViewEx(
                 blockedAdPending.set(false)
                 blockedAdCount.set(0)
                 blockedAdUrls?.clear()
-                lastBlockedAdUrl.set(null)
             },
             detachElementHiding = elementHiding::detach,
             detachMediaControls = mediaControls::detach,

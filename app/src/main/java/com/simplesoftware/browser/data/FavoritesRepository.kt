@@ -16,7 +16,10 @@ import java.util.TreeMap
  * folders come first, then bookmarks, each in their [FavoriteItem.order]: new ones go to the top, while
  * new home page bookmarks go to the end (the home page shows the first of them).
  */
-class FavoritesRepository(private val dao: FavoritesDao) {
+class FavoritesRepository(
+    private val dao: FavoritesDao,
+    private val runInTransaction: suspend (suspend () -> Unit) -> Unit = { it() },
+) {
     companion object {
         /** The top level */
         const val ROOT = 0L
@@ -149,20 +152,24 @@ class FavoritesRepository(private val dao: FavoritesDao) {
      * [HOME_PAGE]) in the order of the file.
      */
     suspend fun importBookmarks(nodes: List<BookmarksHtml.Node>, mode: ImportMode, folderName: String): ImportResult {
-        //a user's bookmark before a home page one, the newest first, as findByUrl()
-        val saved = HashMap<String, FavoriteItem>()
-        for (item in dao.getBookmarks().sortedWith(compareBy<FavoriteItem> { it.homePageBookmark }.thenByDescending { it.id })) {
-            saved.putIfAbsent(item.url ?: continue, item)
-        }
-        val importer = Importer(saved)
-        val folder = when (mode) {
-            ImportMode.NEW_FOLDER -> importer.importIntoNewFolder(nodes, folderName)
-            ImportMode.MERGE -> {
-                importer.merge(nodes, ROOT)
-                null
+        var result: ImportResult? = null
+        runInTransaction {
+            //a user's bookmark before a home page one, the newest first, as findByUrl()
+            val saved = HashMap<String, FavoriteItem>()
+            for (item in dao.getBookmarks().sortedWith(compareBy<FavoriteItem> { it.homePageBookmark }.thenByDescending { it.id })) {
+                saved.putIfAbsent(item.url ?: continue, item)
             }
+            val importer = Importer(saved)
+            val folder = when (mode) {
+                ImportMode.NEW_FOLDER -> importer.importIntoNewFolder(nodes, folderName)
+                ImportMode.MERGE -> {
+                    importer.merge(nodes, ROOT)
+                    null
+                }
+            }
+            result = ImportResult(importer.added, importer.updated, importer.skipped, folder)
         }
-        return ImportResult(importer.added, importer.updated, importer.skipped, folder)
+        return result!!
     }
 
     private inner class Importer(private val saved: MutableMap<String, FavoriteItem>) {
@@ -171,6 +178,48 @@ class FavoritesRepository(private val dao: FavoritesDao) {
         var skipped = 0
         /** The addresses of the file met so far */
         private val seen = HashSet<String>()
+        private val nextMinOrderByFolder = HashMap<Long, Int>()
+        private var cachedNextHomePageOrder: Int? = null
+
+        private suspend fun nextOrderForFolder(folder: Long): Int {
+            if (folder == HOME_PAGE) {
+                val next = cachedNextHomePageOrder ?: nextHomePageOrder()
+                cachedNextHomePageOrder = next + 1
+                return next
+            }
+            val next = nextMinOrderByFolder[folder] ?: ((dao.minOrder(folder) ?: 1) - 1)
+            nextMinOrderByFolder[folder] = next - 1
+            return next
+        }
+
+        private suspend fun addBatched(item: FavoriteItem, folder: Long) {
+            require(!(item.isFolder && folder == HOME_PAGE))
+            if (folder == HOME_PAGE) {
+                item.homePageBookmark = true
+                item.parent = ROOT
+                item.order = nextOrderForFolder(HOME_PAGE)
+            } else {
+                item.homePageBookmark = false
+                item.parent = folder
+                item.order = nextOrderForFolder(folder)
+            }
+            save(item)
+        }
+
+        private suspend fun moveToBatched(item: FavoriteItem, folder: Long) {
+            if (folderOf(item) != folder) {
+                if (folder == HOME_PAGE) {
+                    item.homePageBookmark = true
+                    item.parent = ROOT
+                    item.order = nextOrderForFolder(HOME_PAGE)
+                } else {
+                    item.homePageBookmark = false
+                    item.parent = folder
+                    item.order = nextOrderForFolder(folder)
+                }
+            }
+            save(item)
+        }
 
         suspend fun importIntoNewFolder(nodes: List<BookmarksHtml.Node>, name: String): FavoriteItem? {
             //the bookmarks to add, chosen before anything is made, so that folders that would stay empty are left out
@@ -199,7 +248,7 @@ class FavoritesRepository(private val dao: FavoritesDao) {
                 for (node in nodes) {
                     if (!hasNew(node)) continue
                     val item = newItem(node)
-                    add(item, parent)
+                    addBatched(item, parent)
                     items += item
                     when (node) {
                         is BookmarksHtml.Folder -> addAll(node.children, item.id)
@@ -209,7 +258,7 @@ class FavoritesRepository(private val dao: FavoritesDao) {
                 keepFileOrder(items)
             }
             val folder = newItem(BookmarksHtml.Folder(name, emptyList()))
-            add(folder, ROOT)
+            addBatched(folder, ROOT)
             addAll(nodes, folder.id)
             return folder
         }
@@ -236,7 +285,7 @@ class FavoritesRepository(private val dao: FavoritesDao) {
                             var folder = folders[title]
                             if (folder == null) {
                                 folder = newItem(node)
-                                add(folder, parent)
+                                addBatched(folder, parent)
                                 folders.putIfAbsent(title, folder)
                                 newItems += folder
                             }
@@ -249,7 +298,7 @@ class FavoritesRepository(private val dao: FavoritesDao) {
                             !seen.add(node.url) -> skipped++
                             existing == null -> {
                                 val item = newItem(node)
-                                add(item, parent)
+                                addBatched(item, parent)
                                 saved[node.url] = item
                                 newItems += item
                                 added++
@@ -257,7 +306,7 @@ class FavoritesRepository(private val dao: FavoritesDao) {
                             existing.title == node.title && folderOf(existing) == parent -> skipped++
                             else -> {
                                 existing.title = node.title
-                                moveTo(existing, parent)
+                                moveToBatched(existing, parent)
                                 updated++
                             }
                         }
@@ -362,11 +411,27 @@ class FavoritesRepository(private val dao: FavoritesDao) {
         return true
     }
 
+    /** Inserts or updates all [items] in a single transaction. */
+    suspend fun saveAll(items: List<FavoriteItem>) {
+        if (items.isEmpty()) return
+        runInTransaction {
+            for (item in items) {
+                save(item)
+            }
+        }
+    }
+
     /** Deletes the item; a folder goes with everything in it */
     suspend fun delete(item: FavoriteItem) {
+        runInTransaction {
+            deleteRecursive(item)
+        }
+    }
+
+    private suspend fun deleteRecursive(item: FavoriteItem) {
         if (item.isFolder) {
             for (child in dao.getChildren(item.id)) {
-                delete(child)
+                deleteRecursive(child)
             }
         }
         dao.delete(item)

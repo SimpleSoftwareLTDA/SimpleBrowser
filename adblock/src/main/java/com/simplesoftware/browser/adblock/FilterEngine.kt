@@ -117,6 +117,12 @@ class FilterEngine internal constructor(
     @Volatile
     private var highCss: String? = null
 
+    /** Small bounded LRU cache of [HidingStyles] for hosts that except one or more high-generic selectors */
+    private val highExceptionCache = object : LinkedHashMap<String, HidingStyles>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, HidingStyles>?): Boolean =
+            size > HIGH_EXCEPTION_CACHE_SIZE
+    }
+
     /**
      * The element hiding of a page or frame of [pageHost]: the CSS of its specific selectors and of the generic
      * ones every page gets, and whether the selectors of its classes and ids ([genericHidingStyles]) apply.
@@ -151,7 +157,11 @@ class FilterEngine internal constructor(
         val c = cosmetics
         val suffixes = s.pageSuffixCount()
         val excepted = exceptedSelectors(s, suffixes)
-        val selectors = LinkedHashSet<Int>()
+        var selectors: OrderedIntSet? = null
+        fun addSelector(id: Int) {
+            val set = selectors ?: OrderedIntSet().also { selectors = it }
+            set.add(id)
+        }
         val specificCount = c.specificKeys.capacity()
         for (i in 0 until suffixes) {
             val key = s.pageSuffixHashes[i]
@@ -159,8 +169,8 @@ class FilterEngine internal constructor(
             while (k < specificCount && c.specificKeys.get(k) == key) {
                 val selector = c.specificSelectors.get(k)
                 val exclusions = c.exclusionOf(c.specificExclusionIndices, c.specificExclusionRefs, k)
-                if ((exclusions < 0 || domainsMatch(s, exclusions)) && (excepted == null || selector !in excepted)) {
-                    selectors += selector
+                if ((exclusions < 0 || domainsMatch(s, exclusions)) && (excepted == null || !excepted.contains(selector))) {
+                    addSelector(selector)
                 }
                 k++
             }
@@ -171,7 +181,7 @@ class FilterEngine internal constructor(
         var highExcepted = false
         if (excepted != null) {
             for (k in 0 until highCount) {
-                if (c.highSelectors.get(k) in excepted) {
+                if (excepted.contains(c.highSelectors.get(k))) {
                     highExcepted = true
                     break
                 }
@@ -181,17 +191,19 @@ class FilterEngine internal constructor(
             //the selectors without exclusions are the same on every page
             for (e in 0 until highExclCount) {
                 if (domainsMatch(s, c.highExclusionRefs.get(e))) {
-                    selectors += c.highSelectors.get(c.highExclusionIndices.get(e))
+                    addSelector(c.highSelectors.get(c.highExclusionIndices.get(e)))
                 }
             }
             val common = highCss ?: commonHighCss(c, highCount, highExclCount).also { highCss = it }
             val resultCss = when {
-                selectors.isEmpty() -> common
+                selectors.let { it == null || it.isEmpty() } -> common
                 common.isEmpty() -> css(selectors)
                 else -> common + css(selectors)
             }
             return HidingStyles(resultCss, c.hasGeneric)
         }
+        val cacheKey = s.pageHost ?: pageHost
+        synchronized(highExceptionCache) { highExceptionCache[cacheKey] }?.let { return it }
         var e = 0
         for (k in 0 until highCount) {
             val selector = c.highSelectors.get(k)
@@ -200,22 +212,27 @@ class FilterEngine internal constructor(
             } else {
                 -1
             }
-            if ((exclusions < 0 || domainsMatch(s, exclusions)) && selector !in excepted!!) selectors += selector
+            if ((exclusions < 0 || domainsMatch(s, exclusions)) && !excepted!!.contains(selector)) addSelector(selector)
         }
-        return HidingStyles(css(selectors), c.hasGeneric)
+        val result = HidingStyles(css(selectors), c.hasGeneric)
+        synchronized(highExceptionCache) { highExceptionCache[cacheKey] = result }
+        return result
     }
 
     private fun commonHighCss(c: CosmeticIndex, highCount: Int, highExclCount: Int): String {
-        val ids = ArrayList<Int>(highCount - highExclCount)
+        val count = highCount - highExclCount
+        if (count <= 0) return ""
+        val ids = IntArray(count)
+        var size = 0
         var e = 0
         for (k in 0 until highCount) {
             if (e < highExclCount && c.highExclusionIndices.get(e) == k) {
                 e++
             } else {
-                ids.add(c.highSelectors.get(k))
+                ids[size++] = c.highSelectors.get(k)
             }
         }
-        return css(ids)
+        return css(ids, size)
     }
 
     private fun genericHiding(pageUrl: String, pageHost: String, classes: Collection<String>, ids: Collection<String>): String {
@@ -230,15 +247,16 @@ class FilterEngine internal constructor(
         }
         if (exceptions and (ResourceType.DOCUMENT or ELEMHIDE or GENERICHIDE) != 0) return ""
         val excepted = exceptedSelectors(s, s.pageSuffixCount())
-        val selectors = LinkedHashSet<Int>()
+        var selectors: OrderedIntSet? = null
         val genericCount = c.genericKeys.capacity()
         fun addFor(key: Long) {
             var k = c.firstIndex(c.genericKeys, key)
             while (k < genericCount && c.genericKeys.get(k) == key) {
                 val selector = c.genericSelectors.get(k)
                 val exclusions = c.exclusionOf(c.genericExclusionIndices, c.genericExclusionRefs, k)
-                if ((exclusions < 0 || domainsMatch(s, exclusions)) && (excepted == null || selector !in excepted)) {
-                    selectors += selector
+                if ((exclusions < 0 || domainsMatch(s, exclusions)) && (excepted == null || !excepted.contains(selector))) {
+                    val set = selectors ?: OrderedIntSet().also { selectors = it }
+                    set.add(selector)
                 }
                 k++
             }
@@ -249,17 +267,17 @@ class FilterEngine internal constructor(
     }
 
     /** The selectors not hidden on the page (`domain#@#selector`); null if none */
-    private fun exceptedSelectors(s: Scratch, suffixes: Int): Set<Int>? {
+    private fun exceptedSelectors(s: Scratch, suffixes: Int): OrderedIntSet? {
         val c = cosmetics
         val exceptionCount = c.exceptionKeys.capacity()
         if (exceptionCount == 0) return null
-        var excepted: HashSet<Int>? = null
+        var excepted: OrderedIntSet? = null
         for (i in 0 until suffixes) {
             val key = s.pageSuffixHashes[i]
             var k = c.firstIndex(c.exceptionKeys, key)
             while (k < exceptionCount && c.exceptionKeys.get(k) == key) {
-                if (excepted == null) excepted = HashSet()
-                excepted += c.exceptionSelectors.get(k)
+                if (excepted == null) excepted = OrderedIntSet()
+                excepted.add(c.exceptionSelectors.get(k))
                 k++
             }
         }
@@ -270,14 +288,18 @@ class FilterEngine internal constructor(
      * Rules hiding the [selectors], a few selectors each: a selector an old engine does not understand makes it
      * drop its whole rule
      */
-    private fun css(selectors: Collection<Int>): String {
-        if (selectors.isEmpty()) return ""
-        val sb = StringBuilder()
+    private fun css(selectors: OrderedIntSet?): String =
+        if (selectors == null || selectors.isEmpty()) "" else css(selectors.items, selectors.size)
+
+    private fun css(selectors: IntArray, count: Int): String {
+        if (count == 0) return ""
+        val estimated = count * ESTIMATED_SELECTOR_CHARS + (count / SELECTORS_PER_RULE + 1) * HIDE_DECLARATION.length
+        val sb = StringBuilder(estimated)
         val poolDuplicate = cosmetics.selectorPoolDuplicateOrNull()
         var inRule = 0
-        for (selector in selectors) {
+        for (i in 0 until count) {
             if (inRule > 0) sb.append(',')
-            sb.append(cosmetics.selector(selector, poolDuplicate))
+            cosmetics.appendSelector(selectors[i], sb, poolDuplicate)
             if (++inRule == SELECTORS_PER_RULE) {
                 sb.append(HIDE_DECLARATION)
                 inRule = 0
@@ -285,6 +307,80 @@ class FilterEngine internal constructor(
         }
         if (inRule > 0) sb.append(HIDE_DECLARATION)
         return sb.toString()
+    }
+
+    /** Primitive insertion-ordered Int set to avoid boxing Ints during cosmetic selector lookups */
+    private class OrderedIntSet(initialCapacity: Int = 16) {
+        var items = IntArray(initialCapacity)
+            private set
+        var size = 0
+            private set
+        private var table = IntArray(tableSize(initialCapacity)) { -1 }
+        private var threshold = table.size * 3 / 4
+
+        fun isEmpty(): Boolean = size == 0
+
+        fun contains(value: Int): Boolean {
+            val mask = table.size - 1
+            var idx = mix(value) and mask
+            while (true) {
+                val entry = table[idx]
+                if (entry == -1) return false
+                if (items[entry] == value) return true
+                idx = (idx + 1) and mask
+            }
+        }
+
+        fun add(value: Int): Boolean {
+            val mask = table.size - 1
+            var idx = mix(value) and mask
+            while (true) {
+                val entry = table[idx]
+                if (entry == -1) break
+                if (items[entry] == value) return false
+                idx = (idx + 1) and mask
+            }
+            if (size == items.size) {
+                items = items.copyOf(items.size shl 1)
+            }
+            if (size >= threshold) {
+                rehash(table.size shl 1)
+                return add(value)
+            }
+            val pos = size++
+            items[pos] = value
+            table[idx] = pos
+            return true
+        }
+
+        private fun rehash(newTableSize: Int) {
+            val newTable = IntArray(newTableSize) { -1 }
+            val mask = newTableSize - 1
+            for (i in 0 until size) {
+                var idx = mix(items[i]) and mask
+                while (newTable[idx] != -1) idx = (idx + 1) and mask
+                newTable[idx] = i
+            }
+            table = newTable
+            threshold = newTableSize * 3 / 4
+        }
+
+        private companion object {
+            fun tableSize(expected: Int): Int {
+                var n = 16
+                val target = expected * 2
+                while (n < target) n = n shl 1
+                return n
+            }
+
+            fun mix(x: Int): Int {
+                var h = x
+                h = h xor (h ushr 16)
+                h *= -0x7a143595
+                h = h xor (h ushr 15)
+                return h
+            }
+        }
     }
 
     /** The sizes of the bucket of filters without a token in each table (the filters every request checks) */
@@ -654,6 +750,8 @@ class FilterEngine internal constructor(
         internal const val PATTERN_HAS_DOMAINS = Int.MIN_VALUE
         private const val MAX_REGEX_URL_LENGTH = 4096
         private const val SELECTORS_PER_RULE = 50
+        private const val ESTIMATED_SELECTOR_CHARS = 24
+        private const val HIGH_EXCEPTION_CACHE_SIZE = 16
         private const val HIDE_DECLARATION = "{display:none!important}\n"
         private const val HOST_MATCHED = -2
         // Valid packed patternMeta never equals -1 (long patterns always keep low 23 bits clear)

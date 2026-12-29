@@ -99,6 +99,7 @@ class DownloadsScreenView @JvmOverloads constructor(
         if (!isOpen) return
         menu.hide()
         navigator.stop()
+        adapter.submitItems(emptyList())
         visibility = GONE
         backCallback.isEnabled = false
         onClosed()

@@ -1,6 +1,7 @@
 package com.simplesoftware.browser.activity.main.view
 
 import android.content.Context
+import android.net.Uri
 import android.util.AttributeSet
 import android.view.FocusFinder
 import android.view.KeyEvent
@@ -32,6 +33,7 @@ import com.simplesoftware.browser.widgets.datedlist.ListDividerDecoration
 import com.simplesoftware.browser.widgets.datedlist.StickyHeaderDecoration
 import com.simplesoftware.browser.widgets.datedlist.StickyHeaderLayoutManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -147,19 +149,29 @@ class HistoryScreenView @JvmOverloads constructor(
         hideKeyboard()
         menu.hide()
         navigator.stop()
+        screen = null
+        adapter.submitItems(emptyList())
         visibility = GONE
         backCallback.isEnabled = false
         onClosed()
     }
 
     private fun render(screen: Screen, focus: HistoryNavigator.Focus?) {
+        val previous = this.screen
+        val stateChanged = previous != null && (
+            previous.selecting != screen.selecting ||
+                previous.selection != screen.selection ||
+                previous.words != screen.words
+            )
         this.screen = screen
         renderHeader(screen)
         vb.tvEmpty.isVisible = screen.loaded && screen.items.isEmpty()
         vb.tvEmpty.text = historyEmptyText(context, screen)
         adapter.submitItems(screen.items) {
             //the selection and the words searched change rows that stay the same items
-            adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_STATE)
+            if (stateChanged) {
+                adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_STATE)
+            }
             if (!isOpen) return@submitItems
             if (focus != null) {
                 focusRow(focus.key, focus.index)
@@ -266,10 +278,16 @@ class HistoryScreenView @JvmOverloads constructor(
 
         override fun onBindItem(holder: RecyclerView.ViewHolder, item: HistoryItem, payloads: List<Any>) =
             (holder as Holder).bind(item)
+
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+            (holder as? Holder)?.recycle()
+            super.onViewRecycled(holder)
+        }
     }
 
     private inner class Holder(val vb: ViewHistoryRowBinding) : RecyclerView.ViewHolder(vb.root) {
         private var item: HistoryItem? = null
+        private var faviconJob: Job? = null
         private val views = HistoryRowViews(vb.llMain, vb.ivCheck, vb.tvTime, vb.ivIcon, vb.tvTitle, vb.tvCaption, vb.ibOptions)
 
         init {
@@ -299,13 +317,28 @@ class HistoryScreenView @JvmOverloads constructor(
         }
 
         private fun loadFavicon(item: HistoryItem, url: String) {
-            scope.launch {
+            faviconJob?.cancel()
+            faviconJob = null
+            val host = Uri.parse(url).host
+            val cached = host?.let { FaviconsPool.cachedBitmap(it) }
+            if (cached != null) {
+                ImageViewCompat.setImageTintList(vb.ivIcon, null)
+                vb.ivIcon.setImageBitmap(cached)
+                return
+            }
+            faviconJob = scope.launch {
                 val favicon = FaviconsPool.get(url) ?: return@launch
                 //the holder may show another item by now
                 if (this@Holder.item?.id != item.id) return@launch
                 ImageViewCompat.setImageTintList(vb.ivIcon, null)
                 vb.ivIcon.setImageBitmap(favicon)
             }
+        }
+
+        fun recycle() {
+            faviconJob?.cancel()
+            faviconJob = null
+            item = null
         }
 
         /** The focused row tells what OK does */
