@@ -486,11 +486,14 @@ class BrowserControllerTabsTest {
 
     @Test
     fun detachingAnotherActivityKeepsTheViewHost() {
-        open("https://a.com/")
+        val (a) = open("https://a.com/")
+        val logBefore = a.fakeEngine.log.size
         controller.onDetachActivity(FakeTabViewHost(context))
         assertSame(host, controller.viewHost)
+        assertEquals(logBefore, a.fakeEngine.log.size)
         controller.onDetachActivity(host)
         assertNull(controller.viewHost)
+        assertEquals("detach(completely=true, destroyTab=false)", a.fakeEngine.log.last())
     }
 
     @Test

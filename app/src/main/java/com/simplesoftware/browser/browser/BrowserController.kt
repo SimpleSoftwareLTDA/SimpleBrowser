@@ -319,14 +319,13 @@ class BrowserController : ActiveModel() {
     }
 
     fun onDetachActivity(host: TabViewHost) {
+        if (viewHost !== host) return
         for (tab in tabsStates) {
             if (tab.isWebEngineCreated) {
                 tab.webEngine.onDetachFromWindow(completely = true, destroyTab = false)
             }
         }
-        if (viewHost === host) {
-            viewHost = null
-        }
+        viewHost = null
     }
 
     fun onActivityStart() {
