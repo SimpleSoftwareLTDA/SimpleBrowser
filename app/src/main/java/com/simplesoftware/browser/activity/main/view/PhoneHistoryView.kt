@@ -1,6 +1,7 @@
 package com.simplesoftware.browser.activity.main.view
 
 import android.content.Context
+import android.net.Uri
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -29,6 +30,7 @@ import com.simplesoftware.browser.widgets.datedlist.DatedListAdapter
 import com.simplesoftware.browser.widgets.datedlist.DatedRow
 import com.simplesoftware.browser.widgets.datedlist.ListDividerDecoration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -253,10 +255,16 @@ class PhoneHistoryView @JvmOverloads constructor(
 
         override fun onBindItem(holder: RecyclerView.ViewHolder, item: HistoryItem, payloads: List<Any>) =
             (holder as Holder).bind(item)
+
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+            (holder as? Holder)?.recycle()
+            super.onViewRecycled(holder)
+        }
     }
 
     private inner class Holder(val vb: ViewPhoneHistoryRowBinding) : RecyclerView.ViewHolder(vb.root) {
         private var item: HistoryItem? = null
+        private var faviconJob: Job? = null
         /** The icon shows the favicon of the item (not the check box, nor the one of another item) */
         private var showsFavicon = false
         private val views = HistoryRowViews(vb.llMain, null, null, vb.ivIcon, vb.tvTitle, vb.tvCaption, vb.ibOptions)
@@ -278,13 +286,29 @@ class PhoneHistoryView @JvmOverloads constructor(
         }
 
         private fun loadFavicon(item: HistoryItem, url: String) {
-            scope.launch {
+            faviconJob?.cancel()
+            faviconJob = null
+            val host = Uri.parse(url).host
+            val cached = host?.let { FaviconsPool.cachedBitmap(it) }
+            if (cached != null) {
+                ImageViewCompat.setImageTintList(vb.ivIcon, null)
+                vb.ivIcon.setImageBitmap(cached)
+                return
+            }
+            faviconJob = scope.launch {
                 val favicon = FaviconsPool.get(url) ?: return@launch
                 //the holder may show another item, or the check box, by now
                 if (this@Holder.item?.id != item.id || !showsFavicon) return@launch
                 ImageViewCompat.setImageTintList(vb.ivIcon, null)
                 vb.ivIcon.setImageBitmap(favicon)
             }
+        }
+
+        fun recycle() {
+            faviconJob?.cancel()
+            faviconJob = null
+            item = null
+            showsFavicon = false
         }
     }
 

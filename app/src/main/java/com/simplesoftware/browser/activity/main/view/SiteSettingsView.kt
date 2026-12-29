@@ -86,53 +86,86 @@ class SiteSettingsView @JvmOverloads constructor(
         }
     }
 
+    private var lastState: CurrentTabState? = null
+
     fun render(state: CurrentTabState) {
-        vb.tvHost.text = state.host
-        vb.tvMenuHost.text = state.host
-        vb.ivMenuSite.showSiteConnection(state.host, state.connection)
-        vb.llMenuHeader.contentDescription = vb.ivMenuSite.contentDescription
-        renderConnection(state.connection)
-        vb.tvAdBlockValue.setText(if (state.adBlockEnabled) R.string.state_on else R.string.state_off)
-        vb.tvAdBlockCount.text = resources.getQuantityString(R.plurals.blocked_on_page,
-            state.blockedAds, state.blockedAds)
-        vb.tvPopupsValue.text = resources.getStringArray(R.array.popup_blocking_level_short)
-            .getOrElse(state.popupBlockLevel) { "" }
-        vb.tvPopupsCount.text = resources.getQuantityString(R.plurals.blocked_on_page,
-            state.blockedPopups, state.blockedPopups)
-        val siteView = if (state.siteViewAvailable) VISIBLE else GONE
-        vb.vSiteViewSeparator.visibility = siteView
-        vb.llSiteView.visibility = siteView
-        vb.tvSiteViewValue.text = resources.getStringArray(R.array.site_views)[siteViewPosition(state.siteView)]
-        vb.tvSiteViewCaption.setText(if (state.siteViewIsDefault) R.string.site_view_default else R.string.site_view_of_site)
+        val prev = lastState
+        lastState = state
+        if (prev == null || state.host != prev.host) {
+            vb.tvHost.text = state.host
+            vb.tvMenuHost.text = state.host
+        }
+        if (prev == null || state.host != prev.host || state.connection != prev.connection) {
+            vb.ivMenuSite.showSiteConnection(state.host, state.connection)
+            vb.llMenuHeader.contentDescription = vb.ivMenuSite.contentDescription
+        }
+        if (prev == null || state.connection != prev.connection) {
+            renderConnection(state.connection)
+        }
+        if (prev == null || state.adBlockEnabled != prev.adBlockEnabled) {
+            vb.tvAdBlockValue.setText(if (state.adBlockEnabled) R.string.state_on else R.string.state_off)
+        }
+        if (prev == null || state.blockedAds != prev.blockedAds) {
+            vb.tvAdBlockCount.text = resources.getQuantityString(R.plurals.blocked_on_page,
+                state.blockedAds, state.blockedAds)
+        }
+        if (prev == null || state.popupBlockLevel != prev.popupBlockLevel) {
+            vb.tvPopupsValue.text = resources.getStringArray(R.array.popup_blocking_level_short)
+                .getOrElse(state.popupBlockLevel) { "" }
+        }
+        if (prev == null || state.blockedPopups != prev.blockedPopups) {
+            vb.tvPopupsCount.text = resources.getQuantityString(R.plurals.blocked_on_page,
+                state.blockedPopups, state.blockedPopups)
+        }
+        val siteViewChanged = prev == null || state.siteViewAvailable != prev.siteViewAvailable
+        if (siteViewChanged) {
+            val siteView = if (state.siteViewAvailable) VISIBLE else GONE
+            vb.vSiteViewSeparator.visibility = siteView
+            vb.llSiteView.visibility = siteView
+        }
+        if (prev == null || state.siteView != prev.siteView) {
+            vb.tvSiteViewValue.text = resources.getStringArray(R.array.site_views)[siteViewPosition(state.siteView)]
+        }
+        if (prev == null || state.siteViewIsDefault != prev.siteViewIsDefault) {
+            vb.tvSiteViewCaption.setText(if (state.siteViewIsDefault) R.string.site_view_default else R.string.site_view_of_site)
+        }
         val hasPermissions = state.sitePermissions.isNotEmpty()
-        val permissionsVisibility = if (hasPermissions) VISIBLE else GONE
-        vb.vPermissionsSeparator.visibility = permissionsVisibility
-        vb.llPermissions.visibility = permissionsVisibility
-        if (hasPermissions) {
-            val labels = ArrayList<String>(2)
-            if (SitePermission.MICROPHONE in state.sitePermissions) labels += context.getString(R.string.microphone)
-            if (SitePermission.CAMERA in state.sitePermissions) labels += context.getString(R.string.camera)
-            vb.tvPermissionsValue.text = labels.joinToString(", ")
-            vb.ivPermissions.setImageResource(
-                if (SitePermission.MICROPHONE in state.sitePermissions) R.drawable.ic_voice_search else R.drawable.ic_site
-            )
+        val permissionsChanged = prev == null || state.sitePermissions != prev.sitePermissions
+        if (permissionsChanged) {
+            val permissionsVisibility = if (hasPermissions) VISIBLE else GONE
+            vb.vPermissionsSeparator.visibility = permissionsVisibility
+            vb.llPermissions.visibility = permissionsVisibility
+            if (hasPermissions) {
+                val labels = ArrayList<String>(2)
+                if (SitePermission.MICROPHONE in state.sitePermissions) labels += context.getString(R.string.microphone)
+                if (SitePermission.CAMERA in state.sitePermissions) labels += context.getString(R.string.camera)
+                vb.tvPermissionsValue.text = labels.joinToString(", ")
+                vb.ivPermissions.setImageResource(
+                    if (SitePermission.MICROPHONE in state.sitePermissions) R.drawable.ic_voice_search else R.drawable.ic_site
+                )
+            }
         }
         val clearDataVisible = state.siteDataClearable && variant != Variant.MENU
-        val clearData = if (clearDataVisible) VISIBLE else GONE
-        //the site sheet sets it apart in a section of its own instead
-        vb.vClearDataSeparator.visibility = if (variant == Variant.PANEL) clearData else GONE
-        vb.llClearData.visibility = clearData
-        //the focus goes through the shown rows only
-        val shownRows = buildList {
-            add(vb.llAdBlock)
-            add(vb.llPopups)
-            if (state.siteViewAvailable) add(vb.llSiteView)
-            if (hasPermissions) add(vb.llPermissions)
-            if (clearDataVisible) add(vb.llClearData)
+        val clearDataChanged = prev == null || state.siteDataClearable != prev.siteDataClearable
+        if (clearDataChanged) {
+            val clearData = if (clearDataVisible) VISIBLE else GONE
+            //the site sheet sets it apart in a section of its own instead
+            vb.vClearDataSeparator.visibility = if (variant == Variant.PANEL) clearData else GONE
+            vb.llClearData.visibility = clearData
         }
-        for (i in shownRows.indices) {
-            shownRows[i].nextFocusUpId = shownRows[maxOf(0, i - 1)].id
-            shownRows[i].nextFocusDownId = shownRows[minOf(shownRows.lastIndex, i + 1)].id
+        if (siteViewChanged || permissionsChanged || clearDataChanged) {
+            //the focus goes through the shown rows only
+            val shownRows = buildList {
+                add(vb.llAdBlock)
+                add(vb.llPopups)
+                if (state.siteViewAvailable) add(vb.llSiteView)
+                if (hasPermissions) add(vb.llPermissions)
+                if (clearDataVisible) add(vb.llClearData)
+            }
+            for (i in shownRows.indices) {
+                shownRows[i].nextFocusUpId = shownRows[maxOf(0, i - 1)].id
+                shownRows[i].nextFocusDownId = shownRows[minOf(shownRows.lastIndex, i + 1)].id
+            }
         }
     }
 

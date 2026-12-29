@@ -2,6 +2,7 @@ package com.simplesoftware.browser.activity.main.view
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
@@ -30,6 +31,7 @@ import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.themeColor
 import com.simplesoftware.browser.widgets.NotificationView
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -417,11 +419,17 @@ class PhoneBookmarksView @JvmOverloads constructor(
             Holder(ViewPhoneBookmarkRowBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
         override fun onBindViewHolder(holder: Holder, position: Int) = holder.bind(rows[position], position)
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.recycle()
+            super.onViewRecycled(holder)
+        }
     }
 
     private inner class Holder(val vb: ViewPhoneBookmarkRowBinding) : RecyclerView.ViewHolder(vb.root) {
         var row: Row? = null
             private set
+        private var faviconJob: Job? = null
         private val iconTint = ColorStateList.valueOf(context.themeColor(R.attr.tbColorDsIcon))
         private val inset = resources.getDimensionPixelSize(R.dimen.ds_phone_bookmark_row_padding)
         private val indent = resources.getDimensionPixelSize(R.dimen.ds_bookmark_folder_indent)
@@ -439,14 +447,33 @@ class PhoneBookmarksView @JvmOverloads constructor(
                 vb.llMain.paddingBottom)
             vb.llMain.isActivated = row is Row.Target && row.chosen
             bindBookmarkRow(row, BookmarkRowViews(vb.ivIcon, vb.tvTitle, vb.tvCaption, vb.ivEnd, vb.ibOptions), iconTint) { url ->
-                scope.launch {
-                    val favicon = FaviconsPool.get(url) ?: return@launch
-                    //the holder may show another row by now
-                    if (this@Holder.row?.key != row.key) return@launch
-                    ImageViewCompat.setImageTintList(vb.ivIcon, null)
-                    vb.ivIcon.setImageBitmap(favicon)
-                }
+                loadFavicon(row, url)
             }
+        }
+
+        private fun loadFavicon(row: Row, url: String) {
+            faviconJob?.cancel()
+            faviconJob = null
+            val host = Uri.parse(url).host
+            val cached = host?.let { FaviconsPool.cachedBitmap(it) }
+            if (cached != null) {
+                ImageViewCompat.setImageTintList(vb.ivIcon, null)
+                vb.ivIcon.setImageBitmap(cached)
+                return
+            }
+            faviconJob = scope.launch {
+                val favicon = FaviconsPool.get(url) ?: return@launch
+                //the holder may show another row by now
+                if (this@Holder.row?.key != row.key) return@launch
+                ImageViewCompat.setImageTintList(vb.ivIcon, null)
+                vb.ivIcon.setImageBitmap(favicon)
+            }
+        }
+
+        fun recycle() {
+            faviconJob?.cancel()
+            faviconJob = null
+            row = null
         }
     }
 

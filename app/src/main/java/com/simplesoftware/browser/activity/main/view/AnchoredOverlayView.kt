@@ -27,6 +27,8 @@ abstract class AnchoredOverlayView @JvmOverloads constructor(
         override fun handleOnBackPressed() = onBack()
     }
 
+    var onOpenChanged: ((Boolean) -> Unit)? = null
+
     val isOpen: Boolean get() = isVisible
 
     init {
@@ -45,6 +47,7 @@ abstract class AnchoredOverlayView @JvmOverloads constructor(
         this.anchor = anchor
         visibility = VISIBLE
         backCallback.isEnabled = true
+        onOpenChanged?.invoke(true)
         val anchorPosition = IntArray(2).also { anchor.getLocationInWindow(it) }
         val ownPosition = IntArray(2).also { getLocationInWindow(it) }
         panel.layoutParams = (panel.layoutParams as LayoutParams).apply {
@@ -72,6 +75,7 @@ abstract class AnchoredOverlayView @JvmOverloads constructor(
         visibility = GONE
         backCallback.isEnabled = false
         onHidden()
+        onOpenChanged?.invoke(false)
         anchor?.requestFocus()
         anchor = null
     }

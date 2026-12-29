@@ -23,11 +23,17 @@ class VideoOsdView @JvmOverloads constructor(context: Context, attrs: AttributeS
     LinearLayout(context, attrs) {
     private val vb = ViewVideoOsdBinding.inflate(LayoutInflater.from(context), this)
     private var osd: VideoModeController.Osd? = null
+    private var lastPlaying: Boolean? = null
+    private var lastDeltaSec: Long? = null
+    private var lastPositionSec: Long? = null
+    private var lastDurationSec: Long? = null
 
     private val tick = object : Runnable {
         override fun run() {
             bind()
-            if (osd?.let { it.media.playing && it.seekTarget == null } == true) postDelayed(this, TICK_MS)
+            if (osd?.let { it.media.playing && it.seekTarget == null && it.media.duration != null } == true) {
+                postDelayed(this, TICK_MS)
+            }
         }
     }
 
@@ -56,19 +62,38 @@ class VideoOsdView @JvmOverloads constructor(context: Context, attrs: AttributeS
         val duration = media.duration
         vb.llHint.isVisible = osd.hint != null
         vb.tvHint.text = osd.hint
-        vb.ivState.setImageResource(if (media.playing) R.drawable.ic_play else R.drawable.ic_pause)
+        if (lastPlaying != media.playing) {
+            lastPlaying = media.playing
+            vb.ivState.setImageResource(if (media.playing) R.drawable.ic_play else R.drawable.ic_pause)
+        }
         val delta = osd.seekDelta
-        vb.tvDelta.isVisible = delta != null && abs(delta) >= 0.5
-        if (delta != null) vb.tvDelta.text = (if (delta < 0) "−" else "+") + format(abs(delta))
+        val showDelta = delta != null && abs(delta) >= 0.5
+        vb.tvDelta.isVisible = showDelta
+        if (delta != null) {
+            val deltaSec = delta.roundToLong()
+            if (deltaSec != lastDeltaSec) {
+                lastDeltaSec = deltaSec
+                vb.tvDelta.text = (if (delta < 0) "−" else "+") + format(abs(delta))
+            }
+        }
         vb.tvPosition.isVisible = duration != null
         vb.vProgress.isVisible = duration != null
         vb.tvDuration.isVisible = duration != null
         if (duration == null) return
-        val position = osd.seekTarget ?: media.positionAt(SystemClock.elapsedRealtime())
-        vb.tvPosition.text = format(position)
-        vb.tvDuration.text = format(duration)
+        val now = SystemClock.elapsedRealtime()
+        val position = osd.seekTarget ?: media.positionAt(now)
+        val positionSec = position.roundToLong()
+        if (positionSec != lastPositionSec) {
+            lastPositionSec = positionSec
+            vb.tvPosition.text = format(position)
+        }
+        val durationSec = duration.roundToLong()
+        if (durationSec != lastDurationSec) {
+            lastDurationSec = durationSec
+            vb.tvDuration.text = format(duration)
+        }
         vb.vProgress.setProgress((position / duration).toFloat(),
-            if (osd.seekTarget != null) (media.positionAt(SystemClock.elapsedRealtime()) / duration).toFloat() else null)
+            if (osd.seekTarget != null) (media.positionAt(now) / duration).toFloat() else null)
     }
 
     override fun onDetachedFromWindow() {

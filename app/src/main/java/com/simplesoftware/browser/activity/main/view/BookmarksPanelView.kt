@@ -2,6 +2,7 @@ package com.simplesoftware.browser.activity.main.view
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -27,6 +28,8 @@ import com.simplesoftware.browser.singleton.FaviconsPool
 import com.simplesoftware.browser.utils.Utils
 import com.simplesoftware.browser.utils.themeColor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -50,6 +53,7 @@ class BookmarksPanelView @JvmOverloads constructor(
     override val panel: View get() = vb.llPanel
     private val adapter = Adapter()
     private var screen: Screen? = null
+    private var searchDebounceJob: Job? = null
     /** The panel is shown once its first screen is ready */
     private var pendingShow: (() -> Unit)? = null
 
@@ -71,7 +75,18 @@ class BookmarksPanelView @JvmOverloads constructor(
             }
         }
         vb.etSearch.doAfterTextChanged { text ->
-            if (screen is Screen.Search) navigator.search(text?.toString() ?: "")
+            searchDebounceJob?.cancel()
+            searchDebounceJob = null
+            if (screen !is Screen.Search) return@doAfterTextChanged
+            val query = text?.toString() ?: ""
+            if (query.isEmpty()) {
+                navigator.search(query)
+            } else {
+                searchDebounceJob = scope.launch {
+                    delay(SEARCH_DEBOUNCE_MS)
+                    if (screen is Screen.Search) navigator.search(query)
+                }
+            }
         }
         //the search key of the keyboard goes to the results
         vb.etSearch.setOnEditorActionListener { _, actionId, _ ->
@@ -146,6 +161,8 @@ class BookmarksPanelView @JvmOverloads constructor(
     }
 
     override fun onHidden() {
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
         menu.hide()
         hideKeyboard()
         navigator.stop()
@@ -343,10 +360,16 @@ class BookmarksPanelView @JvmOverloads constructor(
             Holder(ViewBookmarkRowBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
         override fun onBindViewHolder(holder: Holder, position: Int) = holder.bind(rows[position], position)
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.recycle()
+            super.onViewRecycled(holder)
+        }
     }
 
     private inner class Holder(val vb: ViewBookmarkRowBinding) : RecyclerView.ViewHolder(vb.root) {
         private var row: Row? = null
+        private var faviconJob: Job? = null
         private val iconTint = ColorStateList.valueOf(context.themeColor(R.attr.tbColorDsIcon))
         private val inset = resources.getDimensionPixelSize(R.dimen.ds_space_menu_inset)
         private val indent = resources.getDimensionPixelSize(R.dimen.ds_bookmark_folder_indent)
@@ -369,7 +392,16 @@ class BookmarksPanelView @JvmOverloads constructor(
         }
 
         private fun loadFavicon(row: Row, url: String) {
-            scope.launch {
+            faviconJob?.cancel()
+            faviconJob = null
+            val host = Uri.parse(url).host
+            val cached = host?.let { FaviconsPool.cachedBitmap(it) }
+            if (cached != null) {
+                ImageViewCompat.setImageTintList(vb.ivIcon, null)
+                vb.ivIcon.setImageBitmap(cached)
+                return
+            }
+            faviconJob = scope.launch {
                 val favicon = FaviconsPool.get(url) ?: return@launch
                 //the holder may show another row by now
                 if (this@Holder.row?.key != row.key) return@launch
@@ -377,9 +409,16 @@ class BookmarksPanelView @JvmOverloads constructor(
                 vb.ivIcon.setImageBitmap(favicon)
             }
         }
+
+        fun recycle() {
+            faviconJob?.cancel()
+            faviconJob = null
+            row = null
+        }
     }
 
     companion object {
         private const val ROW_FOCUS_ATTEMPTS = 3
+        private const val SEARCH_DEBOUNCE_MS = 150L
     }
 }

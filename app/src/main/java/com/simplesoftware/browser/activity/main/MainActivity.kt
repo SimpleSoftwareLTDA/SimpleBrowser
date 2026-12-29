@@ -240,6 +240,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
 
     private fun updateNetworkAvailability() {
         val connected = Utils.isNetworkConnected(applicationContext)
+        if (connected == networkConnected) return
         networkConnected = connected
         controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.setNetworkAvailable(connected)
     }
@@ -680,11 +681,20 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
     override fun onStart() {
         super.onStart()
         if (!::controller.isInitialized) return
+        updateNetworkAvailability()
+        if (!networkCallbackRegistered) {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback)
+            networkCallbackRegistered = true
+        }
         downloadLauncher.onActivityStarted()
         controller.onActivityStart()
     }
 
     override fun onStop() {
+        if (networkCallbackRegistered) {
+            connectivityManager.unregisterNetworkCallback(networkCallback)
+            networkCallbackRegistered = false
+        }
         super.onStop()
         if (!::controller.isInitialized) return
         controller.onActivityStop()
@@ -701,19 +711,10 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         super.onResume()
         pausedControllerForSwitch = false
         if (!::controller.isInitialized) return
-        updateNetworkAvailability()
-        if (!networkCallbackRegistered) {
-            connectivityManager.registerDefaultNetworkCallback(networkCallback)
-            networkCallbackRegistered = true
-        }
         controller.onActivityResume()
     }
 
     override fun onPause() {
-        if (networkCallbackRegistered) {
-            connectivityManager.unregisterNetworkCallback(networkCallback)
-            networkCallbackRegistered = false
-        }
         if (::controller.isInitialized && !pausedControllerForSwitch) {
             controller.onActivityPause()
         }

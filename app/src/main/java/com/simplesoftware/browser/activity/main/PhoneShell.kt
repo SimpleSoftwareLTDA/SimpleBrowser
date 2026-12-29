@@ -29,7 +29,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.activity.main.view.ClearDownloadsDialog
@@ -351,8 +353,10 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
 
         override fun startVoiceSearch(onResult: (String) -> Unit) = host.startVoiceSearch(onResult)
 
-        override val bookmarkFiles = DeviceBookmarkFiles(activity)
+        override val bookmarkFiles get() = this@PhoneShell.bookmarkFiles
     }
+
+    private val bookmarkFiles by lazy { DeviceBookmarkFiles(activity) }
 
     private val historyCallback = object : HistoryNavigator.ShellCallback {
         override fun open(url: String) = host.navigate(url)
@@ -407,7 +411,7 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     }
 
     private val downloadsModel = ActiveModelsRepository.get(DownloadsModel::class, activity)
-    private val downloadDevice = DeviceDownloads(activity)
+    private val downloadDevice by lazy { DeviceDownloads(activity) }
 
     private val downloadsCallback = object : DownloadsNavigator.ShellCallback {
         override val downloads get() = downloadsModel.downloads
@@ -576,7 +580,11 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
     //after the callbacks: properties are initialized in their order
     init {
         vb.vPhoneBar.callback = barCallback
-        activity.lifecycleScope.launch { downloadsModel.events.collect(::onDownloadEvent) }
+        activity.lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                downloadsModel.events.collect(::onDownloadEvent)
+            }
+        }
         controller.tabsStates.subscribe(activity, observer = { vb.vPhoneBar.setTabCount(it.size) })
     }
 

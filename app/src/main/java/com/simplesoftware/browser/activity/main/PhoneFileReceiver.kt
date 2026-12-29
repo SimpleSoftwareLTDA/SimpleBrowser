@@ -5,7 +5,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.webkit.MimeTypeMap
 import com.simplesoftware.browser.R
-import com.simplesoftware.browser.data.DownloadsRepository
+import com.simplesoftware.browser.browser.DownloadItem
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.model.PairedDevice
 import com.simplesoftware.browser.sync.SyncException
@@ -13,6 +13,7 @@ import com.simplesoftware.browser.sync.SyncRequests
 import com.simplesoftware.browser.sync.SyncServer
 import com.simplesoftware.browser.webengine.DownloadRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -27,7 +28,7 @@ import java.io.OutputStream
 class PhoneFileReceiver(
     private val context: Context,
     private val host: BrowserShell.Host,
-    private val downloads: () -> DownloadsRepository,
+    private val downloads: () -> Flow<List<DownloadItem>>,
     private val notify: (message: String) -> Unit
 ) {
     companion object {
@@ -70,8 +71,8 @@ class PhoneFileReceiver(
 
         override suspend fun awaitSaved(): String {
             val id = incoming.download.id
-            //the service writes the end of the download to the database
-            val row = downloads().observeAll()
+            //the service writes the end of the download to the database; reuse the shared DownloadsModel flow
+            val row = downloads()
                 .map { rows -> rows.firstOrNull { it.id == id } }
                 .first { it == null || it.status != Download.Status.IN_PROGRESS }
             val name = row?.filename ?: incoming.download.filename
