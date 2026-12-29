@@ -201,6 +201,14 @@ class HomeScreenViewTest {
         assertEquals(android.graphics.Color.BLACK, typedValue.data)
         assertTrue(darkActivity.theme.resolveAttribute(android.R.attr.windowBackground, typedValue, true))
         assertEquals(android.graphics.Color.BLACK, typedValue.data)
+        assertTrue(darkActivity.theme.resolveAttribute(R.attr.tbColorDsSurface, typedValue, true))
+        assertEquals(android.graphics.Color.parseColor("#0E0E12"), typedValue.data)
+        assertTrue(darkActivity.theme.resolveAttribute(R.attr.tbColorDsAccent, typedValue, true))
+        assertEquals(android.graphics.Color.parseColor("#DFB15B"), typedValue.data)
+        assertTrue(darkActivity.theme.resolveAttribute(R.attr.tbColorDsFocus, typedValue, true))
+        assertEquals(android.graphics.Color.parseColor("#F6E0A4"), typedValue.data)
+        assertTrue(darkActivity.theme.resolveAttribute(R.attr.tbColorDsOnBadge, typedValue, true))
+        assertEquals(android.graphics.Color.BLACK, typedValue.data)
         val homeView = HomeScreenView(darkActivity)
         assertEquals(android.graphics.Color.BLACK, (homeView.background as android.graphics.drawable.ColorDrawable).color)
     }
@@ -214,5 +222,7 @@ class HomeScreenViewTest {
         val typedValue = android.util.TypedValue()
         assertTrue(lightActivity.theme.resolveAttribute(R.attr.tbColorDsBgPage, typedValue, true))
         assertEquals(android.graphics.Color.parseColor("#EDF6FF"), typedValue.data)
+        assertTrue(lightActivity.theme.resolveAttribute(R.attr.tbColorDsAccent, typedValue, true))
+        assertEquals(android.graphics.Color.parseColor("#48A0FF"), typedValue.data)
     }
 }
