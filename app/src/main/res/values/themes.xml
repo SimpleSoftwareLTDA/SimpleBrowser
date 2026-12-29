@@ -12,6 +12,7 @@
     </style>
 
     <style name="Theme.SimpleBrowser" parent="Theme.SimpleBrowserBase">
+        <item name="android:windowBackground">@color/ds_bg_page</item>
         <item name="tbColorSurface">@color/surface</item>
         <item name="tbColorSurfaceBar">@color/surface_bar</item>
         <item name="tbColorSurfaceHeader">@color/surface_header</item>

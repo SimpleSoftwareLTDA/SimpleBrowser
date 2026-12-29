@@ -189,4 +189,30 @@ class HomeScreenViewTest {
         assertEquals(11, rv.adapter!!.itemCount)
         assertFalse(tvEmpty.isVisible)
     }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "night")
+    fun darkModeUsesPureBlackBackgroundAndWindowBackground() {
+        val darkActivity = Robolectric.buildActivity(AppCompatActivity::class.java)
+            .also { it.get().setTheme(R.style.AppTheme) }
+            .setup().get()
+        val typedValue = android.util.TypedValue()
+        assertTrue(darkActivity.theme.resolveAttribute(R.attr.tbColorDsBgPage, typedValue, true))
+        assertEquals(android.graphics.Color.BLACK, typedValue.data)
+        assertTrue(darkActivity.theme.resolveAttribute(android.R.attr.windowBackground, typedValue, true))
+        assertEquals(android.graphics.Color.BLACK, typedValue.data)
+        val homeView = HomeScreenView(darkActivity)
+        assertEquals(android.graphics.Color.BLACK, (homeView.background as android.graphics.drawable.ColorDrawable).color)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "notnight")
+    fun lightModeKeepsLightPageBackground() {
+        val lightActivity = Robolectric.buildActivity(AppCompatActivity::class.java)
+            .also { it.get().setTheme(R.style.AppTheme) }
+            .setup().get()
+        val typedValue = android.util.TypedValue()
+        assertTrue(lightActivity.theme.resolveAttribute(R.attr.tbColorDsBgPage, typedValue, true))
+        assertEquals(android.graphics.Color.parseColor("#EDF6FF"), typedValue.data)
+    }
 }
