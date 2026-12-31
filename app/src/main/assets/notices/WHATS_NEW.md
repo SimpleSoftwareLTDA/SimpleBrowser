@@ -1,5 +1,13 @@
 # What's new
 
+## 1.2.6 (2026-12-30)
+
+- Clearer, easier-to-read update notes in your language, scrollable with the TV remote.
+- New **What's new** option in Settings → About, available offline anytime (and a quick notice after updating).
+- Offline privacy policy and smoother loading of legal notices in About.
+- Stronger browsing safety with stricter file access defaults and Safe Browsing enabled.
+- Updated video player and system components for better stability.
+
 ## 1.2.5 (2026-12-29)
 
 - Faster startup and smoother navigation on TV, with lower memory usage.

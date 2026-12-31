@@ -1,5 +1,13 @@
 # Novedades
 
+## 1.2.6 (2026-12-30)
+
+- Notas de actualización más claras y fáciles de leer en tu idioma, desplazables con el control remoto.
+- Nueva opción **Novedades** en Ajustes → Acerca de, disponible sin conexión (y un aviso discreto tras actualizar).
+- Política de privacidad disponible sin conexión y apertura más fluida de los avisos en Acerca de.
+- Mayor seguridad al navegar con acceso a archivos locales desactivado por defecto y Navegación segura activada.
+- Componentes internos y reproductor de video actualizados para mayor estabilidad.
+
 ## 1.2.5 (2026-12-29)
 
 - Inicio más rápido y navegación más fluida en la TV, con menor uso de memoria.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.6 (2026-12-30)
+
+- Redesigned the end-user changelog flow: separated user-facing notes (`app/src/main/assets/notices/WHATS_NEW*.md`) from technical `CHANGELOG.md`, added `ReleaseNotesFormatter` (HTML escaping, clean bullets, Markdown cleanup, newest-first ordering, locale fallback), built a D-pad scrollable `dialog_update_available.xml` with installed vs. available version summary, added optional `changes_i18n` and rolling 10-entry history to `latest_version.json` in `release.yml`, added *About → What's new* across all flavors, added a non-blocking post-upgrade toast, and translated the 4 new strings into all 16 locales (PR #113).
+- Polished the *About* screen: displayed `versionCode`, bundled `PRIVACY.md` offline under `assets/notices/`, and moved notice asset loading off the main thread (PR #112).
+- Hardened WebView defaults by explicitly disabling `allowFileAccess` (API 24–29) and declaring `android.webkit.WebView.EnableSafeBrowsing = true` in `AndroidManifest.xml`, with unit test coverage (PR #111).
+- Updated dependencies and tooling: Gradle wrapper `9.9.4`, Kotlin `2.4.21`, KSP `2.3.16`, `core-ktx` `1.20.0`, `webkit` `1.18.0`, `lifecycle` `2.11.1`, `media3` `1.11.2`, and `robolectric` `4.18.1` (PR #111).
+
 ## 1.2.5 (2026-12-29)
 
 - Applied high-ROI design patterns across sync, AdBlock, core/data, and UI lifecycle: reused ciphers/buffers, bounded sessions, snapshotted bookmarks, optimized cosmetic hiding and parallel list downloads, batched blocked-ad callbacks, async tab restore, transactional imports, event-driven UI lifecycle, clear-on-hide overlays, favicon fast-paths, and thread-safe cached `DateFormat` formatters (`-21%` AdBlock p99, `-49.7%` hiding styles, `-11.6%` TV Home cold start, and `121 → 67` Home views) (PR #110).
