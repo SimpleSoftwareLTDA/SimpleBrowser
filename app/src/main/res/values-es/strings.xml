@@ -654,4 +654,8 @@
     <string name="voice_error_busy">El reconocimiento de voz está ocupado. Inténtalo de nuevo.</string>
     <string name="voice_error_language">Este idioma no está disponible para el reconocimiento de voz</string>
     <string name="voice_error_generic">Falló el reconocimiento de voz</string>
+    <string name="update_version_summary">Versión %1$s (instalada: %2$s)</string>
+    <string name="update_default_notes">Corrección de errores y mejoras de rendimiento.</string>
+    <string name="settings_whats_new">Novedades</string>
+    <string name="updated_to_version_toast">Actualizado a %s · Consulta las novedades en Ajustes → Acerca de</string>
 </resources>

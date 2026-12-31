@@ -77,4 +77,24 @@ class NoticeDialogScrollTest {
         press(dialog, KeyEvent.KEYCODE_DPAD_UP)
         assertTrue("DPAD_UP scrolls up, scrollY=" + scroll.scrollY, scroll.scrollY < down)
     }
+
+    @Test
+    fun whatsNewDialogScrollsWithDpadAndHidesVersionSummary() {
+        val longNotes = (1..30).joinToString("\n") { "- Improvement item $it for TV users" }
+        val dialog = showWhatsNewDialog(activity, "What's new", "## 1.2.5\n\n$longNotes")
+        ShadowLooper.idleMainLooper()
+        val summary = dialog.findViewById<TextView>(R.id.tvVersionSummary)!!
+        val scroll = dialog.findViewById<ScrollView>(R.id.scrollChanges)!!
+        assertEquals(View.GONE, summary.visibility)
+        val decor = dialog.window!!.decorView
+        decor.measure(
+            View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
+        decor.layout(0, 0, 1280, 720)
+        ShadowLooper.idleMainLooper()
+        assertTrue("ScrollView focused", scroll.isFocused)
+        press(dialog, KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue("DPAD_DOWN scrolls What's new", scroll.scrollY > 0)
+        dialog.dismiss()
+    }
 }

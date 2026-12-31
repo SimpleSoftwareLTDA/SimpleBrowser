@@ -670,4 +670,8 @@
     <string name="voice_error_busy">Розпізнавання мовлення зайняте. Спробуйте ще раз.</string>
     <string name="voice_error_language">Ця мова недоступна для розпізнавання мовлення</string>
     <string name="voice_error_generic">Помилка розпізнавання мовлення</string>
+  <string name="update_version_summary">Версія %1$s (встановлена: %2$s)</string>
+  <string name="update_default_notes">Виправлення помилок і покращення продуктивності.</string>
+  <string name="settings_whats_new">Що нового</string>
+  <string name="updated_to_version_toast">Оновлено до %s · Див. «Що нового» в Налаштування → Про додаток</string>
 </resources>

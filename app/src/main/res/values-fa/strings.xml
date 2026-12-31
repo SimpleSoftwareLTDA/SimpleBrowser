@@ -636,4 +636,8 @@
     <string name="voice_error_busy">تشخیص گفتار مشغول است. دوباره تلاش کنید.</string>
     <string name="voice_error_language">این زبان برای تشخیص گفتار در دسترس نیست</string>
     <string name="voice_error_generic">تشخیص گفتار ناموفق بود</string>
+  <string name="update_version_summary">نسخه %1$s (نصب‌شده: %2$s)</string>
+  <string name="update_default_notes">رفع اشکالات و بهبود عملکرد.</string>
+  <string name="settings_whats_new">تغییرات جدید</string>
+  <string name="updated_to_version_toast">به %s به‌روزرسانی شد · تغییرات را در تنظیمات ← درباره ببینید</string>
 </resources>

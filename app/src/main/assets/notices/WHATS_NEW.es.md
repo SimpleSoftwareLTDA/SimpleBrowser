@@ -1,0 +1,30 @@
+# Novedades
+
+## 1.2.5 (2026-12-29)
+
+- Inicio más rápido y navegación más fluida en la TV, con menor uso de memoria.
+- Nuevo tema oscuro negro OLED y dorado en la app, en las páginas de error y en la sincronización con el móvil.
+- Mayor seguridad y privacidad al navegar por sitios web.
+- Se corrigió el guardado del progreso de los videos para reanudar donde lo dejaste.
+- Se corrigió la recarga inesperada de la pestaña activa al volver a la aplicación.
+
+## 1.2.4 (2026-12-28)
+
+- Desplazamiento más suave en páginas de video con el cursor virtual (sin clics accidentales al mantener las flechas).
+- Bloqueador de anuncios mucho más ligero, con menos uso de memoria y almacenamiento.
+- Menor uso de CPU al ver videos en el reproductor integrado.
+- Inicio más rápido y mejoras en la búsqueda por voz y los permisos de micrófono.
+
+## 1.2.3 (2026-12-26)
+
+- Nueva pantalla de inicio nativa que se abre al instante y consume menos memoria.
+- Arranque más rápido y menús más fluidos en Android TV, incluso en equipos con poca memoria.
+- Se quitó la barra de progreso duplicada sobre videos web en pantalla completa como YouTube.
+
+## 1.2.2 (2026-12-26)
+
+- El modo incógnito y las descargas ahora funcionan de forma más estable.
+- Nuevas opciones de vista de sitios: Escritorio, Tablet y Móvil (Móvil es la predeterminada en TV).
+- El reproductor integrado recuerda la velocidad y la posición, y reintenta tras cortes breves de conexión.
+- Descargas más confiables con menos conflictos de nombres y reanudación más segura.
+- Mejor control remoto y cursor virtual en páginas web, formularios y videos en pantalla completa.

@@ -722,4 +722,8 @@
     <string name="voice_error_busy">Voice recognition is busy. Try again.</string>
     <string name="voice_error_language">This language is not available for voice recognition</string>
     <string name="voice_error_generic">Voice recognition failed</string>
+    <string name="update_version_summary">Version %1$s (installed: %2$s)</string>
+    <string name="update_default_notes">Bug fixes and performance improvements.</string>
+    <string name="settings_whats_new">What\'s new</string>
+    <string name="updated_to_version_toast">Updated to %s · See What\'s new in Settings → About</string>
 </resources>

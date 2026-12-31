@@ -629,6 +629,8 @@ class SettingsNavigatorTest {
     fun licenseAndThirdPartyNoticesOpenFromTheAssets() {
         val navigator = navigator(tvUi = false)
         navigator.show(Category.ABOUT)
+        navigator.act(row<Row.Link>(Key.LINK_WHATS_NEW))
+        assertEquals("notice ${SettingsNavigator.ASSET_WHATS_NEW}", log.last())
         navigator.act(row<Row.Link>(Key.LINK_LICENSE))
         assertEquals("notice ${SettingsNavigator.ASSET_LICENSE}", log.last())
         navigator.act(row<Row.Link>(Key.LINK_THIRD_PARTY))

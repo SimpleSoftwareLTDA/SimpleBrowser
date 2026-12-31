@@ -40,6 +40,8 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           NOTES_PATH: ${{ runner.temp }}/RELEASE_NOTES.md
+          USER_NOTES_PATH: ${{ runner.temp }}/USER_RELEASE_NOTES.md
+          USER_NOTES_I18N_PATH: ${{ runner.temp }}/USER_RELEASE_NOTES_I18N.json
         run: |
           set -euo pipefail
           if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
@@ -56,10 +58,21 @@ jobs:
           fi
 
           python3 - <<'EOF'
-          import os, pathlib, re, sys
+          import json, os, pathlib, re, sys
 
           ver = os.environ["INPUT_VERSION"]
+          is_prerelease = os.environ["INPUT_PRERELEASE"] == "pre-release"
           notes_path = pathlib.Path(os.environ["NOTES_PATH"])
+          user_notes_path = pathlib.Path(os.environ["USER_NOTES_PATH"])
+          user_notes_i18n_path = pathlib.Path(os.environ["USER_NOTES_I18N_PATH"])
+
+          def extract_section(path: pathlib.Path, version: str) -> str:
+              if not path.is_file():
+                  return ""
+              text = path.read_text(encoding="utf-8")
+              pattern = rf"^##\s+{re.escape(version)}(?:\s+\([^\n]*\))?\s*\n(.*?)(?=^##\s+|\Z)"
+              m = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
+              return m.group(1).strip() if m else ""
 
           gradle = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
           codes = re.findall(r"^\s*versionCode\s*=\s*(\d+)\s*$", gradle, flags=re.MULTILINE)
@@ -72,19 +85,35 @@ jobs:
               print(f"::error::Version mismatch: input '{ver}' != app/build.gradle.kts versionName '{name}'.")
               sys.exit(1)
 
-          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
-          pattern = rf"^##\s+{re.escape(ver)}(?:\s+\([^\n]*\))?\s*\n(.*?)(?=^##\s+|\Z)"
-          m = re.search(pattern, changelog, flags=re.MULTILINE | re.DOTALL)
-          notes = m.group(1).strip() if m else ""
+          notes = extract_section(pathlib.Path("CHANGELOG.md"), ver)
           if not notes:
               print(f"::error::Missing or empty CHANGELOG.md section for version '{ver}'.")
               sys.exit(1)
 
+          notices_dir = pathlib.Path("app/src/main/assets/notices")
+          user_notes = extract_section(notices_dir / "WHATS_NEW.md", ver)
+          if not user_notes:
+              if not is_prerelease:
+                  print(f"::error::Missing or empty {notices_dir / 'WHATS_NEW.md'} section for version '{ver}'.")
+                  sys.exit(1)
+              print(f"::warning::No user-facing notes in {notices_dir / 'WHATS_NEW.md'} for pre-release '{ver}'.")
+
+          user_notes_i18n = {}
+          for path in sorted(notices_dir.glob("WHATS_NEW.*.md")):
+              lang = path.name[len("WHATS_NEW."):-len(".md")].strip().lower()
+              if not lang:
+                  continue
+              localized = extract_section(path, ver)
+              if localized:
+                  user_notes_i18n[lang] = localized
+
           notes_path.write_text(notes + "\n", encoding="utf-8")
+          user_notes_path.write_text((user_notes + "\n") if user_notes else "", encoding="utf-8")
+          user_notes_i18n_path.write_text(json.dumps(user_notes_i18n, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
               env_file.write(f"VERSION_CODE={code}\n")
               env_file.write(f"VERSION_NAME={name}\n")
-          print(f"Validated version {name} (versionCode={code}), {len(notes)} chars of release notes.")
+          print(f"Validated version {name} (versionCode={code}), {len(notes)} chars dev notes, {len(user_notes)} chars user notes, locales={sorted(user_notes_i18n.keys())}.")
           EOF
 
       - uses: actions/setup-java@v6
@@ -197,17 +226,47 @@ jobs:
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          NOTES_PATH: ${{ runner.temp }}/RELEASE_NOTES.md
+          USER_NOTES_PATH: ${{ runner.temp }}/USER_RELEASE_NOTES.md
+          USER_NOTES_I18N_PATH: ${{ runner.temp }}/USER_RELEASE_NOTES_I18N.json
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           python3 - <<'EOF'
           import json, os, pathlib
 
+          MAX_CHANGELOG_ENTRIES = 10
           code = int(os.environ["VERSION_CODE"])
           name = os.environ["VERSION_NAME"]
           ver = os.environ["INPUT_VERSION"]
-          notes = pathlib.Path(os.environ["NOTES_PATH"]).read_text(encoding="utf-8").strip()
+          notes = pathlib.Path(os.environ["USER_NOTES_PATH"]).read_text(encoding="utf-8").strip()
+          i18n_path = pathlib.Path(os.environ["USER_NOTES_I18N_PATH"])
+          notes_i18n = json.loads(i18n_path.read_text(encoding="utf-8")) if i18n_path.is_file() else {}
+
+          latest_path = pathlib.Path("latest_version.json")
+          existing_changelog = []
+          if latest_path.is_file():
+              try:
+                  old_data = json.loads(latest_path.read_text(encoding="utf-8"))
+                  if isinstance(old_data.get("changelog"), list):
+                      existing_changelog = old_data["changelog"]
+              except Exception:
+                  existing_changelog = []
+
+          entry = {
+              "versionCode": code,
+              "versionName": name,
+              "changes": notes,
+          }
+          if notes_i18n:
+              entry["changes_i18n"] = notes_i18n
+
+          merged = [entry] + [
+              item for item in existing_changelog
+              if isinstance(item, dict) and item.get("versionCode") != code
+          ]
+          merged.sort(key=lambda item: int(item.get("versionCode", 0)), reverse=True)
+          merged = merged[:MAX_CHANGELOG_ENTRIES]
+
           data = {
               "channels": [{
                   "name": "release",
@@ -216,13 +275,9 @@ jobs:
                   "minAPI": 24,
                   "url": f"https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v{ver}/simple-browser-{ver}-generic.apk",
               }],
-              "changelog": [{
-                  "versionCode": code,
-                  "versionName": name,
-                  "changes": notes,
-              }],
+              "changelog": merged,
           }
-          with open("latest_version.json", "w", encoding="utf-8") as f:
+          with open(latest_path, "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2, ensure_ascii=False)
               f.write("\n")
           EOF

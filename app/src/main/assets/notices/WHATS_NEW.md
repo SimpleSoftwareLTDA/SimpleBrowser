@@ -1,0 +1,30 @@
+# What's new
+
+## 1.2.5 (2026-12-29)
+
+- Faster startup and smoother navigation on TV, with lower memory usage.
+- New pure black OLED and gold dark theme across the app, error pages, and phone sync.
+- Stronger privacy and security while browsing web pages.
+- Fixed video playback progress saving so videos resume where you left off.
+- Fixed active tabs reloading unexpectedly when switching back to the app.
+
+## 1.2.4 (2026-12-28)
+
+- Smoother scrolling on video pages with the virtual cursor (no more accidental clicks when holding arrow keys).
+- Much lighter ad blocker that uses less memory and storage.
+- Lower CPU usage while watching videos in the built-in player.
+- Faster startup and improved voice search and microphone permission handling.
+
+## 1.2.3 (2026-12-26)
+
+- New native home screen that opens instantly and uses less memory.
+- Faster launch and smoother menus on Android TV, including devices with low memory.
+- Removed the extra progress bar overlay on fullscreen web videos like YouTube.
+
+## 1.2.2 (2026-12-26)
+
+- Incognito mode and downloads now run more reliably together.
+- Added Desktop, Tablet, and Mobile site view options (Mobile is the default on TV).
+- The built-in player remembers playback speed and position, and retries after brief connection drops.
+- More reliable downloads with fewer name conflicts and safer resume checks.
+- Improved remote control and virtual cursor navigation on web pages, forms, and fullscreen videos.

@@ -619,4 +619,8 @@
     <string name="voice_error_busy">Dịch vụ nhận dạng giọng nói đang bận. Hãy thử lại.</string>
     <string name="voice_error_language">Ngôn ngữ này không khả dụng để nhận dạng giọng nói</string>
     <string name="voice_error_generic">Nhận dạng giọng nói thất bại</string>
+  <string name="update_version_summary">Phiên bản %1$s (đã cài đặt: %2$s)</string>
+  <string name="update_default_notes">Sửa lỗi và cải thiện hiệu suất.</string>
+  <string name="settings_whats_new">Có gì mới</string>
+  <string name="updated_to_version_toast">Đã cập nhật lên %s · Xem Có gì mới trong Cài đặt → Giới thiệu</string>
 </resources>

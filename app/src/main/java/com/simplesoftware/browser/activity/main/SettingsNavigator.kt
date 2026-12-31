@@ -53,7 +53,7 @@ class SettingsNavigator(
         CURSOR_SPEED, CURSOR_ACCELERATION, JOYSTICK, SHORTCUT,
         CLEAR_CACHE, ENGINE_DEBUG, DOWNLOAD_FOLDER, PROXY, PROXY_TYPE, PROXY_HOST, PROXY_PORT, PROXY_USERNAME, PROXY_PASSWORD,
         INFO, INFO_TV_BRO, UPDATE, AUTO_UPDATE, UPDATE_CHANNEL,
-        LINK_SOURCE, LINK_TV_BRO, LINK_LICENSE, LINK_THIRD_PARTY, LINK_PRIVACY
+        LINK_WHATS_NEW, LINK_SOURCE, LINK_TV_BRO, LINK_LICENSE, LINK_THIRD_PARTY, LINK_PRIVACY
     }
 
     /** The values that are read when the app starts: changing one needs a restart */
@@ -311,6 +311,8 @@ class SettingsNavigator(
         const val ASSET_THIRD_PARTY = "notices/THIRD-PARTY.md"
         /** The privacy policy of the app, shipped in its assets so it can be read offline */
         const val ASSET_PRIVACY_POLICY = "notices/PRIVACY.md"
+        /** User-facing release notes shipped in the assets (localized variants sit alongside it) */
+        const val ASSET_WHATS_NEW = "notices/WHATS_NEW.md"
 
         /** The index of the custom search engine in the options of Search engine */
         val CUSTOM_SEARCH_ENGINE = Config.SearchEnginesURLs.size - 1
@@ -1032,6 +1034,7 @@ class SettingsNavigator(
             sections += Section(string(R.string.settings_group_updates), rows)
         }
         sections += Section(string(R.string.settings_group_links), listOf(
+            Row.Link(Key.LINK_WHATS_NEW, string(R.string.settings_whats_new), "", ASSET_WHATS_NEW),
             Row.Link(Key.LINK_SOURCE, string(R.string.settings_source_code), URL_SOURCE),
             Row.Link(Key.LINK_TV_BRO, string(R.string.settings_tv_bro_source_code), URL_TV_BRO),
             Row.Link(Key.LINK_LICENSE, string(R.string.settings_license), "", ASSET_LICENSE),

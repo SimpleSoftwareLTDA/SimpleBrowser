@@ -55,6 +55,16 @@ class SimpleBrowser : Application() {
             }
         }
 
+        @Volatile
+        private var pendingUpdatedFromVersionCode: Int? = null
+
+        /** Returns and clears the previous versionCode when this process started after an app upgrade. */
+        fun consumeUpdatedFromVersionCode(): Int? {
+            val previous = pendingUpdatedFromVersionCode ?: return null
+            pendingUpdatedFromVersionCode = null
+            return previous
+        }
+
         const val CHANNEL_ID_DOWNLOADS: String = "downloads"
         const val MAIN_PREFS_NAME = "main.xml"
         val TAG = SimpleBrowser::class.simpleName
@@ -130,9 +140,13 @@ class SimpleBrowser : Application() {
 
     private fun clearUpdateFilesAfterAppUpdate() {
         val config = AppContext.provideConfig()
-        if (config.appVersionCodeMark == BuildConfig.VERSION_CODE) return
-        Log.i(TAG, "App version code changed from ${config.appVersionCodeMark} to ${BuildConfig.VERSION_CODE}")
+        val previousVersionCode = config.appVersionCodeMark
+        if (previousVersionCode == BuildConfig.VERSION_CODE) return
+        Log.i(TAG, "App version code changed from $previousVersionCode to ${BuildConfig.VERSION_CODE}")
         config.appVersionCodeMark = BuildConfig.VERSION_CODE
+        if (previousVersionCode in 1 until BuildConfig.VERSION_CODE) {
+            pendingUpdatedFromVersionCode = previousVersionCode
+        }
         container.appScope.launch(Dispatchers.IO) {
             UpdateChecker.clearTempFilesIfAny(this@SimpleBrowser)
         }

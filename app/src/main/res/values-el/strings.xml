@@ -637,4 +637,8 @@
     <string name="voice_error_busy">Η αναγνώριση φωνής είναι απασχολημένη. Δοκιμάστε ξανά.</string>
     <string name="voice_error_language">Αυτή η γλώσσα δεν είναι διαθέσιμη για αναγνώριση φωνής</string>
     <string name="voice_error_generic">Η αναγνώριση φωνής απέτυχε</string>
+    <string name="update_version_summary">Έκδοση %1$s (εγκατεστημένη: %2$s)</string>
+    <string name="update_default_notes">Διορθώσεις σφαλμάτων και βελτιώσεις απόδοσης.</string>
+    <string name="settings_whats_new">Τι νέο υπάρχει</string>
+    <string name="updated_to_version_toast">Ενημερώθηκε σε %s · Δείτε τι νέο υπάρχει στις Ρυθμίσεις → Πληροφορίες</string>
 </resources>

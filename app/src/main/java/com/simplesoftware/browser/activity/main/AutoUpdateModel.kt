@@ -117,7 +117,7 @@ class AutoUpdateModel: ActiveModel() {
                     activity.showSettings(SettingsNavigator.Category.ABOUT)
                 }
             }
-        })
+        }, currentVersionName = BuildConfig.VERSION_NAME)
     }
 
     fun saveAutoCheckUpdates(need: Boolean) {
