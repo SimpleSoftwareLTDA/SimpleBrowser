@@ -1,0 +1,5 @@
+* Clearer, localized update notes with D-pad scrolling on TV
+* New What's new screen in Settings > About (works offline) and a brief notice after updating
+* Offline privacy policy and faster notice loading in About
+* Stronger WebView security defaults (file access disabled and Safe Browsing enabled)
+* Updated video player and Android libraries for stability
