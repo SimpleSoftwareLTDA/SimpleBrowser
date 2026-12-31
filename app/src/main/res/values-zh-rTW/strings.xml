@@ -619,4 +619,8 @@
     <string name="voice_error_busy">語音辨識服務忙碌中，請重試。</string>
     <string name="voice_error_language">此語言不支援語音辨識</string>
     <string name="voice_error_generic">語音辨識失敗</string>
+    <string name="update_version_summary">版本 %1$s（已安裝：%2$s）</string>
+    <string name="update_default_notes">錯誤修正與效能改進。</string>
+    <string name="settings_whats_new">更新內容</string>
+    <string name="updated_to_version_toast">已更新至 %s · 請在「設定 → 關於」中查看更新內容</string>
 </resources>

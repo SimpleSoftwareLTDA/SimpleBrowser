@@ -74,4 +74,93 @@ class UpdateCheckerTest {
         assertEquals("", result.url)
         assertEquals(listOf("release", "beta"), result.availableChannels.toList())
     }
+
+    @Test
+    fun parsesOptionalLocalizedChangesAndFallsBackToEnglish() {
+        val json = """
+            {
+              "channels": [
+                {
+                  "name": "release",
+                  "latestVersionName": "1.2.5",
+                  "latestVersionCode": 14,
+                  "minAPI": 24,
+                  "url": "https://example.com/simple-browser-1.2.5-generic.apk"
+                }
+              ],
+              "changelog": [
+                {
+                  "versionCode": 14,
+                  "versionName": "1.2.5",
+                  "changes": "- Faster startup",
+                  "changes_i18n": {
+                    "pt": "- Inicialização mais rápida",
+                    "es": "- Inicio más rápido"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val result = UpdateChecker(12, "geckoExcluded").parseVersionFile(json, arrayOf("release"), "arm64-v8a", 30)
+        val entry = result.changelog.single()
+        assertEquals("- Inicialização mais rápida", entry.changesFor(java.util.Locale.forLanguageTag("pt-BR")))
+        assertEquals("- Inicio más rápido", entry.changesFor(java.util.Locale.forLanguageTag("es-AR")))
+        assertEquals("- Faster startup", entry.changesFor(java.util.Locale.GERMANY))
+    }
+
+    @Test
+    fun showUpdateDialogDisplaysVersionSummaryLocalizedNotesAndFallback() {
+        val activity = org.robolectric.Robolectric.buildActivity(androidx.appcompat.app.AppCompatActivity::class.java)
+            .also { it.get().setTheme(com.simplesoftware.browser.R.style.AppTheme) }
+            .setup().get()
+        val checker = UpdateChecker(12, "geckoExcluded")
+        val json = """
+            {
+              "channels": [
+                {
+                  "name": "release",
+                  "latestVersionName": "1.2.5",
+                  "latestVersionCode": 14,
+                  "minAPI": 24,
+                  "url": "https://example.com/simple-browser-1.2.5-generic.apk"
+                }
+              ],
+              "changelog": [
+                {
+                  "versionCode": 14,
+                  "versionName": "1.2.5",
+                  "changes": "- **Cleaner** `notes`",
+                  "changes_i18n": { "pt": "- Notas em português" }
+                }
+              ]
+            }
+        """.trimIndent()
+        checker.versionCheckResult = checker.parseVersionFile(json, arrayOf("release"), "arm64-v8a", 30)
+        val callback = object : UpdateChecker.DialogCallback {
+            override fun download() {}
+            override fun later() {}
+            override fun settings() {}
+        }
+        val dialog = checker.showUpdateDialog(
+            activity,
+            callback,
+            currentVersionName = "1.2.3",
+            locale = java.util.Locale.forLanguageTag("pt-BR")
+        )!!
+        val summary = dialog.findViewById<android.widget.TextView>(com.simplesoftware.browser.R.id.tvVersionSummary)!!
+        val changes = dialog.findViewById<android.widget.TextView>(com.simplesoftware.browser.R.id.tvChanges)!!
+        assertEquals(android.view.View.VISIBLE, summary.visibility)
+        assertEquals("Version 1.2.5 (installed: 1.2.3)", summary.text.toString())
+        assertEquals("1.2.5\n•\u00A0Notas em português", changes.text.toString())
+        dialog.dismiss()
+
+        // Fallback when no changelog entry has versionCode > currentVersionCode
+        checker.versionCheckResult = UpdateChecker.UpdateCheckResult(
+            14, "1.2.5", "release", "https://example.com/app.apk", arrayListOf(), arrayOf("release")
+        )
+        val fallbackDialog = checker.showUpdateDialog(activity, callback, currentVersionName = "1.2.3")!!
+        val fallbackText = fallbackDialog.findViewById<android.widget.TextView>(com.simplesoftware.browser.R.id.tvChanges)!!.text.toString()
+        assertEquals(activity.getString(com.simplesoftware.browser.R.string.update_default_notes), fallbackText)
+        fallbackDialog.dismiss()
+    }
 }

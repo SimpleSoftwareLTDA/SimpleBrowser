@@ -12,7 +12,38 @@
     {
       "versionCode": 14,
       "versionName": "1.2.5",
-      "changes": "- Applied high-ROI design patterns across sync, AdBlock, core/data, and UI lifecycle: reused ciphers/buffers, bounded sessions, snapshotted bookmarks, optimized cosmetic hiding and parallel list downloads, batched blocked-ad callbacks, async tab restore, transactional imports, event-driven UI lifecycle, clear-on-hide overlays, favicon fast-paths, and thread-safe cached `DateFormat` formatters (`-21%` AdBlock p99, `-49.7%` hiding styles, `-11.6%` TV Home cold start, and `121 → 67` Home views) (PR #110).\n- Prevented cross-instance `PlaybackPositions` eviction by reading `KEY_RECENT` from `SharedPreferences` on writes while still skipping redundant `KEY_RECENT` writes and `apply()` calls (PR #110).\n- Applied the pure OLED black (`#000000`) and gold (`#dfb15b`) dark mode palette across the app, error/certificate pages, and phone sync page.\n- Hardened injected JS assets and the `AndroidJSInterface` bridge.\n- Kept active tab engines alive when a stale activity detaches.\n- Regenerated Baseline and Startup Profiles.\n- Build and tooling updates: pinned Java 21 with `mise`, removed the space from `rootProject.name`, enabled Gradle build caches and parallel builds, and switched release signing reads to Gradle environment providers."
+      "changes": "- Faster startup and smoother navigation on TV, with lower memory usage.\n- New pure black OLED and gold dark theme across the app, error pages, and phone sync.\n- Stronger privacy and security while browsing web pages.\n- Fixed video playback progress saving so videos resume where you left off.\n- Fixed active tabs reloading unexpectedly when switching back to the app.",
+      "changes_i18n": {
+        "es": "- Inicio más rápido y navegación más fluida en la TV, con menor uso de memoria.\n- Nuevo tema oscuro negro OLED y dorado en la app, en las páginas de error y en la sincronización con el móvil.\n- Mayor seguridad y privacidad al navegar por sitios web.\n- Se corrigió el guardado del progreso de los videos para reanudar donde lo dejaste.\n- Se corrigió la recarga inesperada de la pestaña activa al volver a la aplicación.",
+        "pt": "- Inicialização mais rápida e navegação mais fluida na TV, com menor uso de memória.\n- Novo tema escuro preto OLED e dourado em todo o app, nas páginas de erro e na sincronização com o celular.\n- Mais segurança e privacidade ao navegar em sites.\n- Corrigido o salvamento do progresso dos vídeos para continuar exatamente de onde você parou.\n- Corrigido o recarregamento inesperado da aba ativa ao voltar para o aplicativo."
+      }
+    },
+    {
+      "versionCode": 13,
+      "versionName": "1.2.4",
+      "changes": "- Smoother scrolling on video pages with the virtual cursor (no more accidental clicks when holding arrow keys).\n- Much lighter ad blocker that uses less memory and storage.\n- Lower CPU usage while watching videos in the built-in player.\n- Faster startup and improved voice search and microphone permission handling.",
+      "changes_i18n": {
+        "es": "- Desplazamiento más suave en páginas de video con el cursor virtual (sin clics accidentales al mantener las flechas).\n- Bloqueador de anuncios mucho más ligero, con menos uso de memoria y almacenamiento.\n- Menor uso de CPU al ver videos en el reproductor integrado.\n- Inicio más rápido y mejoras en la búsqueda por voz y los permisos de micrófono.",
+        "pt": "- Rolagem mais suave em páginas de vídeo com o cursor virtual (sem cliques acidentais ao segurar as setas).\n- Bloqueador de anúncios muito mais leve, usando menos memória e espaço na TV.\n- Menor uso do processador ao assistir vídeos no player integrado.\n- Inicialização mais rápida e melhorias na busca por voz e nas permissões de microfone."
+      }
+    },
+    {
+      "versionCode": 12,
+      "versionName": "1.2.3",
+      "changes": "- New native home screen that opens instantly and uses less memory.\n- Faster launch and smoother menus on Android TV, including devices with low memory.\n- Removed the extra progress bar overlay on fullscreen web videos like YouTube.",
+      "changes_i18n": {
+        "es": "- Nueva pantalla de inicio nativa que se abre al instante y consume menos memoria.\n- Arranque más rápido y menús más fluidos en Android TV, incluso en equipos con poca memoria.\n- Se quitó la barra de progreso duplicada sobre videos web en pantalla completa como YouTube.",
+        "pt": "- Nova tela inicial nativa que abre instantaneamente e usa menos memória.\n- Abertura mais rápida e menus mais fluidos no Android TV, inclusive em aparelhos com pouca memória.\n- Removida a barra de progresso duplicada sobre vídeos em tela cheia, como no YouTube."
+      }
+    },
+    {
+      "versionCode": 10,
+      "versionName": "1.2.2",
+      "changes": "- Incognito mode and downloads now run more reliably together.\n- Added Desktop, Tablet, and Mobile site view options (Mobile is the default on TV).\n- The built-in player remembers playback speed and position, and retries after brief connection drops.\n- More reliable downloads with fewer name conflicts and safer resume checks.\n- Improved remote control and virtual cursor navigation on web pages, forms, and fullscreen videos.",
+      "changes_i18n": {
+        "es": "- El modo incógnito y las descargas ahora funcionan de forma más estable.\n- Nuevas opciones de vista de sitios: Escritorio, Tablet y Móvil (Móvil es la predeterminada en TV).\n- El reproductor integrado recuerda la velocidad y la posición, y reintenta tras cortes breves de conexión.\n- Descargas más confiables con menos conflictos de nombres y reanudación más segura.\n- Mejor control remoto y cursor virtual en páginas web, formularios y videos en pantalla completa.",
+        "pt": "- Modo anônimo e downloads agora funcionam de forma mais estável.\n- Novas opções de visualização de sites: Desktop, Tablet e Mobile (Mobile é o padrão na TV).\n- O player integrado agora lembra a velocidade e a posição do vídeo, além de tentar novamente após quedas rápidas de conexão.\n- Downloads mais confiáveis, evitando conflitos de nomes e retomando com mais segurança.\n- Navegação melhorada com controle remoto e cursor virtual em sites, formulários e vídeos em tela cheia."
+      }
     }
   ]
 }

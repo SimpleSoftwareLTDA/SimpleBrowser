@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scrollable release notes dialog for updates and About -> What's new (D-pad friendly on TV) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="?attr/dialogPreferredPadding"
+    android:paddingTop="@dimen/ds_space_icon_text"
+    android:paddingEnd="?attr/dialogPreferredPadding">
+
+    <TextView
+        android:id="@+id/tvVersionSummary"
+        style="@style/Widget.SimpleBrowser.Text.Caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="@dimen/ds_space_icon_text"
+        android:textColor="?attr/tbColorDsInkFaint"
+        android:visibility="gone"
+        tools:text="Version 1.2.5 (installed: 1.2.3)"
+        tools:visibility="visible" />
+
+    <ScrollView
+        android:id="@+id/scrollChanges"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:descendantFocusability="blocksDescendants"
+        android:fadeScrollbars="false"
+        android:focusable="true"
+        android:scrollbars="vertical">
+
+        <TextView
+            android:id="@+id/tvChanges"
+            style="@style/Widget.SimpleBrowser.Text.Body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingMultiplier="1.25"
+            android:paddingTop="@dimen/ds_space_icon_text"
+            android:paddingBottom="@dimen/ds_space_gutter"
+            android:textColor="?attr/tbColorDsInk"
+            tools:text="1.2.5\n• Faster startup on TV" />
+    </ScrollView>
+</LinearLayout>

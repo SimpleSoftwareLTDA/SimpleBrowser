@@ -670,4 +670,8 @@
     <string name="voice_error_busy">Распознавание речи занято. Повторите попытку.</string>
     <string name="voice_error_language">Этот язык недоступен для распознавания речи</string>
     <string name="voice_error_generic">Ошибка распознавания речи</string>
+  <string name="update_version_summary">Версия %1$s (установлена: %2$s)</string>
+  <string name="update_default_notes">Исправления ошибок и улучшения производительности.</string>
+  <string name="settings_whats_new">Что нового</string>
+  <string name="updated_to_version_toast">Обновлено до %s · См. «Что нового» в Настройки → О приложении</string>
 </resources>

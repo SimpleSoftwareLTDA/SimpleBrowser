@@ -384,12 +384,21 @@ class SettingsShellCallback(
     }
 
     override fun showNotice(title: String, assetPath: String) {
+        val isWhatsNew = assetPath == SettingsNavigator.ASSET_WHATS_NEW
         activity.lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) {
-                activity.assets.open(assetPath).bufferedReader().use { it.readText() }
+                if (isWhatsNew) {
+                    com.simplesoftware.browser.utils.ReleaseNotesFormatter.loadAssetForLocale(activity, assetPath)
+                } else {
+                    activity.assets.open(assetPath).bufferedReader().use { it.readText() }
+                }
             }
             if (!activity.isFinishing && !activity.isDestroyed) {
-                showNoticeDialog(activity, title, text)
+                if (isWhatsNew) {
+                    showWhatsNewDialog(activity, title, text)
+                } else {
+                    showNoticeDialog(activity, title, text)
+                }
             }
         }
     }
@@ -407,6 +416,23 @@ class SettingsShellCallback(
     override fun restart() {
         SimpleBrowser.restartBrowser(activity)
     }
+}
+
+/** Shows formatted user-facing release notes in a D-pad scrollable dialog matching the design system. */
+internal fun showWhatsNewDialog(activity: AppCompatActivity, title: String, markdown: String): AlertDialog {
+    val vb = com.simplesoftware.browser.databinding.DialogUpdateAvailableBinding.inflate(
+        android.view.LayoutInflater.from(activity)
+    )
+    vb.tvVersionSummary.visibility = android.view.View.GONE
+    vb.tvChanges.text = com.simplesoftware.browser.utils.ReleaseNotesFormatter.formatMarkdownToSpanned(markdown)
+    val dialog = AlertDialog.Builder(activity)
+        .setTitle(title)
+        .setView(vb.root)
+        .setPositiveButton(R.string.ok, null)
+        .create()
+    dialog.setOnShowListener { vb.scrollChanges.requestFocus() }
+    dialog.show()
+    return dialog
 }
 
 /** Shows [text] (a license or the third-party notices) in a dialog that the D-pad can scroll */

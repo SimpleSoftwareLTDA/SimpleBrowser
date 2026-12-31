@@ -670,4 +670,8 @@
     <string name="voice_error_busy">זיהוי הדיבור עסוק. נסה שוב.</string>
     <string name="voice_error_language">שפה זו אינה זמינה לזיהוי דיבור</string>
     <string name="voice_error_generic">זיהוי הדיבור נכשל</string>
+  <string name="update_version_summary">גרסה %1$s (מותקנת: %2$s)</string>
+  <string name="update_default_notes">תיקוני באגים ושיפורי ביצועים.</string>
+  <string name="settings_whats_new">מה חדש</string>
+  <string name="updated_to_version_toast">עודכן לגרסה %s · ראה מה חדש ב-הגדרות ← אודות</string>
 </resources>

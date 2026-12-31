@@ -670,4 +670,8 @@
     <string name="voice_error_busy">Rozpoznawanie mowy jest zajęte. Spróbuj ponownie.</string>
     <string name="voice_error_language">Ten język nie jest dostępny do rozpoznawania mowy</string>
     <string name="voice_error_generic">Rozpoznawanie mowy nie powiodło się</string>
+  <string name="update_version_summary">Wersja %1$s (zainstalowana: %2$s)</string>
+  <string name="update_default_notes">Poprawki błędów i ulepszenia wydajności.</string>
+  <string name="settings_whats_new">Co nowego</string>
+  <string name="updated_to_version_toast">Zaktualizowano do %s · Zobacz Co nowego w Ustawienia → Informacje</string>
 </resources>

@@ -179,13 +179,16 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 
 ## Release
 
-- Prepare a release by bumping `versionCode`/`versionName` in `app/build.gradle.kts` and adding a
-  `## <version>` section to `CHANGELOG.md`.
+- Prepare a release by bumping `versionCode`/`versionName` in `app/build.gradle.kts`, adding a
+  `## <version>` section to `CHANGELOG.md` (technical notes for GitHub Releases), and adding a short
+  user-facing `## <version>` section to `app/src/main/assets/notices/WHATS_NEW.md` (plus localized
+  `WHATS_NEW.<lang>.md` files such as `pt` and `es`).
 - Releases use the manual `.github/workflows/release.yml` workflow (`workflow_dispatch` with a `version`
   and a release type, `release` or `pre-release`), which runs from `master` with concurrency protection. It:
   1. validates `version` format, checks it matches `versionName` in `app/build.gradle.kts`, checks that the
-     tag `v<version>` does not exist, rejects pre-release strings on `release`, and requires a non-empty
-     `## <version>` section in `CHANGELOG.md` (written transiently to `${RUNNER_TEMP}/RELEASE_NOTES.md`);
+     tag `v<version>` does not exist, rejects pre-release strings on `release`, requires a non-empty
+     `## <version>` section in `CHANGELOG.md` (written transiently to `${RUNNER_TEMP}/RELEASE_NOTES.md`), and
+     extracts user-facing notes from `app/src/main/assets/notices/WHATS_NEW*.md` (required for `release`);
   2. runs unit tests and lint (`:adblock:testDebugUnitTest`, `:app:common:testDebugUnitTest`,
      `:app:testGenericDebugUnitTest`, `:app:lintGenericDebug`);
   3. decodes the keystore to `${RUNNER_TEMP}/keystore.jks` (always removed afterwards), builds and signs
@@ -194,9 +197,9 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
      `simple-browser-<version>-generic.apk.sha256`;
   5. publishes the GitHub release `v<version>` with `softprops/action-gh-release@v3`
      (`fail_on_unmatched_files: true`), uploading the APK and `.sha256`;
-  6. when the release type is `release`, regenerates `latest_version.json` from
-     `versionCode`/`versionName` and the extracted notes, then commits and pushes it to `master` with
-     rebase-and-retry (skipped for `pre-release`).
+  6. when the release type is `release`, updates `latest_version.json` with the new user-facing `changes`
+     and optional `changes_i18n`, keeping up to the latest 10 changelog entries sorted by `versionCode`
+     descending, then commits and pushes it to `master` with rebase-and-retry (skipped for `pre-release`).
 - So `latest_version.json` is written by the workflow, not by hand, and `RELEASE_NOTES.md` is not committed.
 - The app reads `latest_version.json` from `master` on GitHub, so changes to it go live once pushed.
 - The channel has a single `url` (the generic APK), `minAPI` 24 and no `urls`.

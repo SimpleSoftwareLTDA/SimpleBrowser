@@ -635,4 +635,8 @@
     <string name="voice_error_busy">Die Spracherkennung ist ausgelastet. Versuchen Sie es erneut.</string>
     <string name="voice_error_language">Diese Sprache ist für die Spracherkennung nicht verfügbar</string>
     <string name="voice_error_generic">Spracherkennung fehlgeschlagen</string>
+  <string name="update_version_summary">Version %1$s (installiert: %2$s)</string>
+  <string name="update_default_notes">Fehlerbehebungen und Leistungsverbesserungen.</string>
+  <string name="settings_whats_new">Neuigkeiten</string>
+  <string name="updated_to_version_toast">Auf %s aktualisiert · Siehe Neuigkeiten unter Einstellungen → Über</string>
 </resources>

@@ -619,4 +619,8 @@
     <string name="voice_error_busy">语音识别服务正忙，请重试。</string>
     <string name="voice_error_language">此语言不可用于语音识别</string>
     <string name="voice_error_generic">语音识别失败</string>
+  <string name="update_version_summary">版本 %1$s（已安装：%2$s）</string>
+  <string name="update_default_notes">错误修复与性能改进。</string>
+  <string name="settings_whats_new">更新内容</string>
+  <string name="updated_to_version_toast">已更新至 %s · 请在“设置 → 关于”中查看更新内容</string>
 </resources>

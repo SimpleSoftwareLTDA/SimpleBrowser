@@ -524,6 +524,8 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         shell.onTabsLoaded()
         if (intent.getBooleanExtra(KEY_SHOW_DOWNLOADS, false)) {
             shell.showAllDownloads(intent.getLongExtra(KEY_DOWNLOAD_ID, 0L).takeIf { it > 0L })
+        } else if (SimpleBrowser.consumeUpdatedFromVersionCode() != null) {
+            shell.showMessage(R.drawable.ic_info, getString(R.string.updated_to_version_toast, BuildConfig.VERSION_NAME))
         }
         autoUpdateModel?.let { updateModel ->
             if (updateModel.needAutoCheckUpdates &&

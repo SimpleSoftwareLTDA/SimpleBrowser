@@ -8,13 +8,12 @@ import android.content.Intent
 import android.os.Build
 import android.view.LayoutInflater
 import android.webkit.MimeTypeMap
-import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
-import androidx.core.text.HtmlCompat
 import com.simplesoftware.browser.R
+import com.simplesoftware.browser.databinding.DialogUpdateAvailableBinding
 import com.simplesoftware.browser.databinding.DialogUpdateDownloadBinding
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -23,6 +22,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /**
  * @param variant the update-channel variant key. The app passes "geckoExcluded", the key of the channel APKs.
@@ -30,7 +30,27 @@ import java.net.URL
 class UpdateChecker(val currentVersionCode: Int, val variant: String) {
     var versionCheckResult: UpdateCheckResult? = null
 
-    class ChangelogEntry(val versionCode: Int, val versionName: String, val changes: String)
+    class ChangelogEntry(
+        val versionCode: Int,
+        val versionName: String,
+        val changes: String,
+        val localizedChanges: Map<String, String> = emptyMap()
+    ) {
+        /** Picks the best translation for [locale], falling back to default English [changes]. */
+        fun changesFor(locale: Locale = Locale.getDefault()): String {
+            val tag = locale.toLanguageTag().lowercase(Locale.ROOT)
+            localizedChanges[tag]?.takeIf { it.isNotBlank() }?.let { return it }
+            val lang = when (val raw = locale.language.lowercase(Locale.ROOT)) {
+                "in" -> "id"
+                "iw" -> "he"
+                "ji" -> "yi"
+                else -> raw
+            }
+            localizedChanges[lang]?.takeIf { it.isNotBlank() }?.let { return it }
+            return changes
+        }
+    }
+
     class UpdateCheckResult(val latestVersionCode: Int, val latestVersionName: String, val channel:String,
                             val url: String, val changelog: ArrayList<ChangelogEntry>, val availableChannels: Array<String>)
     interface DialogCallback {
@@ -91,36 +111,60 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
         val changelog = ArrayList<ChangelogEntry>()
         for (i in 0 until changelogJson.length()) {
             val versionChangesJson = changelogJson.getJSONObject(i)
+            val localized = HashMap<String, String>()
+            val i18nJson = versionChangesJson.optJSONObject("changes_i18n")
+            if (i18nJson != null) {
+                val keys = i18nJson.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val value = i18nJson.optString(key)
+                    if (value.isNotBlank()) localized[key.lowercase(Locale.ROOT)] = value
+                }
+            }
             changelog.add(ChangelogEntry(versionChangesJson.getInt("versionCode"),
                     versionChangesJson.getString("versionName"),
-                    versionChangesJson.getString("changes")))
+                    versionChangesJson.getString("changes"),
+                    localized))
         }
         return UpdateCheckResult(latestVersionCode, latestVersionName, latestVersionChannelName, url, changelog, availableChannels.toTypedArray())
     }
 
-    fun showUpdateDialog(context: Activity, callback: DialogCallback) {
-        val version = versionCheckResult ?: return
+    fun showUpdateDialog(
+        context: Activity,
+        callback: DialogCallback,
+        currentVersionName: String? = null,
+        locale: Locale = Locale.getDefault()
+    ): AlertDialog? {
+        val version = versionCheckResult ?: return null
         if (version.latestVersionCode < currentVersionCode) {
             throw IllegalStateException("Version less than current")
         }
-        var message = ""
-        for (changelogEntry in version.changelog) {
-            if (changelogEntry.versionCode > currentVersionCode) {
-                message += "<b>${changelogEntry.versionName}</b><br>" +
-                        changelogEntry.changes.replace("\n", "<br>") + "<br>"
+        val vb = DialogUpdateAvailableBinding.inflate(LayoutInflater.from(context))
+        vb.tvVersionSummary.visibility = android.view.View.VISIBLE
+        vb.tvVersionSummary.text = if (!currentVersionName.isNullOrBlank()) {
+            context.getString(R.string.update_version_summary, version.latestVersionName, currentVersionName)
+        } else {
+            context.getString(R.string.settings_version_s, version.latestVersionName)
+        }
+        val formatted = ReleaseNotesFormatter.formatChangelogToSpanned(version.changelog, currentVersionCode, locale)
+        vb.tvChanges.text = if (formatted.isNotBlank()) formatted else context.getString(R.string.update_default_notes)
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(R.string.new_version_dialog_title)
+            .setView(vb.root)
+            .setPositiveButton(R.string.download) { _, _ -> callback.download() }
+            .setNegativeButton(R.string.later) { _, _ -> callback.later() }
+            .setNeutralButton(R.string.settings) { _, _ -> callback.settings() }
+            .create()
+        dialog.setOnShowListener {
+            // Focus the scrollable notes on TV only when they overflow; otherwise keep focus on Download.
+            vb.scrollChanges.post {
+                if (vb.scrollChanges.canScrollVertically(1)) {
+                    vb.scrollChanges.requestFocus()
+                }
             }
         }
-        val textView = TextView(context)
-        textView.text = HtmlCompat.fromHtml(message, HtmlCompat.FROM_HTML_MODE_LEGACY)
-        val padding = Utils.D2P(context, 25f).toInt()
-        textView.setPadding(padding, padding, padding, padding)
-        AlertDialog.Builder(context)
-                .setTitle(R.string.new_version_dialog_title)
-                .setView(textView)
-                .setPositiveButton(R.string.download) { _, _ -> callback.download() }
-                .setNegativeButton(R.string.later) { _, _ -> callback.later() }
-                .setNeutralButton(R.string.settings) { _, _ -> callback.settings() }
-                .show()
+        dialog.show()
+        return dialog
     }
 
     suspend fun downloadUpdate(context: Activity, modelScope: CoroutineScope) {

@@ -465,8 +465,16 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - The auto-updater reads `latest_version.json` from `master` on GitHub. The published file has a single
   `release` channel; the update channel setting (`Config.updateChannel`) picks from the channels the file
   lists.
-- `UpdateChecker` compares `latestVersionCode` with `BuildConfig.VERSION_CODE` and downloads the
-  channel's `url` (the generic APK).
+- `UpdateChecker` compares `latestVersionCode` with `BuildConfig.VERSION_CODE`, reads optional
+  `changes_i18n` translations alongside default English `changes`, and downloads the channel's `url`
+  (the generic APK).
+- User-facing release notes live in `app/src/main/assets/notices/WHATS_NEW.md` (with localized variants
+  such as `WHATS_NEW.pt.md` and `WHATS_NEW.es.md`), separate from the technical `CHANGELOG.md`. The
+  update dialog (`dialog_update_available.xml`) and *About → What's new* (`showWhatsNewDialog`, available
+  on every flavor including `google` and `foss`) format them with `ReleaseNotesFormatter` inside a
+  D-pad scrollable `ScrollView`.
+- When `SimpleBrowser` starts after upgrading from a previously saved `appVersionCodeMark > 0`,
+  `MainActivity` shows a non-blocking toast pointing users to *Settings → About → What's new*.
 
 ## Look
 

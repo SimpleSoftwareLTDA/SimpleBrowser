@@ -671,4 +671,8 @@
     <string name="voice_error_busy">Rozpoznávání hlasu je zaneprázdněno. Zkuste to znovu.</string>
     <string name="voice_error_language">Tento jazyk není pro rozpoznávání hlasu k dispozici</string>
     <string name="voice_error_generic">Rozpoznávání hlasu selhalo</string>
+    <string name="update_version_summary">Verze %1$s (nainstalována: %2$s)</string>
+    <string name="update_default_notes">Opravy chyb a vylepšení výkonu.</string>
+    <string name="settings_whats_new">Co je nového</string>
+    <string name="updated_to_version_toast">Aktualizováno na %s · Viz Co je nového v Nastavení → O aplikaci</string>
 </resources>

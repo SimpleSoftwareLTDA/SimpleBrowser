@@ -654,4 +654,8 @@
     <string name="voice_error_busy">La reconnaissance vocale est occupée. Réessayez.</string>
     <string name="voice_error_language">Cette langue n’est pas disponible pour la reconnaissance vocale</string>
     <string name="voice_error_generic">Échec de la reconnaissance vocale</string>
+    <string name="update_version_summary">Version %1$s (installée : %2$s)</string>
+    <string name="update_default_notes">Corrections de bugs et améliorations des performances.</string>
+    <string name="settings_whats_new">Nouveautés</string>
+    <string name="updated_to_version_toast">Mis à jour vers %s · Voir les nouveautés dans Paramètres → À propos</string>
 </resources>
