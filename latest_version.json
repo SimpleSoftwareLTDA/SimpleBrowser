@@ -2,13 +2,22 @@
   "channels": [
     {
       "name": "release",
-      "latestVersionCode": 14,
-      "latestVersionName": "1.2.5",
+      "latestVersionCode": 15,
+      "latestVersionName": "1.2.6",
       "minAPI": 24,
-      "url": "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v1.2.5/simple-browser-1.2.5-generic.apk"
+      "url": "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v1.2.6/simple-browser-1.2.6-generic.apk"
     }
   ],
   "changelog": [
+    {
+      "versionCode": 15,
+      "versionName": "1.2.6",
+      "changes": "- Clearer, easier-to-read update notes in your language, scrollable with the TV remote.\n- New **What's new** option in Settings → About, available offline anytime (and a quick notice after updating).\n- Offline privacy policy and smoother loading of legal notices in About.\n- Stronger browsing safety with stricter file access defaults and Safe Browsing enabled.\n- Updated video player and system components for better stability.",
+      "changes_i18n": {
+        "es": "- Notas de actualización más claras y fáciles de leer en tu idioma, desplazables con el control remoto.\n- Nueva opción **Novedades** en Ajustes → Acerca de, disponible sin conexión (y un aviso discreto tras actualizar).\n- Política de privacidad disponible sin conexión y apertura más fluida de los avisos en Acerca de.\n- Mayor seguridad al navegar con acceso a archivos locales desactivado por defecto y Navegación segura activada.\n- Componentes internos y reproductor de video actualizados para mayor estabilidad.",
+        "pt": "- Notas de atualização mais claras e fáceis de ler no seu idioma, com rolagem pelo controle remoto.\n- Nova opção **Novidades** em Configurações → Sobre, disponível offline a qualquer momento (e um aviso discreto após atualizar).\n- Política de privacidade disponível offline e abertura mais fluida dos avisos em Sobre.\n- Mais segurança na navegação com bloqueio explícito de acesso a arquivos locais e Navegação Segura ativada.\n- Atualização de componentes internos e do player de vídeo para maior estabilidade."
+      }
+    },
     {
       "versionCode": 14,
       "versionName": "1.2.5",
