@@ -25,6 +25,8 @@ import com.simplesoftware.browser.net.ProxySettings
 import com.simplesoftware.browser.singleton.shortcuts.KeyBinding
 import com.simplesoftware.browser.singleton.shortcuts.Shortcut
 import com.simplesoftware.browser.singleton.shortcuts.ShortcutMgr
+import com.simplesoftware.browser.stats.UsageEvent
+import com.simplesoftware.browser.stats.UsageStats
 import com.simplesoftware.browser.utils.DownloadFolder
 import com.simplesoftware.browser.utils.launchForResult
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
@@ -306,6 +308,9 @@ class AppSettingsStore(
         }
     override var updateChannel: String by config::updateChannel
 
+    override val supportsUsageStats: Boolean get() = BuildConfig.USAGE_STATS
+    override var usageStats: Boolean by SimpleBrowser.container.usageStats::enabled
+
     override suspend fun checkUpdates(force: Boolean): SettingsNavigator.Updates? {
         val updateModel = autoUpdate ?: return null
         updateModel.checkUpdate(force) {}.join()
@@ -459,5 +464,31 @@ internal fun showNoticeDialog(activity: AppCompatActivity, title: String, text: 
     //the D-pad scrolls the text first; ask for the focus after the dialog placed its initial focus
     dialog.setOnShowListener { view.requestFocus() }
     dialog.show()
+    return dialog
+}
+
+/**
+ * Tells what the usage statistics send and what they never send, and lets the user turn them off. It has to be
+ * answered: nothing is sent before, and it comes back at the next start if the app is closed instead.
+ */
+internal fun showUsageNoticeDialog(activity: AppCompatActivity, usageStats: UsageStats): AlertDialog {
+    val dialog = AlertDialog.Builder(activity)
+        .setTitle(R.string.usage_notice_title)
+        .setMessage(R.string.usage_notice_message)
+        .setCancelable(false)
+        .setPositiveButton(R.string.ok) { _, _ ->
+            usageStats.enabled = true
+            //the browser was shown before the answer
+            usageStats.record(UsageEvent.APP_OPENED)
+        }
+        .setNegativeButton(R.string.usage_notice_turn_off) { _, _ -> usageStats.enabled = false }
+        .setNeutralButton(R.string.settings_privacy_policy, null)
+        .create()
+    dialog.show()
+    //set here so that the policy opens over the notice instead of closing it
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+        val policy = activity.assets.open(SettingsNavigator.ASSET_PRIVACY_POLICY).bufferedReader().use { it.readText() }
+        showNoticeDialog(activity, activity.getString(R.string.settings_privacy_policy), policy)
+    }
     return dialog
 }

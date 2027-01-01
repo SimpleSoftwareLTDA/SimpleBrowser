@@ -132,6 +132,8 @@ class SettingsNavigatorTest {
             checks += force
             return updates
         }
+        override var supportsUsageStats = true
+        override var usageStats = true
     }
 
     private val store = FakeStore()
@@ -777,5 +779,26 @@ class SettingsNavigatorTest {
         val source = row<Row.Choice>(Key.CHANNEL_BOOKMARKS_SOURCE)
         assertEquals(SettingsNavigator.CHANNEL_SOURCE_HOME_PAGE, source.selected)
         assertEquals(3, source.options.size)
+    }
+
+    @Test
+    fun usageStatisticsCanBeTurnedOffAndOn() {
+        val navigator = navigator(tvUi = true)
+        navigator.show(Category.ABOUT)
+        assertTrue(row<Row.Toggle>(Key.USAGE_STATS).checked)
+        navigator.toggle(Key.USAGE_STATS)
+        assertFalse(store.usageStats)
+        assertFalse(row<Row.Toggle>(Key.USAGE_STATS).checked)
+        navigator.toggle(Key.USAGE_STATS)
+        assertTrue(store.usageStats)
+        assertTrue(row<Row.Toggle>(Key.USAGE_STATS).checked)
+    }
+
+    @Test
+    fun buildsWithoutUsageStatisticsDoNotShowThem() {
+        store.supportsUsageStats = false
+        val navigator = navigator(tvUi = true)
+        navigator.show(Category.ABOUT)
+        assertFalse(Key.USAGE_STATS in keys())
     }
 }

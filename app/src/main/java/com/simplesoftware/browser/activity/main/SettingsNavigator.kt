@@ -52,7 +52,7 @@ class SettingsNavigator(
         INTERFACE, THEME, DARKENING, KEEP_SCREEN_ON, MATCH_FRAME_RATE,
         CURSOR_SPEED, CURSOR_ACCELERATION, JOYSTICK, SHORTCUT,
         CLEAR_CACHE, ENGINE_DEBUG, DOWNLOAD_FOLDER, PROXY, PROXY_TYPE, PROXY_HOST, PROXY_PORT, PROXY_USERNAME, PROXY_PASSWORD,
-        INFO, INFO_TV_BRO, UPDATE, AUTO_UPDATE, UPDATE_CHANNEL,
+        INFO, INFO_TV_BRO, UPDATE, AUTO_UPDATE, UPDATE_CHANNEL, USAGE_STATS,
         LINK_WHATS_NEW, LINK_SOURCE, LINK_TV_BRO, LINK_LICENSE, LINK_THIRD_PARTY, LINK_PRIVACY
     }
 
@@ -174,6 +174,10 @@ class SettingsNavigator(
         var updateChannel: String
         /** null when the check failed */
         suspend fun checkUpdates(force: Boolean): Updates?
+        /** This build can send usage statistics (not the foss one) */
+        val supportsUsageStats: Boolean
+        /** The user agreed to send them; off by default */
+        var usageStats: Boolean
     }
 
     interface Host {
@@ -522,6 +526,7 @@ class SettingsNavigator(
             Key.MATCH_FRAME_RATE -> store.matchFrameRate = !store.matchFrameRate
             Key.JOYSTICK -> store.joystickNavigation = !store.joystickNavigation
             Key.PROXY -> store.proxyEnabled = !store.proxyEnabled
+            Key.USAGE_STATS -> store.usageStats = !store.usageStats
             Key.AUTO_UPDATE -> {
                 store.autoCheckUpdates = !store.autoCheckUpdates
                 if (store.autoCheckUpdates && updates == null) checkUpdates(force = false)
@@ -1032,6 +1037,10 @@ class SettingsNavigator(
                     channels.indexOf(store.updateChannel).coerceAtLeast(0), segmented = channels.size <= 3)
             }
             sections += Section(string(R.string.settings_group_updates), rows)
+        }
+        if (store.supportsUsageStats) {
+            sections += Section(string(R.string.settings_group_privacy), listOf(Row.Toggle(Key.USAGE_STATS,
+                string(R.string.settings_usage_stats), string(R.string.settings_usage_stats_summary), store.usageStats)))
         }
         sections += Section(string(R.string.settings_group_links), listOf(
             Row.Link(Key.LINK_WHATS_NEW, string(R.string.settings_whats_new), "", ASSET_WHATS_NEW),

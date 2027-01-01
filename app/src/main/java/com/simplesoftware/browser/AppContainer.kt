@@ -1,17 +1,24 @@
 package com.simplesoftware.browser
 
 import android.content.Context
+import android.os.Build
+import com.simplesoftware.browser.activity.main.UiMode
+import com.simplesoftware.browser.activity.main.UiModeSelector
 import com.simplesoftware.browser.adblock.psl.PublicSuffixList
 import com.simplesoftware.browser.browser.TabFilesStore
 import com.simplesoftware.browser.browser.adblock.AdBlockService
 import com.simplesoftware.browser.data.DataRepositories
 import com.simplesoftware.browser.service.downloads.DownloadServiceClient
 import com.simplesoftware.browser.singleton.AppDatabase
+import com.simplesoftware.browser.stats.UsageContext
+import com.simplesoftware.browser.stats.UsageStats
+import com.simplesoftware.browser.stats.UsageStatsSender
 import com.simplesoftware.browser.utils.SerialWriteQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+import java.net.URL
 
 /**
  * Application-wide objects that live as long as the process.
@@ -36,6 +43,23 @@ class AppContainer(context: Context) {
         AdBlockService(File(appContext.filesDir, "adblock"), appScope, AppContext.provideConfig(), {
             PublicSuffixList.load(appContext.assets.open("adblock/psl.txt").use { it.readBytes() })
         })
+    }
+
+    /** Tells which features are used, unless the user turned it off (never in the `foss` build) */
+    val usageStats by lazy {
+        UsageStats(
+            available = BuildConfig.USAGE_STATS,
+            token = BuildConfig.POSTHOG_TOKEN,
+            scope = appScope,
+            prefsProvider = { appContext.getSharedPreferences(UsageStats.PREFS_NAME, Context.MODE_PRIVATE) },
+            isIncognito = { AppContext.provideConfig().incognitoMode },
+            usageContext = {
+                val uiMode = UiModeSelector.select(appContext, AppContext.provideConfig().interfaceMode)
+                UsageContext(BuildConfig.VERSION_NAME, BuildConfig.FLAVOR, BuildConfig.DEBUG,
+                    if (uiMode == UiMode.TV) "tv" else "phone", Build.VERSION.SDK_INT)
+            },
+            send = UsageStatsSender(URL(UsageStatsSender.POSTHOG_URL), BuildConfig.VERSION_NAME)::send
+        )
     }
 
     private val createdDatabase by lazy { AppDatabase.create(appContext) }

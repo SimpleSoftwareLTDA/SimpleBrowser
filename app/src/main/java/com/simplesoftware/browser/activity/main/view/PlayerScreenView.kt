@@ -29,6 +29,8 @@ import com.simplesoftware.browser.player.PlayerTracks
 import com.simplesoftware.browser.utils.ExternalVideoPlayer
 import com.simplesoftware.browser.webengine.MediaCommand
 import com.simplesoftware.browser.webengine.PageVideo
+import com.simplesoftware.browser.stats.UsageEvent
+import com.simplesoftware.browser.SimpleBrowser
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -133,6 +135,7 @@ class PlayerScreenView @JvmOverloads constructor(
         //each video starts fitted, as it starts without repeat (at the speed chosen last)
         aspectRatio = AspectRatio.FIT
         player.open(video, callback.cookies(video.url), startPosition, ownFrameRate = matchFrameRate)
+        SimpleBrowser.container.usageStats.record(UsageEvent.VIDEO_PLAYED)
         vb.vPlayer.player = player.exoPlayer
         keys.setFullscreen(true)
         stateJob?.cancel()

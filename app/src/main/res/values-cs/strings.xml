@@ -633,6 +633,12 @@
     <string name="settings_channel_s">Kanál: %s</string>
     <string name="settings_update_channel">Kanál aktualizací</string>
     <string name="settings_update_channel_summary">Beta dostává nové verze jako první</string>
+    <string name="settings_group_privacy">Soukromí</string>
+    <string name="settings_usage_stats">Sdílet statistiky používání</string>
+    <string name="settings_usage_stats_summary">Odesílá službě PostHog, které funkce se používají, nikdy navštívené stránky, zadaný text ani nic z anonymního režimu</string>
+    <string name="usage_notice_title">Statistiky používání</string>
+    <string name="usage_notice_message">Abychom mohli prohlížeč vylepšovat, aplikace odesílá službě PostHog (v USA), které funkce se používají.\n\nCo se odesílá:\n• otevření prohlížeče, spuštění videa nebo stahování, použití hlasového vyhledávání\n• verze aplikace, rozhraní pro TV nebo telefon, verze Androidu\n• náhodné číslo této instalace; PostHog také obdrží IP adresu jako při každém připojení\n\nCo se nikdy neodesílá:\n• otevřené weby, hledání, co píšete nebo říkáte\n• historie, záložky, názvy souborů a videí, model zařízení\n• cokoli z anonymního režimu\n\nKdykoli to můžete změnit v Nastavení → O aplikaci.</string>
+    <string name="usage_notice_turn_off">Vypnout</string>
     <string name="settings_group_links">Odkazy</string>
     <string name="settings_source_code">Zdrojový kód</string>
     <string name="settings_license">Licence</string>

@@ -632,6 +632,12 @@
   <string name="settings_channel_s">ערוץ: %s</string>
   <string name="settings_update_channel">ערוץ עדכונים</string>
   <string name="settings_update_channel_summary">ערוץ Beta מקבל גרסאות חדשות ראשון</string>
+  <string name="settings_group_privacy">פרטיות</string>
+  <string name="settings_usage_stats">שיתוף נתוני שימוש</string>
+  <string name="settings_usage_stats_summary">שולח ל-PostHog באילו תכונות נעשה שימוש, ולעולם לא את האתרים שנפתחו, את מה שהוקלד או משהו ממצב הגלישה בסתר</string>
+  <string name="usage_notice_title">נתוני שימוש</string>
+  <string name="usage_notice_message">כדי לשפר את הדפדפן, האפליקציה שולחת ל-PostHog (שירות בארצות הברית) באילו תכונות נעשה שימוש.\n\nמה נשלח:\n• פתיחת הדפדפן, התחלת סרטון או הורדה, שימוש בחיפוש קולי\n• גרסת האפליקציה, ממשק טלוויזיה או טלפון, גרסת Android\n• מספר אקראי של ההתקנה הזו; PostHog מקבל גם את כתובת ה-IP, כמו בכל חיבור\n\nמה לעולם לא נשלח:\n• אתרים שנפתחו, חיפושים, מה שהוקלד או נאמר\n• היסטוריה, סימניות, שמות קבצים וסרטונים, דגם המכשיר\n• כל דבר ממצב הגלישה בסתר\n\nאפשר לשנות זאת בכל עת בהגדרות ← אודות.</string>
+  <string name="usage_notice_turn_off">כיבוי</string>
   <string name="settings_group_links">קישורים</string>
   <string name="settings_source_code">קוד מקור</string>
   <string name="settings_license">רישיון</string>

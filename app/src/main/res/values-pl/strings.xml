@@ -632,6 +632,12 @@
   <string name="settings_channel_s">Kanał: %s</string>
   <string name="settings_update_channel">Kanał aktualizacji</string>
   <string name="settings_update_channel_summary">Beta otrzymuje nowe wersje jako pierwsza</string>
+  <string name="settings_group_privacy">Prywatność</string>
+  <string name="settings_usage_stats">Udostępniaj statystyki użycia</string>
+  <string name="settings_usage_stats_summary">Wysyła do PostHog informacje o używanych funkcjach, nigdy otwierane strony, wpisywany tekst ani nic z trybu incognito</string>
+  <string name="usage_notice_title">Statystyki użycia</string>
+  <string name="usage_notice_message">Aby ulepszać przeglądarkę, aplikacja wysyła do PostHog (usługa w USA) informacje o używanych funkcjach.\n\nCo jest wysyłane:\n• otwarcie przeglądarki, rozpoczęcie filmu lub pobierania, użycie wyszukiwania głosowego\n• wersja aplikacji, interfejs TV lub telefonu, wersja Androida\n• losowy numer tej instalacji; PostHog otrzymuje też adres IP, jak przy każdym połączeniu\n\nCo nigdy nie jest wysyłane:\n• otwierane strony, wyszukiwania, to, co wpisujesz lub mówisz\n• historia, zakładki, nazwy plików i filmów, model urządzenia\n• cokolwiek z trybu incognito\n\nMożesz to zmienić w każdej chwili w Ustawienia → Informacje.</string>
+  <string name="usage_notice_turn_off">Wyłącz</string>
   <string name="settings_group_links">Linki</string>
   <string name="settings_source_code">Kod źródłowy</string>
   <string name="settings_license">Licencja</string>

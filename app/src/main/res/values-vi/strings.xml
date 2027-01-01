@@ -581,6 +581,12 @@
   <string name="settings_channel_s">Kênh: %s</string>
   <string name="settings_update_channel">Kênh cập nhật</string>
   <string name="settings_update_channel_summary">Kênh Beta nhận phiên bản mới trước</string>
+  <string name="settings_group_privacy">Quyền riêng tư</string>
+  <string name="settings_usage_stats">Chia sẻ số liệu sử dụng</string>
+  <string name="settings_usage_stats_summary">Gửi cho PostHog những tính năng được dùng, không bao giờ gửi trang web bạn mở, nội dung bạn nhập hay bất cứ điều gì từ chế độ ẩn danh</string>
+  <string name="usage_notice_title">Số liệu sử dụng</string>
+  <string name="usage_notice_message">Để cải thiện trình duyệt, ứng dụng này cho PostHog (một dịch vụ tại Hoa Kỳ) biết những tính năng nào được dùng.\n\nNhững gì được gửi:\n• mở trình duyệt, bắt đầu video hoặc tải xuống, dùng tìm kiếm bằng giọng nói\n• phiên bản ứng dụng, giao diện TV hoặc điện thoại, phiên bản Android\n• một số ngẫu nhiên cho bản cài đặt này; PostHog cũng nhận địa chỉ IP như với mọi kết nối\n\nNhững gì không bao giờ được gửi:\n• trang web bạn mở, nội dung tìm kiếm, những gì bạn nhập hoặc nói\n• lịch sử, dấu trang, tên tệp và video, kiểu thiết bị\n• bất cứ điều gì từ chế độ ẩn danh\n\nBạn có thể thay đổi bất cứ lúc nào trong Cài đặt → Giới thiệu.</string>
+  <string name="usage_notice_turn_off">Tắt</string>
   <string name="settings_group_links">Liên kết</string>
   <string name="settings_source_code">Mã nguồn</string>
   <string name="settings_license">Giấy phép</string>

@@ -616,6 +616,12 @@
     <string name="settings_channel_s">Canal: %s</string>
     <string name="settings_update_channel">Canal de atualização</string>
     <string name="settings_update_channel_summary">O Beta recebe as novas versões primeiro</string>
+    <string name="settings_group_privacy">Privacidade</string>
+    <string name="settings_usage_stats">Compartilhar estatísticas de uso</string>
+    <string name="settings_usage_stats_summary">Envia ao PostHog quais recursos são usados, nunca os sites que você abre, o que você digita ou algo do modo anônimo</string>
+    <string name="usage_notice_title">Estatísticas de uso</string>
+    <string name="usage_notice_message">Para melhorar o navegador, este app informa ao PostHog (um serviço nos Estados Unidos) quais recursos são usados.\n\nO que é enviado:\n• abertura do navegador, início de um vídeo ou download, uso da busca por voz\n• versão do app, interface de TV ou celular, versão do Android\n• um número aleatório desta instalação; o PostHog também recebe o endereço IP, como em qualquer conexão\n\nO que nunca é enviado:\n• sites que você abre, buscas, o que você digita ou fala\n• histórico, favoritos, nomes de arquivos e vídeos, modelo do aparelho\n• qualquer coisa do modo anônimo\n\nVocê pode mudar isso quando quiser em Configurações → Sobre.</string>
+    <string name="usage_notice_turn_off">Desativar</string>
     <string name="settings_group_links">Links</string>
     <string name="settings_source_code">Código-fonte</string>
     <string name="settings_license">Licença</string>

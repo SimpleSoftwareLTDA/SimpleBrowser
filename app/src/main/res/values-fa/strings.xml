@@ -598,6 +598,12 @@
   <string name="settings_channel_s">کانال: %s</string>
   <string name="settings_update_channel">کانال به‌روزرسانی</string>
   <string name="settings_update_channel_summary">کانال Beta نسخه‌های جدید را زودتر دریافت می‌کند</string>
+  <string name="settings_group_privacy">حریم خصوصی</string>
+  <string name="settings_usage_stats">اشتراک‌گذاری آمار استفاده</string>
+  <string name="settings_usage_stats_summary">قابلیت‌های استفاده‌شده را به PostHog می‌فرستد، اما هرگز سایت‌هایی که باز می‌کنید، آنچه تایپ می‌کنید یا چیزی از حالت ناشناس را نمی‌فرستد</string>
+  <string name="usage_notice_title">آمار استفاده</string>
+  <string name="usage_notice_message">برای بهبود مرورگر، این برنامه به PostHog (سرویسی در ایالات متحده) اطلاع می‌دهد که از کدام قابلیت‌ها استفاده می‌شود.\n\nچه چیزی فرستاده می‌شود:\n• باز شدن مرورگر، شروع ویدیو یا بارگیری، استفاده از جستجوی صوتی\n• نسخهٔ برنامه، رابط تلویزیون یا تلفن، نسخهٔ اندروید\n• یک عدد تصادفی برای این نصب؛ PostHog مانند هر اتصال دیگری نشانی IP را هم دریافت می‌کند\n\nچه چیزی هرگز فرستاده نمی‌شود:\n• سایت‌هایی که باز می‌کنید، جستجوها، آنچه تایپ می‌کنید یا می‌گویید\n• تاریخچه، نشانک‌ها، نام پرونده‌ها و ویدیوها، مدل دستگاه\n• هر چیزی از حالت ناشناس\n\nهر زمان می‌توانید این را در تنظیمات ← درباره تغییر دهید.</string>
+  <string name="usage_notice_turn_off">خاموش کردن</string>
   <string name="settings_group_links">پیوندها</string>
   <string name="settings_source_code">کد منبع</string>
   <string name="settings_license">مجوز</string>

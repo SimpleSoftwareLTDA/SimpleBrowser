@@ -23,6 +23,7 @@ import com.simplesoftware.browser.service.downloads.DownloadServiceNeed
 import com.simplesoftware.browser.utils.DownloadFolder
 import com.simplesoftware.browser.utils.launchForResult
 import com.simplesoftware.browser.webengine.DownloadRequest
+import com.simplesoftware.browser.stats.UsageEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -206,7 +207,10 @@ class DownloadLauncher(
                     }
                     service.send(message)
                     sent = true
-                    if (notify) onDownloadStarted(download)
+                    if (notify) {
+                        onDownloadStarted(download)
+                        SimpleBrowser.container.usageStats.record(UsageEvent.DOWNLOAD_STARTED)
+                    }
                 } finally {
                     service.release()
                     onSent(sent)

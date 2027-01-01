@@ -632,6 +632,12 @@
   <string name="settings_channel_s">Канал: %s</string>
   <string name="settings_update_channel">Канал оновлень</string>
   <string name="settings_update_channel_summary">Beta отримує нові версії першим</string>
+  <string name="settings_group_privacy">Конфіденційність</string>
+  <string name="settings_usage_stats">Надсилати статистику використання</string>
+  <string name="settings_usage_stats_summary">Надсилає до PostHog, які функції використовуються, але ніколи — відкриті сайти, введений текст чи дані режиму інкогніто</string>
+  <string name="usage_notice_title">Статистика використання</string>
+  <string name="usage_notice_message">Щоб покращувати браузер, застосунок повідомляє PostHog (сервіс у США), які функції використовуються.\n\nЩо надсилається:\n• відкриття браузера, запуск відео чи завантаження, використання голосового пошуку\n• версія застосунку, інтерфейс ТБ чи телефона, версія Android\n• випадковий номер цього встановлення; PostHog також отримує IP-адресу, як під час будь-якого з’єднання\n\nЩо ніколи не надсилається:\n• відкриті сайти, пошукові запити, введений чи вимовлений текст\n• історія, закладки, назви файлів і відео, модель пристрою\n• будь-які дані режиму інкогніто\n\nЦе можна змінити будь-коли в розділі «Налаштування → Про додаток».</string>
+  <string name="usage_notice_turn_off">Вимкнути</string>
   <string name="settings_group_links">Посилання</string>
   <string name="settings_source_code">Вихідний код</string>
   <string name="settings_license">Ліцензія</string>
