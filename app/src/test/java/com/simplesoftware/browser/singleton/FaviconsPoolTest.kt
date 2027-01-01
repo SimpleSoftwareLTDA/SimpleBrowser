@@ -256,6 +256,29 @@ class FaviconsPoolTest {
     }
 
     @Test
+    fun usingASharpIconKeepsItFromEvictionButNotInIncognito() = runTest {
+        val day = 24 * 60 * 60 * 1000L
+        config.incognitoMode = true
+        val file = storedIcon("a.com", 128, ageMs = 3 * day)
+        val modified = file.lastModified()
+        FaviconsPool.get("https://a.com/")
+        assertEquals(modified, file.lastModified())
+
+        config.incognitoMode = false
+        FaviconsPool.clear()
+        FaviconsPool.get("https://a.com/")
+        assertTrue(file.lastModified() > modified)
+    }
+
+    @Test
+    fun usingASmallIconDoesNotDelayItsUpgrade() = runTest {
+        val file = storedIcon("a.com", 32, ageMs = 3 * 24 * 60 * 60 * 1000L)
+        val modified = file.lastModified()
+        FaviconsPool.get("https://a.com/")
+        assertEquals(modified, file.lastModified())
+    }
+
+    @Test
     fun lowRamUsesSmallerCacheSize() {
         assertEquals(FaviconsPool.LOW_RAM_CACHE_SIZE_BYTES, FaviconsPool.maxCacheSizeBytes(isLowRam = true))
         assertEquals(FaviconsPool.DEFAULT_CACHE_SIZE_BYTES, FaviconsPool.maxCacheSizeBytes(isLowRam = false))

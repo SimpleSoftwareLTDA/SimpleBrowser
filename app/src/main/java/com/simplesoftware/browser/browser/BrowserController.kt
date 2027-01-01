@@ -41,6 +41,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +66,8 @@ class BrowserController : ActiveModel() {
         internal const val BLOCKED_ADS_PUBLISH_DELAY_MS = 150L
         /** Short settle delay so background persistence does not contend with tab switches or activity pause */
         internal const val DEFERRED_SAVE_DELAY_MS = 1_500L
+        /** After the first page of the process, like the first check of the ad-block lists */
+        private const val DISK_CLEANUP_DELAY_MS = 30_000L
     }
 
     /**
@@ -202,7 +205,37 @@ class BrowserController : ActiveModel() {
     private fun ensureHistoryLoaded() {
         if (historyLoaded) return
         historyLoaded = true
-        modelScope.launch { initHistory() }
+        modelScope.launch {
+            initHistory()
+            //let the first page load before touching the disk again
+            delay(DISK_CLEANUP_DELAY_MS)
+            pruneOrphanTabFiles()
+            withContext(Dispatchers.IO) { FaviconsPool.trimDiskCache() }
+        }
+    }
+
+    /** Deletes files of tabs that no longer exist, in either mode (left by a crash or an interrupted write) */
+    private suspend fun pruneOrphanTabFiles() {
+        try {
+            writes.awaitPending()
+            val saved = data.tabs.load(false) + data.tabs.load(true)
+            val stateFiles = HashSet<String>()
+            val thumbnails = HashSet<String>()
+            for (tab in saved) {
+                tab.wvStateFileName?.let(stateFiles::add)
+                tab.thumbnailHash?.let(thumbnails::add)
+            }
+            for (tab in tabsStates) {
+                tab.wvStateFileName?.let(stateFiles::add)
+                tab.thumbnailHash?.let(thumbnails::add)
+            }
+            val removed = withContext(Dispatchers.IO) { tabFiles.pruneOrphans(stateFiles, thumbnails) }
+            if (removed > 0) Log.i(TAG, "Pruned $removed orphan tab files")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to prune orphan tab files", e)
+        }
     }
 
     private suspend fun initHistory() {

@@ -232,6 +232,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - `BrowserController.saveTab` takes the snapshot when called and enqueues the write in `tabWrites`. The
   queue runs on the main thread, so the id and the file names given by earlier writes are applied there.
 - A tab is saved when it stops or starts being the current one and when the activity pauses.
+- `BrowserController` deletes `wvstates` and `tabthumbs` files that no tab of either mode refers to
+  (`TabFilesStore.pruneOrphans`), once per start, 30 s after the first page so it does not compete with its load.
 - `BrowserController.navigate` sets `tab.url` before the page starts. A navigation that becomes a download
   (any `EngineUiHost.onDownloadRequested`, seen by the controller through its wrapper of the UI host) gives
   the tab back `BrowserTab.pageUrl`, the page it shows (`about:blank` if none yet), so a restored tab does
@@ -298,6 +300,10 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - A saved icon below `MIN_SHARP_SIZE` whose file is older than a week is looked up again in the background (a
   failed look touches the file); the UI shows the new one when it asks again.
 - Nothing is written while incognito mode is on.
+- The `favicons/` disk cache is capped (20 MB / 500 files, or 8 MB / 250 files on low-RAM devices):
+  `FaviconsPool.trimDiskCache` runs with the cleanup of the tab files and every 20 writes, deletes stale
+  `.tmp` files and evicts the least recently used icons. A used icon's file is touched at most once a day,
+  except icons below `MIN_SHARP_SIZE` (their date schedules the next look) and in incognito mode.
 - The app's requests here have timeouts, a browser User-Agent and follow redirects from http to https
   (`FaviconExtractor.open`).
 

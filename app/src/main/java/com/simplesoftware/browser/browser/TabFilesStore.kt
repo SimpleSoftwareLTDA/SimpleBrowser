@@ -23,6 +23,7 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
         const val ENGINE_STATES_DIR = "wvstates"
         const val THUMBNAILS_DIR = "tabthumbs"
         private const val THUMBNAIL_QUALITY = 80
+        internal const val ORPHAN_GRACE_MS = 60 * 1000L
 
         /** Prefix of a saved state file name: the engine that saved it (see [WebEngine.stateFilePrefix]) */
         private fun stateFilePrefix(fileName: String): String {
@@ -203,5 +204,35 @@ class TabFilesStore(filesDir: File, cacheDir: File) {
             lastWrittenStateHashes.remove(it)
             stateFile(it).delete()
         }
+    }
+
+    /**
+     * Deletes engine state and thumbnail files not referenced by any active tab (across both normal
+     * and incognito modes) and older than [minAgeMs], guarding against in-flight writes or crash leftovers.
+     */
+    fun pruneOrphans(
+        activeStateFiles: Set<String>,
+        activeThumbnailFiles: Set<String>,
+        minAgeMs: Long = ORPHAN_GRACE_MS,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        val keepStates = activeStateFiles.mapTo(HashSet(activeStateFiles.size)) {
+            it.substring(stateFilePrefix(it).length)
+        }
+        val keepThumbs = activeThumbnailFiles.mapTo(HashSet(activeThumbnailFiles.size)) { name ->
+            if (name.contains('.')) name else "$name.png"
+        }
+        var deleted = 0
+        statesDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name !in keepStates && nowMs - file.lastModified() >= minAgeMs && file.delete()) {
+                deleted++
+            }
+        }
+        thumbnailsDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name !in keepThumbs && nowMs - file.lastModified() >= minAgeMs && file.delete()) {
+                deleted++
+            }
+        }
+        return deleted
     }
 }

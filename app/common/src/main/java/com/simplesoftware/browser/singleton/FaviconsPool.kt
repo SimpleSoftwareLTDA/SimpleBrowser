@@ -27,6 +27,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -78,22 +79,39 @@ object FaviconsPool {
 
     const val DEFAULT_CACHE_SIZE_BYTES = 10 * 1024 * 1024
     const val LOW_RAM_CACHE_SIZE_BYTES = 3 * 1024 * 1024
+    const val DEFAULT_DISK_CACHE_BYTES = 20L * 1024 * 1024
+    const val LOW_RAM_DISK_CACHE_BYTES = 8L * 1024 * 1024
+    const val DEFAULT_DISK_CACHE_FILES = 500
+    const val LOW_RAM_DISK_CACHE_FILES = 250
+    private const val DISK_TRIM_EVERY_WRITES = 20
+    private const val STALE_TEMP_FILE_MS = 60 * 60 * 1000L
+    private const val TOUCH_INTERVAL_MS = 24 * 60 * 60 * 1000L
     /** Devices with <= 2 GiB total RAM (common on Android TVs without ro.config.low_ram) use the smaller cache. */
     const val LOW_RAM_TOTAL_MEM_BYTES = 2L * 1024 * 1024 * 1024
 
     fun maxCacheSizeBytes(isLowRam: Boolean): Int =
         if (isLowRam) LOW_RAM_CACHE_SIZE_BYTES else DEFAULT_CACHE_SIZE_BYTES
 
+    fun maxDiskCacheBytes(isLowRam: Boolean): Long =
+        if (isLowRam) LOW_RAM_DISK_CACHE_BYTES else DEFAULT_DISK_CACHE_BYTES
+
+    fun maxDiskCacheFiles(isLowRam: Boolean): Int =
+        if (isLowRam) LOW_RAM_DISK_CACHE_FILES else DEFAULT_DISK_CACHE_FILES
+
     fun isLowRamMemory(isLowRamFlag: Boolean, totalMemBytes: Long): Boolean =
         isLowRamFlag || (totalMemBytes in 1..LOW_RAM_TOTAL_MEM_BYTES)
 
-    private fun resolveMaxCacheSize(): Int {
+    private fun resolveIsLowRam(): Boolean {
         val am = AppContext.get().getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            ?: return DEFAULT_CACHE_SIZE_BYTES
+            ?: return false
         val memInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(memInfo)
-        return maxCacheSizeBytes(isLowRamMemory(am.isLowRamDevice, memInfo.totalMem))
+        return isLowRamMemory(am.isLowRamDevice, memInfo.totalMem)
     }
+
+    private fun resolveMaxCacheSize(): Int = maxCacheSizeBytes(resolveIsLowRam())
+
+    private val writesSinceTrim = AtomicInteger(0)
 
     private val cache: LruCache<String, Entry> by lazy {
         object : LruCache<String, Entry>(resolveMaxCacheSize()) {
@@ -249,8 +267,14 @@ object FaviconsPool {
             } else null
             if (stored != null) {
                 cache.put(host, Entry(stored, provisional = false))
-                if (stored.side < MIN_SHARP_SIZE && System.currentTimeMillis() - file.lastModified() > UPGRADE_INTERVAL_MS) {
-                    scope.launch { upgrade(host, pageUrls, file, stored) }
+                val now = System.currentTimeMillis()
+                val ageMs = now - file.lastModified()
+                if (stored.side < MIN_SHARP_SIZE) {
+                    //its date says when to look for a sharper one: using the icon must not change it
+                    if (ageMs > UPGRADE_INTERVAL_MS) scope.launch { upgrade(host, pageUrls, file, stored) }
+                } else if (ageMs > TOUCH_INTERVAL_MS && !AppContext.provideConfig().incognitoMode) {
+                    //trimDiskCache evicts by date
+                    file.setLastModified(now)
                 }
                 return stored
             }
@@ -353,7 +377,55 @@ object FaviconsPool {
             tempFile.delete()
             return null
         }
+        if (writesSinceTrim.incrementAndGet() >= DISK_TRIM_EVERY_WRITES) {
+            writesSinceTrim.set(0)
+            trimDiskCache(favIconsDir)
+        }
         return faviconFileName
+    }
+
+    /** Evicts stale temp files and oldest PNG favicons when the disk cache exceeds size or file count caps. */
+    fun trimDiskCache(
+        dir: File = File(favIconsDir()),
+        maxBytes: Long? = null,
+        maxFiles: Int? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        if (!dir.isDirectory) return 0
+        val lowRam = if (maxBytes == null || maxFiles == null) resolveIsLowRam() else false
+        val byteCap = maxBytes ?: maxDiskCacheBytes(lowRam)
+        val fileCap = maxFiles ?: maxDiskCacheFiles(lowRam)
+        val files = dir.listFiles() ?: return 0
+        var removed = 0
+        val icons = ArrayList<File>(files.size)
+        var totalBytes = 0L
+        for (file in files) {
+            if (!file.isFile) continue
+            when {
+                file.name.endsWith(".tmp") -> {
+                    if (nowMs - file.lastModified() >= STALE_TEMP_FILE_MS && file.delete()) {
+                        removed++
+                    }
+                }
+                file.name.endsWith(".png") -> {
+                    icons += file
+                    totalBytes += file.length()
+                }
+            }
+        }
+        if (totalBytes <= byteCap && icons.size <= fileCap) return removed
+        icons.sortBy { it.lastModified() }
+        var remaining = icons.size
+        for (file in icons) {
+            if (totalBytes <= byteCap && remaining <= fileCap) break
+            val len = file.length()
+            if (file.delete()) {
+                totalBytes -= len
+                remaining--
+                removed++
+            }
+        }
+        return removed
     }
 
     private val HEX_CHARS = "0123456789abcdef".toCharArray()
