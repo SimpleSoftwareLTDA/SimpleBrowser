@@ -13,6 +13,9 @@ android {
         versionName = "1.2.6"
         buildConfigField("String", "WEB_ENGINE_CLASS",
             "\"com.simplesoftware.browser.webengine.webview.WebViewWebEngine\"")
+        //usage statistics the user can turn on (UsageStats); the token only lets the app send events
+        buildConfigField("Boolean", "USAGE_STATS", "true")
+        buildConfigField("String", "POSTHOG_TOKEN", "\"phc_BXfTPhiiGYmsnRGbPRJhdzang9xUmGRbguytg3pzZoY5\"")
     }
 
 
@@ -72,6 +75,8 @@ android {
         create("foss") {
             dimension = "appstore"
             applicationIdSuffix = ".foss"
+            buildConfigField("Boolean", "USAGE_STATS", "false")
+            buildConfigField("String", "POSTHOG_TOKEN", "\"\"")
             buildConfigField("Boolean", "BUILT_IN_AUTO_UPDATE", "false")
             buildConfigField("Boolean", "CAN_INSTALL_APKS", "true")
         }

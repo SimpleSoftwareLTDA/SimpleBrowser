@@ -476,6 +476,20 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - When `SimpleBrowser` starts after upgrading from a previously saved `appVersionCodeMark > 0`,
   `MainActivity` shows a non-blocking toast pointing users to *Settings → About → What's new*.
 
+## Usage statistics
+
+- `UsageStats` (`AppContainer.usageStats`) tells PostHog which features are used, only after the user turns on
+  *Settings → About → Share usage statistics*. `USAGE_STATS` (a BuildConfig field) is false for `foss`, which
+  has neither the setting nor the token.
+- The events are the `UsageEvent` enum and every one carries the same `UsageContext`. `record` takes nothing
+  else, so that an address, a title or a text can not be sent. A new event or property needs `PRIVACY.md` (and
+  its copy in `assets/notices`) changed first.
+- The random id in the `usage_stats` prefs is the consent: turning the setting off deletes it. The file is left
+  out of backups. Nothing is recorded in incognito mode.
+- There is no SDK: `UsageStatsSender` posts one small JSON per event through `AppProxy`, with a User-Agent that
+  does not tell the device model. Events that fail are dropped; only the opening of the day is tried again.
+- Events of debug builds have `debug: true`.
+
 ## Look
 
 - Colors come from theme tokens: `?attr/tbColor…` attributes (`values/attrs.xml`) that

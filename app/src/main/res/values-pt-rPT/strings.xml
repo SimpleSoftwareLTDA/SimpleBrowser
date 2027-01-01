@@ -616,6 +616,9 @@
     <string name="settings_channel_s">Canal: %s</string>
     <string name="settings_update_channel">Canal de atualização</string>
     <string name="settings_update_channel_summary">O Beta recebe as novas versões primeiro</string>
+    <string name="settings_group_privacy">Privacidade</string>
+    <string name="settings_usage_stats">Partilhar estatísticas de utilização</string>
+    <string name="settings_usage_stats_summary">Envia ao PostHog que funcionalidades são usadas, nunca os sites que abre, o que escreve ou algo do modo de navegação anónima</string>
     <string name="settings_group_links">Ligações</string>
     <string name="settings_source_code">Código-fonte</string>
     <string name="settings_license">Licença</string>

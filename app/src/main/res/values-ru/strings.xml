@@ -632,6 +632,9 @@
   <string name="settings_channel_s">Канал: %s</string>
   <string name="settings_update_channel">Канал обновлений</string>
   <string name="settings_update_channel_summary">Beta получает новые версии первым</string>
+  <string name="settings_group_privacy">Конфиденциальность</string>
+  <string name="settings_usage_stats">Отправлять статистику использования</string>
+  <string name="settings_usage_stats_summary">Отправляет в PostHog, какие функции используются, но никогда — открытые сайты, введённый текст или данные режима инкогнито</string>
   <string name="settings_group_links">Ссылки</string>
   <string name="settings_source_code">Исходный код</string>
   <string name="settings_license">Лицензия</string>

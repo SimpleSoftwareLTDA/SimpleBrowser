@@ -632,6 +632,9 @@
   <string name="settings_channel_s">ערוץ: %s</string>
   <string name="settings_update_channel">ערוץ עדכונים</string>
   <string name="settings_update_channel_summary">ערוץ Beta מקבל גרסאות חדשות ראשון</string>
+  <string name="settings_group_privacy">פרטיות</string>
+  <string name="settings_usage_stats">שיתוף נתוני שימוש</string>
+  <string name="settings_usage_stats_summary">שולח ל-PostHog באילו תכונות נעשה שימוש, ולעולם לא את האתרים שנפתחו, את מה שהוקלד או משהו ממצב הגלישה בסתר</string>
   <string name="settings_group_links">קישורים</string>
   <string name="settings_source_code">קוד מקור</string>
   <string name="settings_license">רישיון</string>

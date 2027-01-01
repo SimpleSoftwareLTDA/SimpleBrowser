@@ -63,6 +63,7 @@ import com.simplesoftware.browser.webengine.SiteView
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import com.simplesoftware.browser.webengine.EngineUiHost
 import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
+import com.simplesoftware.browser.stats.UsageEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -690,6 +691,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
         downloadLauncher.onActivityStarted()
         controller.onActivityStart()
+        SimpleBrowser.container.usageStats.record(UsageEvent.APP_OPENED)
     }
 
     override fun onStop() {
@@ -897,6 +899,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
                     voiceSearchHelper.showCanNotRecognize()
                     return
                 }
+                SimpleBrowser.container.usageStats.record(UsageEvent.VOICE_SEARCH_USED)
                 search(text)
                 shell.showPage()
             }

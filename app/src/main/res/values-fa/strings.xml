@@ -598,6 +598,9 @@
   <string name="settings_channel_s">کانال: %s</string>
   <string name="settings_update_channel">کانال به‌روزرسانی</string>
   <string name="settings_update_channel_summary">کانال Beta نسخه‌های جدید را زودتر دریافت می‌کند</string>
+  <string name="settings_group_privacy">حریم خصوصی</string>
+  <string name="settings_usage_stats">اشتراک‌گذاری آمار استفاده</string>
+  <string name="settings_usage_stats_summary">قابلیت‌های استفاده‌شده را به PostHog می‌فرستد، اما هرگز سایت‌هایی که باز می‌کنید، آنچه تایپ می‌کنید یا چیزی از حالت ناشناس را نمی‌فرستد</string>
   <string name="settings_group_links">پیوندها</string>
   <string name="settings_source_code">کد منبع</string>
   <string name="settings_license">مجوز</string>

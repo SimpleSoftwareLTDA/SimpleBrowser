@@ -599,6 +599,9 @@
     <string name="settings_channel_s">Κανάλι: %s</string>
     <string name="settings_update_channel">Κανάλι ενημερώσεων</string>
     <string name="settings_update_channel_summary">Το Beta λαμβάνει πρώτο τις νέες εκδόσεις</string>
+    <string name="settings_group_privacy">Απόρρητο</string>
+    <string name="settings_usage_stats">Κοινή χρήση στατιστικών χρήσης</string>
+    <string name="settings_usage_stats_summary">Στέλνει στο PostHog ποιες λειτουργίες χρησιμοποιούνται, ποτέ τους ιστότοπους που ανοίγετε, ό,τι πληκτρολογείτε ή οτιδήποτε από την ανώνυμη περιήγηση</string>
     <string name="settings_group_links">Σύνδεσμοι</string>
     <string name="settings_source_code">Πηγαίος κώδικας</string>
     <string name="settings_license">Άδεια χρήσης</string>

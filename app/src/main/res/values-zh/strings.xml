@@ -581,6 +581,9 @@
   <string name="settings_channel_s">渠道：%s</string>
   <string name="settings_update_channel">更新渠道</string>
   <string name="settings_update_channel_summary">Beta 渠道会最先获得新版本</string>
+  <string name="settings_group_privacy">隐私</string>
+  <string name="settings_usage_stats">分享使用统计信息</string>
+  <string name="settings_usage_stats_summary">向 PostHog 发送使用了哪些功能，绝不发送您打开的网站、输入的内容或无痕模式中的任何信息</string>
   <string name="settings_group_links">链接</string>
   <string name="settings_source_code">源代码</string>
   <string name="settings_license">许可证</string>

@@ -306,6 +306,9 @@ class AppSettingsStore(
         }
     override var updateChannel: String by config::updateChannel
 
+    override val supportsUsageStats: Boolean get() = BuildConfig.USAGE_STATS
+    override var usageStats: Boolean by SimpleBrowser.container.usageStats::enabled
+
     override suspend fun checkUpdates(force: Boolean): SettingsNavigator.Updates? {
         val updateModel = autoUpdate ?: return null
         updateModel.checkUpdate(force) {}.join()
