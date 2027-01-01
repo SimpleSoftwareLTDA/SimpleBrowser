@@ -14,8 +14,10 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
 ## `player/NativePlayer`
 
 - No views. It wraps ExoPlayer, requests the video with the headers of the page
-  (`ExternalVideoPlayer.headers`: the Referer of its frame, the User-Agent and the cookies of the engine) and
-  tells its state as a flow.
+  (`ExternalVideoPlayer.headers`: the Referer of its frame and the User-Agent) and tells its state as a flow.
+  Cookies are not fixed headers: `PlayerCookies` asks `WebEngine.cookieReader()` for the cookies of each
+  address a request goes to (redirects, segments and keys of a stream included), so another host never gets
+  the cookies of the page.
 - **Audio focus:** the player takes the audio focus (other apps pause) and pauses when the audio output goes
   away, for example when a Bluetooth headset disconnects (`setAudioAttributes(..., true)`,
   `setHandleAudioBecomingNoisy(true)`).

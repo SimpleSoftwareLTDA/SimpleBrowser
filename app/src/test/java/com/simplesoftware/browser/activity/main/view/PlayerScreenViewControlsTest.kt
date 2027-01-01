@@ -64,7 +64,7 @@ class PlayerScreenViewControlsTest {
         view = PlayerScreenView(activity)
         activity.setContentView(view)
         view.attach(activity.lifecycleScope, object : PlayerScreenView.Callback {
-            override fun cookies(url: String): String? = null
+            override fun cookies(): ((url: String) -> String?)? = null
             override fun openInOtherApp(video: PageVideo): Boolean = false
             override fun onClosed() {}
         })

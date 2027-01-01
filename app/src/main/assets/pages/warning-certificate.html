@@ -254,7 +254,7 @@ pre {
     </div>
     <section id="details-section" hidden>
         <pre>{{errorDetails}}</pre>
-        <button id="continue" type="button">{{continue}}</button>
+        <button id="continue" type="button" data-token="{{token}}">{{continue}}</button>
     </section>
 </main>
 <script>
@@ -275,7 +275,7 @@ details.addEventListener("click", function () {
     details.setAttribute("aria-expanded", String(expand));
 });
 document.getElementById("continue").addEventListener("click", function () {
-    SimpleBrowser.reloadWithSslTrust();
+    SimpleBrowser.reloadWithSslTrust(this.dataset.token);
 });
 if (!matchMedia("(max-width: 600px)").matches) {
     back.focus();

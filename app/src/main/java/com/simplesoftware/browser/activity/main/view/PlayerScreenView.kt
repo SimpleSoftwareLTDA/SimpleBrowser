@@ -49,8 +49,8 @@ class PlayerScreenView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : FrameLayout(context, attrs) {
     interface Callback {
-        /** The cookies of the engine for the address */
-        fun cookies(url: String): String?
+        /** Gives the cookies of the engine for an address, on any thread */
+        fun cookies(): ((url: String) -> String?)?
         /** Opens the video in another app; false if there is none */
         fun openInOtherApp(video: PageVideo): Boolean
         fun onClosed()
@@ -134,7 +134,7 @@ class PlayerScreenView @JvmOverloads constructor(
         player.setResumed((context as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) ?: false)
         //each video starts fitted, as it starts without repeat (at the speed chosen last)
         aspectRatio = AspectRatio.FIT
-        player.open(video, callback.cookies(video.url), startPosition, ownFrameRate = matchFrameRate)
+        player.open(video, callback.cookies(), startPosition, ownFrameRate = matchFrameRate)
         SimpleBrowser.container.usageStats.record(UsageEvent.VIDEO_PLAYED)
         vb.vPlayer.player = player.exoPlayer
         keys.setFullscreen(true)
@@ -211,7 +211,7 @@ class PlayerScreenView @JvmOverloads constructor(
         suspended = null
         player.open(
             video = saved.video,
-            cookies = callback.cookies(saved.video.url),
+            cookies = callback.cookies(),
             startPosition = saved.position,
             ownFrameRate = matchFrameRate,
             playWhenReady = false,

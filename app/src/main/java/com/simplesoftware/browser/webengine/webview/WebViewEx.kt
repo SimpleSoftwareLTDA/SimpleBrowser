@@ -168,7 +168,7 @@ open class WebViewEx(
     private var geoPermissionOrigin: String? = null
     private var geoPermissionsCallback: GeolocationPermissions.Callback? = null
     var lastSSLError: SslError? = null
-    var trustSsl: Boolean = false
+    internal val certificateExceptions = CertificateExceptions()
     @Volatile
     var currentOriginalUrl: Uri? = null
     /**
@@ -527,6 +527,7 @@ open class WebViewEx(
                 if (BuildConfig.DEBUG) Log.d(TAG, "onPageStarted url: $url")
                 if (pendingErrorPage?.url != url) pendingErrorPage = null
                 replacingErrorPage = false
+                certificateExceptions.onLoad(url)
                 currentOriginalUrl = url.toUri()
                 requestPageUrl = currentOriginalUrl
                 mediaControls.onPageStarted()
@@ -602,8 +603,7 @@ open class WebViewEx(
                 } else {
                     Log.e(TAG, "onReceivedSslError primaryError: ${error.primaryError}")
                 }
-                if (trustSsl && certificatesEqual(lastSSLError?.certificate, error.certificate)) {
-                    trustSsl = false
+                if (certificateExceptions.consume(error)) {
                     lastSSLError = null
                     handler.proceed()
                     return
@@ -743,6 +743,7 @@ open class WebViewEx(
                 }
             }
             else -> {
+                certificateExceptions.onLoad(url)
                 currentOriginalUrl = Uri.parse(url)
                 super.loadUrl(url)
             }
@@ -764,6 +765,7 @@ open class WebViewEx(
             "details" to context.getString(com.simplesoftware.browser.common.R.string.details),
             "errorDetails" to (error?.toString() ?: ""),
             "continue" to context.getString(R.string.go_im_aware),
+            "token" to certificateExceptions.onWarning(error),
             "homeUrl" to Config.HOME_PAGE_URL
         ))
     }

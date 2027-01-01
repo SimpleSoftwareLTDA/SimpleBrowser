@@ -11,6 +11,7 @@ import com.simplesoftware.browser.browser.ProxySetup
 import com.simplesoftware.browser.browser.adblock.AppEngineAdBlocker
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import com.simplesoftware.browser.activity.main.MainActivity
+import com.simplesoftware.browser.player.PlayerCookies
 import com.simplesoftware.browser.singleton.FaviconsPool
 import com.simplesoftware.browser.utils.UpdateChecker
 import com.simplesoftware.browser.utils.activemodel.ActiveModelsRepository
@@ -171,8 +172,7 @@ class SimpleBrowser : Application() {
             throw AssertionError(e)
         }
 
-        val cookieManager = CookieManager()
-        CookieHandler.setDefault(cookieManager)
+        CookieHandler.setDefault(PlayerCookies(CookieManager()))
         val shouldInstallFaviconsDelegate = Build.FINGERPRINT != "robolectric" ||
             FaviconsPool.databaseDelegate.javaClass.name == "${FaviconsPool::class.java.name}\$databaseDelegate\$1"
         if (shouldInstallFaviconsDelegate) {

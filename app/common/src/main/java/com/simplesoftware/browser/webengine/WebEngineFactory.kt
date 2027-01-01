@@ -97,6 +97,7 @@ data class WebEngineProvider(
 object WebEngineFactory {
     const val TAG = "WebEngineFactory"
     private var registeredProvider: WebEngineProvider? = null
+    private var providerForTests: WebEngineProvider? = null
     private lateinit var initializedProvider: WebEngineProvider
 
     /** Set by the app; null blocks nothing */
@@ -113,14 +114,15 @@ object WebEngineFactory {
 
     @UiThread
     suspend fun initialize(context: Context, webViewContainer: ViewGroup) {
-        val provider = registeredProvider ?: throw IllegalStateException("No web engine is registered")
+        val provider = providerForTests ?: registeredProvider ?: throw IllegalStateException("No web engine is registered")
         provider.callback.initialize(context, webViewContainer)
         initializedProvider = provider
     }
 
-    /** Makes [createWebEngine] use the [provider] without [initialize] */
+    /** Makes the engine use the [provider] without [initialize] */
     @VisibleForTesting
     fun initializeForTests(provider: WebEngineProvider) {
+        providerForTests = provider
         initializedProvider = provider
     }
 
