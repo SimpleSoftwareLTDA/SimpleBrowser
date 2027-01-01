@@ -1,5 +1,6 @@
 package com.simplesoftware.browser.widgets.cursor
 
+import android.os.Build
 import android.view.KeyEvent
 import androidx.core.view.WindowInsetsCompat
 import com.simplesoftware.browser.AppContext
@@ -8,6 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 /**
  * While software keyboard is requested or active, D-pad navigation keys are not consumed
@@ -49,26 +53,35 @@ class CursorImeNavigationTest {
         assertTrue(layout.dispatchKeyEvent(upEvent))
     }
 
+    /** The keyboard takes every key while it is up: the first key seen here comes after it closed */
     @Test
-    fun imeDismissedViaInsetsReturnsDpadKeysWithoutFocusOut() {
-        val upEvent = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)
-        var imeVisible = false
-        layout.rootInsetsProvider = {
-            WindowInsetsCompat.Builder()
-                .setVisible(WindowInsetsCompat.Type.ime(), imeVisible)
-                .build()
-        }
+    @Config(sdk = [Build.VERSION_CODES.R, Build.VERSION_CODES.S])
+    fun firstDpadKeyAfterTheKeyboardClosedMovesTheCursor() {
+        val downEvent = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)
+        setImeVisible(false)
 
         layout.notifySoftInputRequested()
-        // Before the IME window finishes animating in, keep yielding keys to the IME
-        assertFalse(layout.dispatchKeyEvent(upEvent))
+        // it may still be opening
+        assertFalse(layout.dispatchKeyEvent(downEvent))
 
-        // IME becomes visible
-        imeVisible = true
-        assertFalse(layout.dispatchKeyEvent(upEvent))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+        assertTrue(layout.dispatchKeyEvent(downEvent))
+    }
 
-        // IME dismissed externally (without focusout or KEYCODE_BACK reaching CursorLayout)
-        imeVisible = false
-        assertTrue(layout.dispatchKeyEvent(upEvent))
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.R, Build.VERSION_CODES.S])
+    fun dpadKeysStayWithAVisibleKeyboard() {
+        val downEvent = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)
+        setImeVisible(true)
+
+        layout.notifySoftInputRequested()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+        assertFalse(layout.dispatchKeyEvent(downEvent))
+    }
+
+    private fun setImeVisible(visible: Boolean) {
+        layout.rootInsetsProvider = {
+            WindowInsetsCompat.Builder().setVisible(WindowInsetsCompat.Type.ime(), visible).build()
+        }
     }
 }
