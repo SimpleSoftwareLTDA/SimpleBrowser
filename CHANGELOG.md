@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.7-rc1 (2027-01-01)
+
+- Added usage statistics sent to PostHog, on by default after a first-start notice that lists what is sent and what never is, and can turn them off. Nothing is sent or stored until the notice is answered, and nothing in incognito mode; the choice can be changed in *Settings → About → Share usage statistics*. Events carry no addresses, searches, typed text, file names or device model. There is no SDK (`UsageStatsSender` posts through `AppProxy`), and the `foss` build has no statistics. Updated `PRIVACY.md` (PR #116).
+
 ## 1.2.6 (2026-12-30)
 
 - Redesigned the end-user changelog flow: separated user-facing notes (`app/src/main/assets/notices/WHATS_NEW*.md`) from technical `CHANGELOG.md`, added `ReleaseNotesFormatter` (HTML escaping, clean bullets, Markdown cleanup, newest-first ordering, locale fallback), built a D-pad scrollable `dialog_update_available.xml` with installed vs. available version summary, added optional `changes_i18n` and rolling 10-entry history to `latest_version.json` in `release.yml`, added *About → What's new* across all flavors, added a non-blocking post-upgrade toast, and translated the 4 new strings into all 16 locales (PR #113).
