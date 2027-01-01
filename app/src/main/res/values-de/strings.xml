@@ -600,6 +600,9 @@
   <string name="settings_group_privacy">Datenschutz</string>
   <string name="settings_usage_stats">Nutzungsstatistiken teilen</string>
   <string name="settings_usage_stats_summary">Sendet an PostHog, welche Funktionen genutzt werden, niemals geöffnete Websites, Eingaben oder etwas aus dem Inkognitomodus</string>
+  <string name="usage_notice_title">Nutzungsstatistiken</string>
+  <string name="usage_notice_message">Um den Browser zu verbessern, sendet diese App an PostHog (ein Dienst in den USA), welche Funktionen genutzt werden.\n\nWas gesendet wird:\n• Browser geöffnet, Video oder Download gestartet, Sprachsuche verwendet\n• App-Version, TV- oder Telefonoberfläche, Android-Version\n• eine Zufallsnummer für diese Installation; PostHog erhält wie bei jeder Verbindung auch die IP-Adresse\n\nWas nie gesendet wird:\n• geöffnete Websites, Suchanfragen, was du eingibst oder sagst\n• Verlauf, Lesezeichen, Namen von Dateien und Videos, Gerätemodell\n• alles aus dem Inkognito-Modus\n\nDas lässt sich jederzeit unter „Einstellungen → Über“ ändern.</string>
+  <string name="usage_notice_turn_off">Deaktivieren</string>
   <string name="settings_group_links">Links</string>
   <string name="settings_source_code">Quellcode</string>
   <string name="settings_license">Lizenz</string>

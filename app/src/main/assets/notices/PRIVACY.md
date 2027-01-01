@@ -8,23 +8,23 @@ This policy describes how **Simple Browser** (“the application”) handles inf
 
 #### Information the application collects ####
 
-By default, the application **does not collect personal data** and **does not transmit analytics or usage data** from your device to us or to third-party analytics services as part of the app’s own behavior. The only exception is the optional setting described next, which is **off until you turn it on**.
+The application sends **usage statistics**, described next. They are **on by default, and you can turn them off**: the application tells you about them the first time it opens, and sends nothing until you answer that notice. Apart from them, the application **does not transmit analytics or usage data** from your device to us or to third-party analytics services as part of the app’s own behavior.
 
-#### Optional usage statistics ####
+#### Usage statistics ####
 
-If you turn on **Settings → About → Share usage statistics**, the application tells us which of its features are used. The events are sent over HTTPS to **PostHog**, an analytics service, and stored in the **United States**. This setting does not exist in the `foss` build.
+Unless you choose **Turn off** in the notice, or turn off **Settings → About → Share usage statistics** at any later time, the application tells us which of its features are used, so that we can improve it. The events are sent over HTTPS to **PostHog**, an analytics service, and stored in the **United States**. The `foss` build has no usage statistics.
 
 **What is sent:**
 
 - one of these events: the browser was opened (at most once a day), a video started in the built-in player, a download started, a voice search was made;
 - the version and build of the application, the interface in use (TV or phone) and the Android API level;
-- a **random identifier** created when you turn the setting on, which tells installations apart. It is not linked to your name, accounts or device identifiers.
+- a **random identifier** created when you accept the notice or turn the setting on, which tells installations apart. It is not linked to your name, accounts or device identifiers.
 
 As with any internet connection, PostHog receives the **IP address** the request comes from. We ask PostHog not to look up a location from it.
 
 **What is never sent:** addresses or titles of pages, searches, anything you type or say, history, bookmarks, names or addresses of downloads and videos, and the model of your device. **Nothing is sent in incognito mode.**
 
-**Turning it off** stops the sending and deletes the identifier from the device; turning it on again creates a new one. The identifier is not included in backups. Because the events carry nothing else that identifies you, we cannot find the ones already sent once the identifier is deleted.
+**Turning it off** stops the sending and deletes the identifier from the device, which then only remembers that the statistics are off; turning it on again creates a new one. The identifier is not included in backups. Because the events carry nothing else that identifies you, we cannot find the ones already sent once the identifier is deleted.
 
 #### Earlier versions ####
 

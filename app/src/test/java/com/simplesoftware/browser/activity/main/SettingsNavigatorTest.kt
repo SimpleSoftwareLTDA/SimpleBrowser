@@ -133,7 +133,7 @@ class SettingsNavigatorTest {
             return updates
         }
         override var supportsUsageStats = true
-        override var usageStats = false
+        override var usageStats = true
     }
 
     private val store = FakeStore()
@@ -782,9 +782,12 @@ class SettingsNavigatorTest {
     }
 
     @Test
-    fun usageStatisticsAreOffUntilTurnedOn() {
+    fun usageStatisticsCanBeTurnedOffAndOn() {
         val navigator = navigator(tvUi = true)
         navigator.show(Category.ABOUT)
+        assertTrue(row<Row.Toggle>(Key.USAGE_STATS).checked)
+        navigator.toggle(Key.USAGE_STATS)
+        assertFalse(store.usageStats)
         assertFalse(row<Row.Toggle>(Key.USAGE_STATS).checked)
         navigator.toggle(Key.USAGE_STATS)
         assertTrue(store.usageStats)

@@ -38,12 +38,23 @@ class UsageStatsTest {
     private fun JSONObject.keySet() = keys().asSequence().toSet()
 
     @Test
-    fun nothingIsSentOrStoredBeforeTheUserAgrees() {
+    fun nothingIsSentOrStoredBeforeTheNoticeIsAnswered() {
         val stats = stats()
+        assertTrue(stats.noticeNeeded)
         assertFalse(stats.enabled)
         UsageEvent.entries.forEach(stats::record)
         assertTrue(sent.isEmpty())
         assertTrue(prefs.all.isEmpty())
+    }
+
+    @Test
+    fun refusingTheNoticeIsRemembered() {
+        stats().enabled = false
+        val stats = stats()
+        assertFalse(stats.noticeNeeded)
+        assertFalse(stats.enabled)
+        UsageEvent.entries.forEach(stats::record)
+        assertTrue(sent.isEmpty())
     }
 
     @Test
@@ -78,8 +89,10 @@ class UsageStatsTest {
         val stats = stats()
         stats.enabled = true
         stats.record(UsageEvent.APP_OPENED)
+        assertFalse(stats.noticeNeeded)
         stats.enabled = false
-        assertTrue(prefs.all.isEmpty())
+        assertEquals(setOf("off"), prefs.all.keys)
+        assertFalse(stats.noticeNeeded)
         stats.record(UsageEvent.VIDEO_PLAYED)
         assertEquals(1, sent.size)
         stats.enabled = true
@@ -105,6 +118,7 @@ class UsageStatsTest {
     fun aBuildWithoutStatisticsNeverSends() {
         prefs.edit().putString("id", "left by another build").commit()
         val stats = stats(available = false)
+        assertFalse(stats.noticeNeeded)
         stats.enabled = true
         assertFalse(stats.enabled)
         UsageEvent.entries.forEach(stats::record)

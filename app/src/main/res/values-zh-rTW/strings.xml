@@ -584,6 +584,9 @@
     <string name="settings_group_privacy">隱私權</string>
     <string name="settings_usage_stats">分享使用統計資料</string>
     <string name="settings_usage_stats_summary">向 PostHog 傳送使用了哪些功能，絕不傳送您開啟的網站、輸入的內容或無痕模式中的任何資訊</string>
+    <string name="usage_notice_title">使用統計資料</string>
+    <string name="usage_notice_message">為了改進瀏覽器，本應用程式會告知 PostHog（位於美國的服務）使用了哪些功能。\n\n會傳送的內容:\n• 開啟瀏覽器、開始播放影片或下載、使用語音搜尋\n• 應用程式版本、電視或手機介面、Android 版本\n• 此次安裝的隨機編號；與任何網路連線一樣，PostHog 也會收到 IP 位址\n\n絕不傳送的內容:\n• 您開啟的網站、搜尋內容、輸入或說出的內容\n• 歷史記錄、書籤、檔案和影片名稱、裝置型號\n• 無痕模式中的任何資訊\n\n您可以隨時在「設定 → 關於」中變更。</string>
+    <string name="usage_notice_turn_off">關閉</string>
     <string name="settings_group_links">連結</string>
     <string name="settings_source_code">原始碼</string>
     <string name="settings_license">授權</string>

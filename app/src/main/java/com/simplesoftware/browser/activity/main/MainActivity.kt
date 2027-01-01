@@ -145,6 +145,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         onFolderUnavailable = { shell.showMessage(R.drawable.ic_warning, getString(R.string.download_folder_unavailable)) }
     ) { shell.onDownloadStarted(it) }
     var openUrlInExternalAppDialog: AlertDialog? = null
+    private var usageNoticeDialog: AlertDialog? = null
     private var tabsLoaded = false
     /** Url to open that arrived before the tabs were loaded */
     private var pendingIntent: Intent? = null
@@ -408,6 +409,8 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         }
         openUrlInExternalAppDialog?.dismiss()
         openUrlInExternalAppDialog = null
+        usageNoticeDialog?.dismiss()
+        usageNoticeDialog = null
         //properties stay uninitialized when this activity only forwarded to the other mode
         if (::controller.isInitialized) {
             controller.onDetachActivity(tabViewHost)
@@ -527,6 +530,12 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             shell.showAllDownloads(intent.getLongExtra(KEY_DOWNLOAD_ID, 0L).takeIf { it > 0L })
         } else if (SimpleBrowser.consumeUpdatedFromVersionCode() != null) {
             shell.showMessage(R.drawable.ic_info, getString(R.string.updated_to_version_toast, BuildConfig.VERSION_NAME))
+        }
+        val usageStats = SimpleBrowser.container.usageStats
+        if (!config.incognitoMode && usageStats.noticeNeeded) {
+            //an update is looked for the next time: one dialog at the first start is enough
+            usageNoticeDialog = showUsageNoticeDialog(this@MainActivity, usageStats)
+            return@launch
         }
         autoUpdateModel?.let { updateModel ->
             if (updateModel.needAutoCheckUpdates &&

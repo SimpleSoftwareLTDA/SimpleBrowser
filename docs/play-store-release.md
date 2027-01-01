@@ -6,7 +6,7 @@ This guide tracks everything needed to publish the `google` flavor of **Simple B
 
 - **No self-update in `google`:** `BuildConfig.BUILT_IN_AUTO_UPDATE = false` in [app/build.gradle.kts](../app/build.gradle.kts).
 - **No `REQUEST_INSTALL_PACKAGES` in `google`:** removed via [app/src/google/AndroidManifest.xml](../app/src/google/AndroidManifest.xml), and `BuildConfig.CAN_INSTALL_APKS = false` gates direct APK install actions (`Action.OPEN` is used instead of `Action.INSTALL`).
-- **Privacy & backup hygiene:** `android.webkit.WebView.MetricsOptOut = true`, no ads or analytics SDKs (usage statistics are opt-in, off by default, see `UsageStats`), `credentials.xml` excluded from backups, and local-network sync documented in [PRIVACY.md](../PRIVACY.md).
+- **Privacy & backup hygiene:** `android.webkit.WebView.MetricsOptOut = true`, no ads or analytics SDKs (usage statistics are on by default, after a notice that can turn them off, see `UsageStats`), `credentials.xml` excluded from backups, and local-network sync documented in [PRIVACY.md](../PRIVACY.md).
 - **TV quality baseline:** `LEANBACK_LAUNCHER`, `android:banner`, optional hardware features (`required="false"`), and bundled Baseline Profiles (`:baselineprofile` + `profileinstaller`).
 - **Target SDK & native libs:** `targetSdk = 37` (meets API 36+ mobile and API 34+ TV rules) and no `.so` native libraries in `:app` (unaffected by the 16 KB page-size rule).
 - **License attribution:** app name, `applicationId`, and *About* screen meet the modified-binary conditions in [LICENSE.md](../LICENSE.md).
@@ -43,6 +43,6 @@ This guide tracks everything needed to publish the `google` flavor of **Simple B
 
 6. **Complete Play Console *App content* declarations**
    - **Privacy Policy URL:** `https://github.com/SimpleSoftwareLTDA/SimpleBrowser/blob/master/PRIVACY.md`
-   - **Data Safety:** the opt-in usage statistics (`UsageStats`, off by default) must be declared as collected, optional, encrypted in transit, for analytics: *App interactions* and *Device or other IDs* (the random installation id). Nothing else is collected; phone-to-TV sync runs directly over the local network (encrypted).
+   - **Data Safety:** the usage statistics (`UsageStats`, on by default, users can turn them off in the first-start notice and in Settings) must be declared as collected, optional, encrypted in transit, for analytics: *App interactions* and *Device or other IDs* (the random installation id). Nothing else is collected; phone-to-TV sync runs directly over the local network (encrypted).
    - **Foreground service permissions (`FOREGROUND_SERVICE_DATA_SYNC`):** used by `DownloadService` for user-initiated file downloads with a persistent notification. Record a short unlisted YouTube video demonstrating starting a download and the active notification.
    - **Permissions declaration (`REQUEST_INSTALL_PACKAGES`):** not needed for the `google` flavor (removed from its merged manifest).

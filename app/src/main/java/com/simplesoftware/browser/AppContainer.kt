@@ -45,7 +45,7 @@ class AppContainer(context: Context) {
         })
     }
 
-    /** What the user agreed to tell about the use of the app (off by default, never in the `foss` build) */
+    /** Tells which features are used, unless the user turned it off (never in the `foss` build) */
     val usageStats by lazy {
         UsageStats(
             available = BuildConfig.USAGE_STATS,

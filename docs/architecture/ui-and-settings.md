@@ -478,14 +478,17 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ## Usage statistics
 
-- `UsageStats` (`AppContainer.usageStats`) tells PostHog which features are used, only after the user turns on
-  *Settings → About → Share usage statistics*. `USAGE_STATS` (a BuildConfig field) is false for `foss`, which
+- `UsageStats` (`AppContainer.usageStats`) tells PostHog which features are used. They are on by default, and
+  can be turned off in the first-start notice or in *Settings → About → Share usage statistics*. `USAGE_STATS` (a BuildConfig field) is false for `foss`, which
   has neither the setting nor the token.
 - The events are the `UsageEvent` enum and every one carries the same `UsageContext`. `record` takes nothing
   else, so that an address, a title or a text can not be sent. A new event or property needs `PRIVACY.md` (and
   its copy in `assets/notices`) changed first.
-- The random id in the `usage_stats` prefs is the consent: turning the setting off deletes it. The file is left
-  out of backups. Nothing is recorded in incognito mode.
+- `MainActivity` shows the notice (`showUsageNoticeDialog`) once the tabs are loaded, in normal mode only. It
+  lists what is sent and what never is, and must be answered: while `UsageStats.noticeNeeded` is true nothing
+  is sent or stored. Change its text (all languages) together with `PRIVACY.md`.
+- The `usage_stats` prefs hold a random id while the statistics are on. Turning them off deletes it and keeps
+  only an `off` mark. The file is left out of backups, so another device shows the notice itself. Nothing is recorded in incognito mode.
 - There is no SDK: `UsageStatsSender` posts one small JSON per event through `AppProxy`, with a User-Agent that
   does not tell the device model. Events that fail are dropped; only the opening of the day is tried again.
 - Events of debug builds have `debug: true`.

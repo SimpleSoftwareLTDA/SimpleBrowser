@@ -119,8 +119,8 @@ CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`:
 - **minSdk 24:** guard any API added after Android 7.0 with `Build.VERSION.SDK_INT` checks.
 - **Privacy:** logs must not contain browsing URLs, query parameters, cookies, credentials, history or user
   input. Keep such logging behind debug flags.
-- **Usage statistics:** `UsageStats` is opt-in and off by default, and its events carry only what `PRIVACY.md`
-  lists. See [Usage statistics](docs/architecture/ui-and-settings.md#usage-statistics).
+- **Usage statistics:** `UsageStats` is on by default, sends nothing before its first-start notice is answered, and
+  can always be turned off. Its events carry only what `PRIVACY.md` and the notice list. See [Usage statistics](docs/architecture/ui-and-settings.md#usage-statistics).
 - **Room:** a database version bump needs the exported schema in `app/schemas/` and a migration in
   `AppDatabaseMigrationTest`. Migrations must stay backward compatible for upgrades.
 - **Ad-block engine file:** raise `EngineFile.FORMAT_VERSION` whenever what is written changes, and

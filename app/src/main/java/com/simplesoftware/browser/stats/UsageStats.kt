@@ -33,12 +33,14 @@ data class UsageContext(
 )
 
 /**
- * The usage statistics the user can turn on (Settings, About). Off by default, and never in the `foss` build.
+ * The usage statistics: on by default, after a notice that tells what is sent and can turn them off, and never
+ * in the `foss` build. They can be changed at any time (Settings, About).
  *
- * [prefs] hold a random id while they are on: the id is the consent, so there is none before the user agrees
- * and turning them off deletes it. The file is left out of backups (`backup_rules.xml`), so that neither goes
- * to another device. Nothing is recorded in incognito mode. An event that can not be sent is dropped: the
- * device keeps no list of what was used.
+ * Nothing is sent or stored before the notice is answered ([noticeNeeded]). [prefs] hold a random id while the
+ * statistics are on; turning them off deletes it and keeps only that they are off, so that the notice does not
+ * come back. The file is left out of backups (`backup_rules.xml`): another device shows the notice itself.
+ * Nothing is recorded in incognito mode. An event that can not be sent is dropped: the device keeps no list of
+ * what was used.
  *
  * @param available whether this build has the statistics at all
  * @param send sends the body of a request, throws [IOException] when it fails
@@ -57,21 +59,27 @@ class UsageStats(
     companion object {
         const val PREFS_NAME = "usage_stats"
         private const val ID_KEY = "id"
+        private const val OFF_KEY = "off"
         private const val LAST_OPENED_DAY_KEY = "last_opened_day"
     }
 
     private val prefs by lazy(prefsProvider)
 
-    /** The user agreed to send the statistics */
+    /** The notice was not answered yet: nothing is sent until it is */
+    val noticeNeeded: Boolean
+        get() = available && !prefs.contains(ID_KEY) && !prefs.contains(OFF_KEY)
+
+    /** The statistics are sent. False until the notice is answered; setting it is an answer too. */
     var enabled: Boolean
         get() = available && prefs.contains(ID_KEY)
         set(value) {
-            if (!available || value == enabled) return
-            if (value) prefs.edit().putString(ID_KEY, UUID.randomUUID().toString()).apply()
-            else prefs.edit().clear().apply()
+            if (!available || (value == enabled && !noticeNeeded)) return
+            val edit = prefs.edit().clear()
+            if (value) edit.putString(ID_KEY, UUID.randomUUID().toString()) else edit.putBoolean(OFF_KEY, true)
+            edit.apply()
         }
 
-    /** Sends the [event] if the user agreed to it and this is not incognito mode. Returns at once. */
+    /** Sends the [event] if they are on and this is not incognito mode. Returns at once. */
     fun record(event: UsageEvent) {
         if (!available || isIncognito()) return
         scope.launch(dispatcher) {

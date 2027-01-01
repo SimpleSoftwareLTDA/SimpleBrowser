@@ -13,7 +13,7 @@ android {
         versionName = "1.2.6"
         buildConfigField("String", "WEB_ENGINE_CLASS",
             "\"com.simplesoftware.browser.webengine.webview.WebViewWebEngine\"")
-        //usage statistics the user can turn on (UsageStats); the token only lets the app send events
+        //usage statistics the user can turn off (UsageStats); the token only lets the app send events
         buildConfigField("Boolean", "USAGE_STATS", "true")
         buildConfigField("String", "POSTHOG_TOKEN", "\"phc_BXfTPhiiGYmsnRGbPRJhdzang9xUmGRbguytg3pzZoY5\"")
     }

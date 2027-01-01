@@ -618,6 +618,9 @@
   <string name="settings_group_privacy">Privacy</string>
   <string name="settings_usage_stats">Condividi statistiche di utilizzo</string>
   <string name="settings_usage_stats_summary">Invia a PostHog le funzioni usate, mai i siti che apri, ciò che digiti o qualcosa della modalità in incognito</string>
+  <string name="usage_notice_title">Statistiche di utilizzo</string>
+  <string name="usage_notice_message">Per migliorare il browser, questa app comunica a PostHog (un servizio negli Stati Uniti) quali funzioni vengono usate.\n\nCosa viene inviato:\n• apertura del browser, avvio di un video o di un download, uso della ricerca vocale\n• versione dell’app, interfaccia TV o telefono, versione di Android\n• un numero casuale per questa installazione; PostHog riceve anche l’indirizzo IP, come in ogni connessione\n\nCosa non viene mai inviato:\n• siti che apri, ricerche, ciò che digiti o dici\n• cronologia, preferiti, nomi di file e video, modello del dispositivo\n• qualsiasi cosa della modalità in incognito\n\nPuoi cambiare questa scelta in qualsiasi momento in Impostazioni → Informazioni.</string>
+  <string name="usage_notice_turn_off">Disattiva</string>
   <string name="settings_group_links">Link</string>
   <string name="settings_source_code">Codice sorgente</string>
   <string name="settings_license">Licenza</string>
