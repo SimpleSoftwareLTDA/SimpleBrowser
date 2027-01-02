@@ -206,4 +206,15 @@ class DownloadFileNameTest {
     fun collisionIgnoresCase() {
         assertEquals("Report (1).PDF", DownloadUtils.uniqueFileName("Report.PDF", taken("report.pdf")))
     }
+
+    @Test
+    fun apkMimeTypeAppendsApkExtensionWhenMissing() {
+        val apkMime = "application/vnd.android.package-archive"
+        assertEquals("invoice.pdf.apk", guess("https://site.com/a", "attachment; filename=\"invoice.pdf\"", apkMime))
+        assertEquals("invoice.pdf.apk", guess("https://site.com/invoice.pdf", null, "$apkMime; charset=utf-8"))
+        assertEquals("app.apk", guess("https://site.com/app", null, apkMime))
+        assertEquals("app.apk", guess("https://site.com/app.apk", null, apkMime))
+        assertEquals("app.APK", DownloadUtils.ensureApkExtension("app.APK", apkMime))
+        assertEquals("photo.jpg", DownloadUtils.ensureApkExtension("photo.jpg", "image/jpeg"))
+    }
 }

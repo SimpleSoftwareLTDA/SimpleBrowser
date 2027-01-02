@@ -14,7 +14,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.URL
 
 @RunWith(RobolectricTestRunner::class)
 class HttpDownloadsTest {
@@ -297,5 +301,128 @@ class HttpDownloadsTest {
         } catch (e: HttpException) {
             assertEquals(404, e.code)
         }
+    }
+
+    @Test
+    fun refererUsesStrictOriginWhenCrossOriginAndCookiesDropAfterHttpsDowngrade() {
+        val recorded = ArrayList<Pair<String, Map<String, String>>>()
+        val hops = mapOf(
+            "https://site.example/start" to (302 to "http://site.example/mid"),
+            "http://site.example/mid" to (302 to "https://site.example/end"),
+            "https://site.example/end" to (200 to null),
+        )
+        val download = Download().apply {
+            url = "https://site.example/start"
+            refererHeader = "https://site.example/page?token=1#frag"
+            cookies = "sid=SECRET"
+        }
+        val response = HttpDownloads.openWith(download, 0, opener = { url, _ ->
+            FakeHttpConnection(url, hops, recorded)
+        })
+        response.input.close()
+        assertEquals(3, recorded.size)
+        assertEquals("https://site.example/page?token=1", recorded[0].second["referer"])
+        assertEquals("sid=SECRET", recorded[0].second["cookie"])
+        assertNull(recorded[1].second["referer"])
+        assertNull(recorded[1].second["cookie"])
+        assertNull(recorded[2].second["referer"])
+        assertNull(recorded[2].second["cookie"])
+    }
+
+    @Test
+    fun crossOriginRedirectSendsOriginOnlyRefererAndNoCookies() {
+        val recorded = ArrayList<Pair<String, Map<String, String>>>()
+        val hops = mapOf(
+            "https://site.example/start" to (302 to "https://cdn.other.example/file.bin"),
+            "https://cdn.other.example/file.bin" to (200 to null),
+        )
+        val download = Download().apply {
+            url = "https://site.example/start"
+            refererHeader = "https://site.example/private/path#frag"
+            cookies = "sid=SECRET"
+        }
+        HttpDownloads.openWith(download, 0, opener = { url, _ ->
+            FakeHttpConnection(url, hops, recorded)
+        }).input.close()
+        assertEquals("https://site.example/private/path", recorded[0].second["referer"])
+        assertEquals("sid=SECRET", recorded[0].second["cookie"])
+        assertEquals("https://site.example/", recorded[1].second["referer"])
+        assertNull(recorded[1].second["cookie"])
+    }
+
+    @Test
+    fun nonHttpRedirectIsRejected() {
+        val recorded = ArrayList<Pair<String, Map<String, String>>>()
+        val download = Download().apply { url = "https://site.example/start" }
+        try {
+            HttpDownloads.openWith(download, 0, opener = { url, _ ->
+                FakeHttpConnection(url, mapOf("https://site.example/start" to (302 to "file:///etc/passwd")), recorded)
+            })
+            fail("Expected non-http redirect to fail")
+        } catch (e: HttpException) {
+            assertEquals(302, e.code)
+        }
+    }
+
+    @Test
+    fun apkMimeTypeForcesApkExtensionWhenReadingResponse() {
+        val recorded = ArrayList<Pair<String, Map<String, String>>>()
+        val download = Download().apply {
+            url = "https://site.example/download"
+            filename = "photo.jpg"
+            mimeType = "application/octet-stream"
+        }
+        HttpDownloads.openWith(download, 0, opener = { url, _ ->
+            FakeHttpConnection(
+                url,
+                mapOf("https://site.example/download" to (200 to null)),
+                recorded,
+                responseHeaders = mapOf(
+                    "Content-Type" to "application/vnd.android.package-archive; charset=binary",
+                    "Content-Disposition" to "attachment; filename=\"photo.jpg\"",
+                ),
+            )
+        }).input.close()
+        assertEquals("photo.jpg.apk", download.filename)
+        assertEquals("application/vnd.android.package-archive", download.mimeType)
+    }
+
+    private class FakeHttpConnection(
+        url: URL,
+        private val hops: Map<String, Pair<Int, String?>>,
+        private val recorded: MutableList<Pair<String, Map<String, String>>>,
+        private val responseHeaders: Map<String, String> = emptyMap(),
+    ) : HttpURLConnection(url) {
+        private val reqHeaders = LinkedHashMap<String, String>()
+        private var code = 200
+        private var location: String? = null
+        private var opened = false
+
+        override fun setRequestProperty(key: String, value: String?) {
+            if (value != null) reqHeaders[key.lowercase()] = value
+        }
+
+        override fun connect() {
+            if (opened) return
+            opened = true
+            recorded.add(url.toString() to reqHeaders.toMap())
+            val spec = hops.getValue(url.toString())
+            code = spec.first
+            location = spec.second
+        }
+
+        override fun getResponseCode(): Int {
+            connect()
+            return code
+        }
+
+        override fun getHeaderField(name: String?): String? = when (name?.lowercase()) {
+            "location" -> location
+            else -> responseHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+        }
+
+        override fun getInputStream(): InputStream = ByteArrayInputStream(byteArrayOf(1, 2, 3))
+        override fun disconnect() {}
+        override fun usingProxy(): Boolean = false
     }
 }

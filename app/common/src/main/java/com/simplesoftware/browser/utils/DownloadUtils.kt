@@ -42,6 +42,7 @@ object DownloadUtils {
         "jsp", "jspx", "cgi", "cfm")
 
     private const val BINARY_MIME_TYPE = "application/octet-stream"
+    const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 
     /**
      * Guess the name of the file that should be downloaded.
@@ -64,27 +65,45 @@ object DownloadUtils {
         if (filename.isEmpty()) filename = "downloadfile"
         val dot = filename.lastIndexOf('.')
         val extension = if (dot > 0 && dot < filename.length - 1) filename.substring(dot + 1) else null
-        if (extension == null) {
-            return filename + (extensionOfMimeType(mime)?.let { ".$it" } ?: defaultExtension(mime))
-        }
-        if (fromHeader == null && extension.lowercase() in HANDLER_EXTENSIONS &&
+        val result = if (extension == null) {
+            filename + (extensionOfMimeType(mime)?.let { ".$it" } ?: defaultExtension(mime))
+        } else if (fromHeader == null && extension.lowercase() in HANDLER_EXTENSIONS &&
             mime != null && !mime.equals(BINARY_MIME_TYPE, ignoreCase = true)) {
             val mimeExtension = extensionOfMimeType(mime)
             if (mimeExtension != null && !mimeExtension.equals(extension, ignoreCase = true)) {
-                filename = filename.substring(0, dot + 1) + mimeExtension
+                filename.substring(0, dot + 1) + mimeExtension
+            } else {
+                filename
             }
+        } else {
+            filename
         }
-        return filename
+        return ensureApkExtension(result, mime)
+    }
+
+    /**
+     * Appends `.apk` when the normalized [mimeType] is `application/vnd.android.package-archive`
+     * and [filename] does not already end with `.apk` (case-insensitive).
+     */
+    fun ensureApkExtension(filename: String, mimeType: String?): String {
+        val normalized = mimeType?.substringBefore(';')?.trim()?.lowercase()
+        if (normalized != APK_MIME_TYPE) return filename
+        if (filename.endsWith(".apk", ignoreCase = true)) return filename
+        return "$filename.apk"
     }
 
     /** The extension [MimeTypeMap] knows for [mime], null if it knows none */
     private fun extensionOfMimeType(mime: String?): String? =
         mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it.lowercase()) }?.takeIf { it.isNotEmpty() }
 
-    /** The extension of a file whose type gives none: text files get theirs, others `.bin` */
-    private fun defaultExtension(mime: String?): String = when {
-        mime != null && mime.lowercase().startsWith("text/") -> if (mime.equals("text/html", ignoreCase = true)) ".html" else ".txt"
-        else -> ".bin"
+    /** The extension of a file whose type gives none: APK/text files get theirs, others `.bin` */
+    private fun defaultExtension(mime: String?): String {
+        val lower = mime?.lowercase() ?: return ".bin"
+        return when {
+            lower == APK_MIME_TYPE -> ".apk"
+            lower.startsWith("text/") -> if (lower == "text/html") ".html" else ".txt"
+            else -> ".bin"
+        }
     }
 
     /**
@@ -321,7 +340,20 @@ object DownloadUtils {
      */
     fun safeFileName(name: String?): String {
         val base = (name ?: "").substringAfterLast('/').substringAfterLast('\\')
-        val clean = base.filter { it >= ' ' && it != '\u007f' && it !in "<>:\"|?*" }.trim().trimStart('.').trim()
+        val clean = buildString(base.length) {
+            var i = 0
+            while (i < base.length) {
+                val cp = base.codePointAt(i)
+                val count = Character.charCount(cp)
+                if (cp >= ' '.code && cp != 0x7f &&
+                    !(count == 1 && base[i] in "<>:\"|?*") &&
+                    Character.getType(cp) != Character.FORMAT.toInt()
+                ) {
+                    appendCodePoint(cp)
+                }
+                i += count
+            }
+        }.trim().trimStart('.').trim()
         if (clean.toByteArray(Charsets.UTF_8).size <= MAX_FILE_NAME_BYTES) return clean.ifEmpty { DEFAULT_FILE_NAME }
         val ext = clean.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 16 }
         val suffix = if (ext != null) ".$ext" else ""

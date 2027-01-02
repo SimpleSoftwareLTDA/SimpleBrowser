@@ -32,6 +32,7 @@ import com.simplesoftware.browser.channels.HomeChannels
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.net.ProxySettings
 import com.simplesoftware.browser.utils.DownloadFileActions
+import com.simplesoftware.browser.utils.DownloadUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -176,12 +177,14 @@ class DownloadService : Service() {
             DownloadCommands.START -> {
                 val stream = BundleCompat.getParcelable(data, DownloadCommands.KEY_STREAM, ParcelFileDescriptor::class.java)
                 start(id, data.getString(DownloadCommands.KEY_COOKIES), data.getString(DownloadCommands.KEY_REFERER),
-                    data.getBoolean(DownloadCommands.KEY_INSTALL), stream, proxyOf(data), folderOf(data))
+                    data.getBoolean(DownloadCommands.KEY_INSTALL), stream, proxyOf(data), folderOf(data),
+                    data.getBoolean(DownloadCommands.KEY_INCOGNITO))
             }
             DownloadCommands.CANCEL -> cancel(id)
             DownloadCommands.PAUSE -> tasks[id]?.stop(DownloadTask.Stop.PAUSE)
             DownloadCommands.RESUME -> resume(id, data.getString(DownloadCommands.KEY_COOKIES),
-                data.getString(DownloadCommands.KEY_REFERER), proxyOf(data), folderOf(data))
+                data.getString(DownloadCommands.KEY_REFERER), proxyOf(data), folderOf(data),
+                data.getBoolean(DownloadCommands.KEY_INCOGNITO))
             else -> Log.w(TAG, "Unknown command ${message.what}")
         }
     }
@@ -194,7 +197,7 @@ class DownloadService : Service() {
     private fun folderOf(data: Bundle): Uri? = data.getString(DownloadCommands.KEY_FOLDER)?.let(Uri::parse)
 
     private fun start(id: Long, cookies: String?, referer: String?, install: Boolean, stream: ParcelFileDescriptor?,
-                      proxy: ProxySettings?, folder: Uri?) {
+                      proxy: ProxySettings?, folder: Uri?, incognito: Boolean) {
         //the service is started too, so that it keeps running when the browser unbinds
         ensureStarted()
         startForeground()
@@ -210,10 +213,13 @@ class DownloadService : Service() {
                 }
                 download.cookies = cookies
                 download.refererHeader = referer
+                download.filename = DownloadUtils.safeFileName(
+                    DownloadUtils.ensureApkExtension(DownloadUtils.safeFileName(download.filename), download.mimeType)
+                )
                 if (install) download.operationAfterDownload = Download.OperationAfterDownload.INSTALL
                 if (BuildConfig.DEBUG) Log.d(TAG, "Start to download ${download.url}")
-                task = if (stream != null) StreamDownloadTask(download, stream, taskListener, folder)
-                    else HttpDownloadTask(download, taskListener, folder, proxy = proxy)
+                task = if (stream != null) StreamDownloadTask(download, stream, taskListener, folder, incognito = incognito)
+                    else HttpDownloadTask(download, taskListener, folder, proxy = proxy, incognito = incognito)
                 tasks[id] = task
                 if (cancelledBeforeStart.remove(id)) task.stop(DownloadTask.Stop.CANCEL)
                 executor.execute(task)
@@ -228,7 +234,7 @@ class DownloadService : Service() {
     }
 
     /** Continues a paused download from the bytes its file has */
-    private fun resume(id: Long, cookies: String?, referer: String?, proxy: ProxySettings?, folder: Uri?) {
+    private fun resume(id: Long, cookies: String?, referer: String?, proxy: ProxySettings?, folder: Uri?, incognito: Boolean) {
         ensureStarted()
         startForeground()
         pendingStarts++
@@ -247,7 +253,7 @@ class DownloadService : Service() {
                 download.cookies = cookies
                 download.refererHeader = referer
                 if (BuildConfig.DEBUG) Log.d(TAG, "Resume to download ${download.url} from ${download.bytesReceived}")
-                val task = HttpDownloadTask(download, taskListener, folder, resume = true, proxy = proxy)
+                val task = HttpDownloadTask(download, taskListener, folder, resume = true, proxy = proxy, incognito = incognito)
                 tasks[id] = task
                 started = true
                 if (cancelledBeforeStart.remove(id)) task.stop(DownloadTask.Stop.CANCEL)
