@@ -69,6 +69,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Calendar
 
 /**
@@ -89,6 +91,27 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
          * is shown instead of a new one
          */
         private const val EXTRA_REUSE_TAB = "channel_reuse_tab"
+        internal const val EXTRA_OPEN_IN_SAME_TAB = "com.simplesoftware.browser.EXTRA_OPEN_IN_SAME_TAB"
+        private const val EXTRA_INTERNAL_INTENT_TOKEN = "com.simplesoftware.browser.EXTRA_INTERNAL_INTENT_TOKEN"
+        private val INTERNAL_SAME_TAB_TOKEN: String by lazy {
+            val bytes = ByteArray(32)
+            SecureRandom().nextBytes(bytes)
+            bytes.joinToString("") { "%02x".format(it) }
+        }
+
+        /** Marks an internal intent as allowed to replace the currently open tab */
+        internal fun markOpenInSameTab(intent: Intent): Intent = intent
+            .putExtra(EXTRA_OPEN_IN_SAME_TAB, true)
+            .putExtra(EXTRA_INTERNAL_INTENT_TOKEN, INTERNAL_SAME_TAB_TOKEN)
+
+        private fun isTrustedSameTabIntent(intent: Intent): Boolean {
+            if (!intent.getBooleanExtra(EXTRA_OPEN_IN_SAME_TAB, false)) return false
+            val provided = intent.getStringExtra(EXTRA_INTERNAL_INTENT_TOKEN) ?: return false
+            return MessageDigest.isEqual(
+                INTERNAL_SAME_TAB_TOKEN.toByteArray(Charsets.US_ASCII),
+                provided.toByteArray(Charsets.US_ASCII),
+            )
+        }
 
         fun showDownloadsIntent(context: Context, focusId: Long? = null): Intent =
             Intent(context, MainActivity::class.java).putExtra(KEY_SHOW_DOWNLOADS, true).apply {
@@ -356,6 +379,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
         val labels = buildList {
             if (SitePermission.MICROPHONE in state.sitePermissions) add(getString(R.string.microphone))
             if (SitePermission.CAMERA in state.sitePermissions) add(getString(R.string.camera))
+            if (SitePermission.LOCATION in state.sitePermissions) add(getString(R.string.location))
         }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.site_permissions_reset_title, state.host))
@@ -582,8 +606,7 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             if (controller.currentTab.value == null) controller.selectStartTab()
             return@traceSection
         }
-        if (intent.getBooleanExtra("com.simplesoftware.browser.EXTRA_OPEN_IN_SAME_TAB", false) &&
-            controller.tabsStates.isNotEmpty()) {
+        if (isTrustedSameTabIntent(intent) && controller.tabsStates.isNotEmpty()) {
             if (controller.currentTab.value == null) {
                 controller.changeTab(controller.tabsStates[0])
             }

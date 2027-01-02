@@ -39,9 +39,11 @@ class SiteSettingsPermissionsTest {
             override fun clearSiteData() {}
             override fun revokePermissions() { revoked = true }
         }
-        view.render(base.copy(sitePermissions = setOf(SitePermission.MICROPHONE, SitePermission.CAMERA)))
+        view.render(base.copy(sitePermissions = setOf(SitePermission.MICROPHONE, SitePermission.CAMERA, SitePermission.LOCATION)))
         val row = view.findViewById<View>(R.id.llPermissions)
         assertEquals(View.VISIBLE, row.visibility)
+        val caption = view.findViewById<android.widget.TextView>(R.id.tvPermissionsValue).text.toString()
+        assertEquals(true, caption.contains(activity.getString(R.string.location)))
         assertEquals(R.id.llPermissions, view.findViewById<View>(R.id.llSiteView).nextFocusDownId)
         assertEquals(R.id.llPermissions, view.findViewById<View>(R.id.llClearData).nextFocusUpId)
         row.performClick()

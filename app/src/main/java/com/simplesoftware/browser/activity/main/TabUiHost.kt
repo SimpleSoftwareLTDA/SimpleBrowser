@@ -51,25 +51,35 @@ class TabUiHost(
             Toast.makeText(context, context.getString(R.string.copied_to_clipboard), Toast.LENGTH_SHORT).show()
         }
 
-        /** Opens an "intent:" url in the app it names */
-        fun openInExternalApp(activity: Activity, url: String) {
+        /** Parses an "intent:" url safely, rejecting malformed intents and this app's own package */
+        internal fun parseSafeExternalIntent(url: String, context: Context = AppContext.get()): Intent? {
             //a page can link to a malformed intent: url, which parseUri rejects
             val intent = try {
                 Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
             } catch (e: URISyntaxException) {
-                Toast.makeText(activity, R.string.external_app_open_error, Toast.LENGTH_SHORT).show()
-                return
+                return null
             } catch (e: IllegalArgumentException) {
-                Toast.makeText(activity, R.string.external_app_open_error, Toast.LENGTH_SHORT).show()
-                return
+                return null
             }
             //an intent: url comes from a page: it must not name a component or a selector, or it would start
             //the component of another app without the CATEGORY_BROWSABLE rule of its filter
             intent.component = null
             intent.selector = null
             intent.addCategory(Intent.CATEGORY_BROWSABLE)
-            val activityComponent = intent.resolveActivity(activity.packageManager)
-            if (activityComponent != null && activityComponent.packageName == activity.packageName) {
+            if (intent.`package` == context.packageName) {
+                return null
+            }
+            val activityComponent = intent.resolveActivity(context.packageManager)
+            if (activityComponent != null && activityComponent.packageName == context.packageName) {
+                return null
+            }
+            return intent
+        }
+
+        /** Opens an "intent:" url in the app it names */
+        fun openInExternalApp(activity: Activity, url: String) {
+            val intent = parseSafeExternalIntent(url, activity)
+            if (intent == null) {
                 Toast.makeText(activity, R.string.external_app_open_error, Toast.LENGTH_SHORT).show()
                 return
             }

@@ -1,11 +1,14 @@
 package com.simplesoftware.browser.webengine.webview
 
+import android.net.Uri
 import android.net.http.SslCertificate
 import android.net.http.SslError
+import android.os.Looper
 import android.webkit.SslErrorHandler
 import androidx.appcompat.app.AppCompatActivity
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.model.BrowserTab
+import com.simplesoftware.browser.webengine.WebEngineCallbacks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -37,6 +40,7 @@ class CertificateWarningTest {
         val callback = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(WebViewEx.Callback::class.java)) { _, method, _ ->
             when (method.name) {
                 "getActivity" -> activity
+                "isCurrentTab" -> true
                 "shouldOverrideUrlLoading", "switchSiteView" -> false
                 else -> null
             }
@@ -115,6 +119,44 @@ class CertificateWarningTest {
         client.onPageStarted(webView, BANK, null)
         client.onPageStarted(webView, "http://evil.example/", null)
         assertFalse(sslError(BANK))
+    }
+
+    @Test
+    fun reloadWithSslTrustRejectsBadTokenEvenOnFileScheme() {
+        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).setup().get()
+        activity.setTheme(R.style.Theme_SimpleBrowser)
+        val tab = BrowserTab(url = BANK)
+        val engine = WebViewWebEngine(tab)
+        val loaded = ArrayList<String>()
+        val view = WebViewEx(activity, Proxy.newProxyInstance(javaClass.classLoader, arrayOf(WebViewEx.Callback::class.java)) { _, method, _ ->
+            when (method.name) {
+                "getActivity" -> activity
+                "isCurrentTab" -> true
+                "shouldOverrideUrlLoading", "switchSiteView" -> false
+                else -> null
+            }
+        } as WebViewEx.Callback, AndroidJSInterface(engine))
+        view.currentOriginalUrl = Uri.parse("file:///android_asset/")
+        val webViewField = WebViewWebEngine::class.java.getDeclaredField("webView").apply { isAccessible = true }
+        webViewField.set(engine, view)
+        engine.callback = WebEngineCallbacks(
+            events = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(com.simplesoftware.browser.webengine.TabEngineEvents::class.java)) { _, method, args ->
+                if (method.name == "shouldOverrideUrlLoading") {
+                    loaded += args[0] as String
+                    true
+                } else null
+            } as com.simplesoftware.browser.webengine.TabEngineEvents,
+            policies = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(com.simplesoftware.browser.webengine.EnginePolicies::class.java)) { _, _, _ -> null } as com.simplesoftware.browser.webengine.EnginePolicies,
+            uiHost = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(com.simplesoftware.browser.webengine.EngineUiHost::class.java)) { _, method, _ ->
+                if (method.name == "getActivity") activity else null
+            } as com.simplesoftware.browser.webengine.EngineUiHost,
+        )
+
+        val jsInterface = AndroidJSInterface(engine)
+        jsInterface.reloadWithSslTrust(null)
+        jsInterface.reloadWithSslTrust("forged")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(loaded.isEmpty())
     }
 
     private companion object {
