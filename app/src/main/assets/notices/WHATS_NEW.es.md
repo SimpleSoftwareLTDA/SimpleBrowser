@@ -1,5 +1,12 @@
 # Novedades
 
+## 1.2.7 (2027-01-01)
+
+- Mayor seguridad: los enlaces externos solo abren direcciones web, el reproductor integrado solo envía cookies al sitio correspondiente y los avisos de certificado requieren confirmación directa.
+- Se corrigió el bloqueo de las flechas del control remoto en la TV al cerrar el teclado en pantalla, con mejor detección de campos de texto.
+- Limpieza automática de caché de íconos, archivos sobrantes de pestañas y listas regionales antiguas del bloqueador de anuncios para mantener el almacenamiento bajo control.
+- Estadísticas de uso opcionales centradas en la privacidad con un aviso claro al iniciar (desactivadas en modo incógnito y configurables en Ajustes → Acerca de).
+
 ## 1.2.6 (2026-12-30)
 
 - Notas de actualización más claras y fáciles de leer en tu idioma, desplazables con el control remoto.

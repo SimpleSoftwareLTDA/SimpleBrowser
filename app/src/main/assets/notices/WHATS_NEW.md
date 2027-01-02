@@ -1,5 +1,12 @@
 # What's new
 
+## 1.2.7 (2027-01-01)
+
+- Stronger security: external links only open web addresses, the built-in video player only sends site cookies to the host they belong to, and certificate warnings require direct confirmation.
+- Fixed the TV remote arrows getting stuck after closing the on-screen keyboard, and improved detection of editable text fields.
+- Automatic cleanup of cached favicons, leftover tab files, and old regional ad-block lists to keep storage usage under control.
+- Added optional, privacy-focused usage statistics with a clear first-start notice (never active in incognito mode, and controllable anytime in Settings → About).
+
 ## 1.2.6 (2026-12-30)
 
 - Clearer, easier-to-read update notes in your language, scrollable with the TV remote.

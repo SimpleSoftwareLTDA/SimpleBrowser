@@ -1,0 +1,4 @@
+* Security fixes: restrict external intents to web URLs, isolate video player cookies per host, and harden certificate warnings
+* Fixed TV D-pad arrows getting stuck after closing the on-screen keyboard and improved text field detection
+* Automatic cleanup for favicon cache, leftover tab files, and old regional ad-block lists
+* Privacy-focused usage statistics with a first-start notice and toggle in Settings > About (off in incognito)
