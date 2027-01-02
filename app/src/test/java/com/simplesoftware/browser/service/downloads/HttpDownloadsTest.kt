@@ -351,6 +351,21 @@ class HttpDownloadsTest {
     }
 
     @Test
+    fun initialHttpDownloadWithHttpsRefererDropsCookiesAndReferer() {
+        val recorded = ArrayList<Pair<String, Map<String, String>>>()
+        val download = Download().apply {
+            url = "http://site.example/file.bin"
+            refererHeader = "https://site.example/page"
+            cookies = "sid=SECRET"
+        }
+        HttpDownloads.openWith(download, 0, opener = { url, _ ->
+            FakeHttpConnection(url, mapOf("http://site.example/file.bin" to (200 to null)), recorded)
+        }).input.close()
+        assertNull(recorded[0].second["referer"])
+        assertNull(recorded[0].second["cookie"])
+    }
+
+    @Test
     fun nonHttpRedirectIsRejected() {
         val recorded = ArrayList<Pair<String, Map<String, String>>>()
         val download = Download().apply { url = "https://site.example/start" }

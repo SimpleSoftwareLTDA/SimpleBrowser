@@ -643,11 +643,12 @@ class AdBlockService(
             for (source in sources) {
                 if (source.id in alreadyParsed) continue
                 if (!isActive()) return BuildResult(succeeded = false, saved = false, cancelled = true)
-                val file = pendingDownloads[source.id]?.gzTemp ?: listFile(source.id)
+                val pending = pendingDownloads[source.id]
+                val file = pending?.gzTemp ?: listFile(source.id)
                 var stats: ParseStats? = null
                 file.inputStream().use { raw ->
                     GZIPInputStream(raw, IO_BUFFER_BYTES).use { gzip ->
-                        readLinesBounded(gzip) { lines ->
+                        readLinesBounded(gzip, skipOversizedLines = pending == null) { lines ->
                             stats = compiler.addList(lines)
                         }
                     }
@@ -882,6 +883,7 @@ class AdBlockService(
             input: InputStream,
             maxBytes: Long = ListFetcher.MAX_LIST_BYTES,
             maxLineChars: Int = MAX_LINE_CHARS,
+            skipOversizedLines: Boolean = false,
             consume: ((Sequence<String>) -> Unit)?,
         ) {
             val limited = LimitedInputStream(input, maxBytes, "filter list exceeds $maxBytes bytes")
@@ -890,14 +892,21 @@ class AdBlockService(
                 var pos = 0
                 var limit = 0
                 var pendingCr = false
+                var droppingLine = false
+                var skippedLines = 0
                 val sb = if (consume != null) StringBuilder(256) else null
                 var lineLen = 0
                 fun nextLine(): String? {
-                    while (true) {
+                    outer@ while (true) {
                         if (pos >= limit) {
                             limit = reader.read(buf)
                             pos = 0
                             if (limit < 0) {
+                                if (droppingLine) {
+                                    droppingLine = false
+                                    lineLen = 0
+                                    return null
+                                }
                                 if (lineLen == 0) return null
                                 val line = sb?.toString() ?: ""
                                 sb?.setLength(0)
@@ -915,10 +924,25 @@ class AdBlockService(
                         for (i in pos until limit) {
                             val c = buf[i]
                             if (c == '\n' || c == '\r') {
+                                if (droppingLine) {
+                                    droppingLine = false
+                                    lineLen = 0
+                                    pos = i + 1
+                                    if (c == '\r') pendingCr = true
+                                    continue@outer
+                                }
                                 val chunkLen = i - pos
                                 val totalLen = lineLen + chunkLen
                                 if (totalLen > maxLineChars) {
-                                    throw IOException("filter list line exceeds $maxLineChars chars")
+                                    if (!skipOversizedLines) {
+                                        throw IOException("filter list line exceeds $maxLineChars chars")
+                                    }
+                                    skippedLines++
+                                    sb?.setLength(0)
+                                    lineLen = 0
+                                    pos = i + 1
+                                    if (c == '\r') pendingCr = true
+                                    continue@outer
                                 }
                                 val line = if (sb == null) {
                                     ""
@@ -936,12 +960,20 @@ class AdBlockService(
                                 return line
                             }
                         }
-                        val chunkLen = limit - pos
-                        lineLen += chunkLen
-                        if (lineLen > maxLineChars) {
-                            throw IOException("filter list line exceeds $maxLineChars chars")
+                        if (!droppingLine) {
+                            val chunkLen = limit - pos
+                            lineLen += chunkLen
+                            if (lineLen > maxLineChars) {
+                                if (!skipOversizedLines) {
+                                    throw IOException("filter list line exceeds $maxLineChars chars")
+                                }
+                                skippedLines++
+                                sb?.setLength(0)
+                                droppingLine = true
+                            } else {
+                                sb?.append(buf, pos, chunkLen)
+                            }
                         }
-                        sb?.append(buf, pos, chunkLen)
                         pos = limit
                     }
                 }
@@ -951,6 +983,9 @@ class AdBlockService(
                     while (nextLine() != null) {
                         // Validate only.
                     }
+                }
+                if (skippedLines > 0) {
+                    Log.w(TAG, "Skipped $skippedLines oversized line(s) from local filter list")
                 }
             }
         }

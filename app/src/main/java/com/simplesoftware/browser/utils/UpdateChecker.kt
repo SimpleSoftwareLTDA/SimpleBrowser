@@ -125,13 +125,15 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
                     }
                 }
                 if (!isAllowedUpdateUrl(candidateUrl)) continue
-                latestVersionCode = channelVersionCode
-                latestVersionName = channelJson.getString("latestVersionName")
-                url = candidateUrl
-                sha256 = apksJson.optString("sha256", "")
+                val candidateSha256 = apksJson.optString("sha256", "")
                     .trim()
                     .lowercase(Locale.ROOT)
                     .takeIf { isValidSha256(it) }
+                    ?: continue
+                latestVersionCode = channelVersionCode
+                latestVersionName = channelJson.getString("latestVersionName")
+                url = candidateUrl
+                sha256 = candidateSha256
                 latestVersionChannelName = channelName
             }
         }
@@ -216,7 +218,9 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
         context: Activity,
         modelScope: CoroutineScope,
         connectionOpener: (URL) -> HttpURLConnection = { url -> AppProxy.open(url) as HttpURLConnection },
-        apkVerifier: (Context, File) -> Boolean = { ctx, file -> verifyDownloadedApk(ctx, file) },
+        apkVerifier: (Context, File) -> Boolean = { ctx, file ->
+            verifyDownloadedApk(ctx, file, expectedVersionCode = versionCheckResult?.latestVersionCode)
+        },
         installerLauncher: (Activity, File) -> Unit = { activity, file -> launchApkInstaller(activity, file) }
     ) {
         val update = versionCheckResult ?: return
@@ -391,7 +395,8 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
     internal fun verifyDownloadedApk(
         context: Context,
         apkFile: File,
-        packageManager: PackageManager = context.packageManager
+        packageManager: PackageManager = context.packageManager,
+        expectedVersionCode: Int? = null
     ): Boolean {
         if (!apkFile.isFile) return false
         val flags = signingFlags()
@@ -406,6 +411,9 @@ class UpdateChecker(val currentVersionCode: Int, val variant: String) {
         val archiveVersionCode = versionCodeOf(archiveInfo)
         val installedVersionCode = versionCodeOf(installedInfo)
         if (archiveVersionCode <= installedVersionCode || archiveVersionCode <= currentVersionCode.toLong()) {
+            return false
+        }
+        if (expectedVersionCode != null && archiveVersionCode != expectedVersionCode.toLong()) {
             return false
         }
 

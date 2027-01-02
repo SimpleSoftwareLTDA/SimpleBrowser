@@ -156,8 +156,8 @@ class UpdateCheckerTest {
         assertNull(disallowed.sha256)
 
         val badChecksum = UpdateChecker(17, "geckoExcluded").parseVersionFile(json, arrayOf("beta"), "arm64-v8a", 30)
-        assertEquals(19, badChecksum.latestVersionCode)
-        assertEquals(validBetaUrl, badChecksum.url)
+        assertEquals(0, badChecksum.latestVersionCode)
+        assertEquals("", badChecksum.url)
         assertNull(badChecksum.sha256)
     }
 
@@ -171,7 +171,8 @@ class UpdateCheckerTest {
                   "latestVersionName": "1.2.5",
                   "latestVersionCode": 14,
                   "minAPI": 24,
-                  "url": "$validUrl"
+                  "url": "$validUrl",
+                  "sha256": "$sampleSha256"
                 }
               ],
               "changelog": [
@@ -208,7 +209,8 @@ class UpdateCheckerTest {
                   "latestVersionName": "1.2.5",
                   "latestVersionCode": 14,
                   "minAPI": 24,
-                  "url": "$validUrl"
+                  "url": "$validUrl",
+                  "sha256": "$sampleSha256"
                 }
               ],
               "changelog": [
@@ -542,7 +544,10 @@ class UpdateCheckerTest {
             apkFile.absolutePath,
             buildPackageInfo(context.packageName, 18L, arrayOf(sigB, sigA))
         )
-        assertTrue(checker.verifyDownloadedApk(context, apkFile, pm))
+        assertTrue(checker.verifyDownloadedApk(context, apkFile, pm, expectedVersionCode = 18))
+
+        // Genuine APK that does not match the announced versionCode.
+        assertFalse(checker.verifyDownloadedApk(context, apkFile, pm, expectedVersionCode = 19))
 
         // Null archive info.
         shadowPm.setPackageArchiveInfo(apkFile.absolutePath, null)

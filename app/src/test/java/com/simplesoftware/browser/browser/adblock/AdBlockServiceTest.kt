@@ -676,4 +676,18 @@ class AdBlockServiceTest {
         assertTrue(s.status.value.lists.first { it.id == FilterListCatalog.EASYPRIVACY }.failed)
         assertTrue(tmpFiles().isEmpty())
     }
+
+    @Test
+    fun rebuildSkipsOversizedLineInPreExistingLocalList() = runBlocking {
+        val listPath = listFile(FilterListCatalog.EASYLIST)
+        listPath.parentFile?.mkdirs()
+        java.util.zip.GZIPOutputStream(listPath.outputStream()).bufferedWriter(Charsets.UTF_8).use {
+            it.write("! Title: EasyList\n")
+            it.write("a".repeat(AdBlockService.MAX_LINE_CHARS + 10) + "\n")
+            it.write("||kept-after-oversized.example.net^\n")
+        }
+        val s = started()
+        assertNotNull(s.engine)
+        assertTrue(s.blocks("https://kept-after-oversized.example.net/a.js"))
+    }
 }

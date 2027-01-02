@@ -180,7 +180,8 @@ object HttpDownloads {
             throw IOException("Unsupported URL scheme")
         }
         val siteHost = url.host.lowercase()
-        var downgraded = false
+        val refererIsHttps = download.refererHeader?.trim()?.startsWith("https://", ignoreCase = true) == true
+        var downgraded = refererIsHttps && siteScheme == "http"
         var redirects = 0
         var retries = 0
         while (true) {
