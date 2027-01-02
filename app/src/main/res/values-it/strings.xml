@@ -335,6 +335,10 @@
   <string name="player_error">Impossibile riprodurre questo video</string>
   <string name="player_back_to_page">Torna alla pagina</string>
   <string name="page_video_hint">Guarda nel player integrato</string>
+  <string name="phone_typing_title">Scrivi o incolla con il telefono</string>
+  <string name="phone_typing_step_1">1. Sul telefono, sulla stessa rete Wi-Fi, apri l’app Google TV</string>
+  <string name="phone_typing_step_2">2. Tocca il pulsante del telecomando e scegli questa TV</string>
+  <string name="phone_typing_step_3">3. Tocca l’icona della tastiera e scrivi o incolla il testo</string>
   <string name="key_back">Indietro</string>
   <string name="playing_on_page">In riproduzione nella pagina</string>
   <string name="settings_match_frame_rate">Adatta la frequenza dei fotogrammi ai video</string>

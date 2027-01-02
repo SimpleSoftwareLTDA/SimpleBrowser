@@ -50,7 +50,7 @@ class SettingsNavigator(
         CHANNEL_BOOKMARKS, CHANNEL_BOOKMARKS_SOURCE, CHANNEL_TABS, CHANNEL_DOWNLOADS,
         SITE_VIEW, USER_AGENT, USER_AGENT_STRING, AUTOPLAY, AD_BLOCK, TRACKING_PROTECTION, FILTER_LIST, REGIONAL_LIST, CUSTOM_LIST, UPDATE_LISTS, VIDEO_HINT,
         INTERFACE, THEME, DARKENING, KEEP_SCREEN_ON, MATCH_FRAME_RATE,
-        CURSOR_SPEED, CURSOR_ACCELERATION, JOYSTICK, SHORTCUT,
+        CURSOR_SPEED, CURSOR_ACCELERATION, JOYSTICK, SHORTCUT, PHONE_TYPING,
         CLEAR_CACHE, ENGINE_DEBUG, DOWNLOAD_FOLDER, PROXY, PROXY_TYPE, PROXY_HOST, PROXY_PORT, PROXY_USERNAME, PROXY_PASSWORD,
         INFO, INFO_TV_BRO, UPDATE, AUTO_UPDATE, UPDATE_CHANNEL, USAGE_STATS,
         LINK_WHATS_NEW, LINK_SOURCE, LINK_TV_BRO, LINK_LICENSE, LINK_THIRD_PARTY, LINK_PRIVACY
@@ -127,6 +127,8 @@ class SettingsNavigator(
         suspend fun updateFilterLists(): Boolean
         /** A hint about a found video that starts to play in the page (TV only) */
         var pageVideoHint: Boolean
+        /** The TV takes text from the remote of the Google TV app */
+        val supportsPhoneTyping: Boolean
 
         var interfaceMode: Config.InterfaceMode
         var theme: Config.Theme
@@ -942,8 +944,15 @@ class SettingsNavigator(
                 store.joystickNavigation)
         )
         val keys = Shortcut.entries.map { Row.ShortcutKey(it, string(it.titleResId), store.bindingOf(it)) }
-        return listOf(Section(string(R.string.settings_group_cursor), cursor),
+        val sections = arrayListOf(Section(string(R.string.settings_group_cursor), cursor),
             Section(string(R.string.settings_group_keys), keys))
+        if (store.supportsPhoneTyping) {
+            val steps = listOf(R.string.phone_typing_step_1, R.string.phone_typing_step_2, R.string.phone_typing_step_3)
+            //first: the remote can not scroll to a row without focus under the others
+            sections.add(0, Section(null, listOf(Row.Info(Key.PHONE_TYPING, string(R.string.phone_typing_title),
+                steps.joinToString("\n") { string(it) }))))
+        }
+        return sections
     }
 
     private fun advancedSections(): List<Section> {

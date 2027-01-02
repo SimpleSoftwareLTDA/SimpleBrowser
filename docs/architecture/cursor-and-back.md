@@ -48,6 +48,14 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   field out from behind the keyboard.
 - Everything else shrinks the window: the fields of the app, older systems and older WebViews.
 
+### Hint about typing with the phone
+
+- The first 3 times the keyboard opens for a page field the TV shell shows how to type with the remote of the
+  Google TV app (`PhoneTypingHint`), at the top end. It takes no focus and no keys, and goes after 20 s or with
+  the keyboard. The steps are always in Settings, Remote and cursor.
+- Only where the TV has Google's remote service (not on Fire TV), and not while the phone is the keyboard. The
+  plate needs Android 11, where the insets tell that the keyboard is up.
+
 ### Pointer emulation
 
 - The emulator is a finger (`TouchEmulator`) or a mouse (`MouseEmulator`: hover, primary button press and

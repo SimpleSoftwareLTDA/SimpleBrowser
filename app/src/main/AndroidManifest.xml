@@ -43,6 +43,8 @@
         android:required="false"/>
 
     <queries>
+        <!-- the remote of the Google TV app on the phone (see PhoneTypingHint) -->
+        <package android:name="com.google.android.tv.remote.service" />
         <!-- apps that open downloaded files and the Downloads folder (see DownloadFileActions) -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

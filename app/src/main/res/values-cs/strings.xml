@@ -346,6 +346,10 @@
     <string name="player_error">Toto video nelze přehrát</string>
     <string name="player_back_to_page">Zpět na stránku</string>
     <string name="page_video_hint">Sledovat ve vestavěném přehrávači</string>
+    <string name="phone_typing_title">Pište nebo vkládejte z telefonu</string>
+    <string name="phone_typing_step_1">1. V telefonu ve stejné síti Wi-Fi otevřete aplikaci Google TV</string>
+    <string name="phone_typing_step_2">2. Klepněte na tlačítko ovladače a vyberte tuto televizi</string>
+    <string name="phone_typing_step_3">3. Klepněte na ikonu klávesnice a text napište nebo vložte</string>
     <string name="key_back">Zpět</string>
     <string name="playing_on_page">Přehrává se na stránce</string>
     <string name="settings_match_frame_rate">Přizpůsobit snímkovou frekvenci videím</string>

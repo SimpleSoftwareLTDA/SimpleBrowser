@@ -282,6 +282,10 @@
     <string name="player_back_to_page">Back to the page</string>
     <!-- the TV hint about a found video that plays in the page -->
     <string name="page_video_hint">Watch in the built-in player</string>
+    <string name="phone_typing_title">Type or paste with your phone</string>
+    <string name="phone_typing_step_1">1. On your phone, on the same Wi-Fi, open the Google TV app</string>
+    <string name="phone_typing_step_2">2. Tap the remote button and choose this TV</string>
+    <string name="phone_typing_step_3">3. Tap the keyboard icon, then type or paste the text</string>
     <!-- the name of the Back key of the remote, drawn on a key cap -->
     <string name="key_back">Back</string>
     <string name="key_down" translatable="false">↓</string>

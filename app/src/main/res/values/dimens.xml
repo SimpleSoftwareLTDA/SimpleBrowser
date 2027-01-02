@@ -362,6 +362,7 @@
     <dimen name="ds_text_key_cap">13sp</dimen>
 
     <!-- the hint about a found video that plays in the page, at the top end where the Videos button is -->
+    <dimen name="phone_typing_hint_width">392dp</dimen>
     <dimen name="page_video_hint_padding_start">12dp</dimen>
     <dimen name="page_video_hint_padding_end">10dp</dimen>
     <!-- "Playing on the page" on a row of the Videos panel: the title keeps most of the row -->

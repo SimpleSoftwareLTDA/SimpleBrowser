@@ -29,7 +29,8 @@ class PageKeyboardInsetsTest {
         activity.setContentView(this)
     }
     private var engineHandlesKeyboard = true
-    private val insets = PageKeyboardInsets(root, page) { engineHandlesKeyboard }
+    private val pageKeyboard = ArrayList<Boolean>()
+    private val insets = PageKeyboardInsets(root, page, { engineHandlesKeyboard }, pageKeyboard::add)
 
     private fun keyboard(height: Int) = WindowInsetsCompat.Builder()
         .setInsets(Type.systemBars(), Insets.of(0, 10, 0, 20))
@@ -54,6 +55,7 @@ class PageKeyboardInsetsTest {
         assertTrue(field.requestFocus())
         assertEquals(0, keyboardGivenToPage(400))
         assertEquals(400, root.paddingBottom)
+        assertEquals(listOf(false), pageKeyboard)
     }
 
     @Test
@@ -62,6 +64,7 @@ class PageKeyboardInsetsTest {
         assertTrue(engineView.requestFocus())
         assertEquals(0, keyboardGivenToPage(400))
         assertEquals(400, root.paddingBottom)
+        assertEquals(listOf(true), pageKeyboard)
     }
 
     @Test

@@ -326,6 +326,10 @@
     <string name="player_error">Δεν είναι δυνατή η αναπαραγωγή αυτού του βίντεο</string>
     <string name="player_back_to_page">Επιστροφή στη σελίδα</string>
     <string name="page_video_hint">Παρακολούθηση στο ενσωματωμένο πρόγραμμα αναπαραγωγής</string>
+    <string name="phone_typing_title">Πληκτρολόγηση ή επικόλληση από το κινητό</string>
+    <string name="phone_typing_step_1">1. Στο κινητό, στο ίδιο δίκτυο Wi-Fi, ανοίξτε την εφαρμογή Google TV</string>
+    <string name="phone_typing_step_2">2. Πατήστε το κουμπί του τηλεχειριστηρίου και επιλέξτε αυτήν την τηλεόραση</string>
+    <string name="phone_typing_step_3">3. Πατήστε το εικονίδιο πληκτρολογίου και πληκτρολογήστε ή επικολλήστε το κείμενο</string>
     <string name="key_back">Πίσω</string>
     <string name="playing_on_page">Αναπαράγεται στη σελίδα</string>
     <string name="settings_match_frame_rate">Προσαρμογή ρυθμού καρέ στα βίντεο</string>
