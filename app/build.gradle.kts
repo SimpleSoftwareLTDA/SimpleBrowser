@@ -9,8 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "com.simplesoftware.browser"
-        versionCode = 17
-        versionName = "1.2.7"
+        versionCode = 18
+        versionName = "1.2.8"
         buildConfigField("String", "WEB_ENGINE_CLASS",
             "\"com.simplesoftware.browser.webengine.webview.WebViewWebEngine\"")
         //usage statistics the user can turn off (UsageStats); the token only lets the app send events
