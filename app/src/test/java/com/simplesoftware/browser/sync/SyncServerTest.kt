@@ -446,6 +446,8 @@ class SyncServerTest {
 
     @Test
     fun perAddressCapRejectsThirdConcurrentSocketFromSameIp() {
+        waitFor { server.port > 0 }
+        assertTrue("server failed to bind", server.port > 0)
         val s1 = java.net.Socket("127.0.0.1", server.port).apply { soTimeout = 2000 }
         val s2 = java.net.Socket("127.0.0.1", server.port).apply { soTimeout = 2000 }
         try {
@@ -618,6 +620,29 @@ class SyncServerTest {
         assertNotNull(failure)
         assertFalse(failure is SyncException)
         assertTrue("took $millis ms", millis < 5000)
+    }
+
+    @Test
+    fun concurrentDeviceIdReadsOnFreshPrefsReturnSameId() {
+        val freshPrefs = context.getSharedPreferences("sync_device_id_race", Context.MODE_PRIVATE)
+        freshPrefs.edit().clear().commit()
+        val settings = SyncSettings(context, freshPrefs)
+        val threads = 8
+        val start = java.util.concurrent.CountDownLatch(1)
+        val done = java.util.concurrent.CountDownLatch(threads)
+        val ids = Collections.synchronizedSet(HashSet<String>())
+        val workers = List(threads) {
+            Thread {
+                start.await()
+                ids += settings.deviceId
+                done.countDown()
+            }.apply { start() }
+        }
+        start.countDown()
+        assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        workers.forEach { it.join(1000) }
+        assertEquals(1, ids.size)
+        assertEquals(ids.single(), settings.deviceId)
     }
 
     @Test
