@@ -1,6 +1,6 @@
 name: Release
 permissions:
-  contents: write
+  contents: read
 
 on:
   workflow_dispatch:
@@ -22,8 +22,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  validate-and-build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version_code: ${{ steps.validate.outputs.version_code }}
+      version_name: ${{ steps.validate.outputs.version_name }}
     steps:
       - name: Check branch
         if: github.ref != 'refs/heads/master'
@@ -32,16 +37,17 @@ jobs:
           echo "::error::Releases must be triggered from master (got ${GITHUB_REF})."
           exit 1
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Validate version, tag, and changelog
+        id: validate
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
-          NOTES_PATH: ${{ runner.temp }}/RELEASE_NOTES.md
-          USER_NOTES_PATH: ${{ runner.temp }}/USER_RELEASE_NOTES.md
-          USER_NOTES_I18N_PATH: ${{ runner.temp }}/USER_RELEASE_NOTES_I18N.json
+          NOTES_DIR: ${{ runner.temp }}/release-notes
         run: |
           set -euo pipefail
           if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
@@ -57,14 +63,16 @@ jobs:
             exit 1
           fi
 
+          mkdir -p "${NOTES_DIR}"
           python3 - <<'EOF'
           import json, os, pathlib, re, sys
 
           ver = os.environ["INPUT_VERSION"]
           is_prerelease = os.environ["INPUT_PRERELEASE"] == "pre-release"
-          notes_path = pathlib.Path(os.environ["NOTES_PATH"])
-          user_notes_path = pathlib.Path(os.environ["USER_NOTES_PATH"])
-          user_notes_i18n_path = pathlib.Path(os.environ["USER_NOTES_I18N_PATH"])
+          notes_dir = pathlib.Path(os.environ["NOTES_DIR"])
+          notes_path = notes_dir / "RELEASE_NOTES.md"
+          user_notes_path = notes_dir / "USER_RELEASE_NOTES.md"
+          user_notes_i18n_path = notes_dir / "USER_RELEASE_NOTES_I18N.json"
 
           def extract_section(path: pathlib.Path, version: str) -> str:
               if not path.is_file():
@@ -110,19 +118,19 @@ jobs:
           notes_path.write_text(notes + "\n", encoding="utf-8")
           user_notes_path.write_text((user_notes + "\n") if user_notes else "", encoding="utf-8")
           user_notes_i18n_path.write_text(json.dumps(user_notes_i18n, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write(f"VERSION_CODE={code}\n")
-              env_file.write(f"VERSION_NAME={name}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output_file:
+              output_file.write(f"version_code={code}\n")
+              output_file.write(f"version_name={name}\n")
           print(f"Validated version {name} (versionCode={code}), {len(notes)} chars dev notes, {len(user_notes)} chars user notes, locales={sorted(user_notes_i18n.keys())}.")
           EOF
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '21'
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
@@ -156,6 +164,82 @@ jobs:
       - name: Run unit tests and lint
         run: ./gradlew :adblock:testDebugUnitTest :app:common:testDebugUnitTest :app:testGenericDebugUnitTest :app:lintGenericDebug
 
+      - name: Build unsigned release (WebView only)
+        run: ./gradlew :app:assembleGenericRelease
+
+      - name: Verify unsigned APK exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/generic/release"
+          UNSIGNED_APK="${APK_DIR}/app-generic-release-unsigned.apk"
+          if [ ! -f "${UNSIGNED_APK}" ] || [ -f "${APK_DIR}/app-generic-release.apk" ]; then
+            echo "::error::Expected unsigned APK at ${UNSIGNED_APK}; directory contains:"
+            ls -la "${APK_DIR}" || true
+            exit 1
+          fi
+
+      - name: Upload unsigned APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          path: app/build/outputs/apk/generic/release/app-generic-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload release notes artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes/
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    runs-on: ubuntu-latest
+    needs: validate-and-build
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Validate version input
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid version format: ${INPUT_VERSION}"
+            exit 1
+          fi
+
+      - name: Download unsigned APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+          path: ${{ runner.temp }}/unsigned
+          digest-mismatch: error
+
+      - name: Setup Android SDK build-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/36.0.0"
+          if [ ! -x "${BUILD_TOOLS}/apksigner" ] || [ ! -x "${BUILD_TOOLS}/zipalign" ]; then
+            SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "${SDKMANAGER}" ]; then
+              mkdir -p "${ANDROID_HOME}/cmdline-tools/latest"
+              curl -fsSL -o "${RUNNER_TEMP}/clt.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+              unzip -q -o "${RUNNER_TEMP}/clt.zip" -d "${ANDROID_HOME}/cmdline-tools"
+              mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools/"* "${ANDROID_HOME}/cmdline-tools/latest/"
+              rm -f "${RUNNER_TEMP}/clt.zip"
+            fi
+            yes | "${SDKMANAGER}" --licenses >/dev/null || true
+            "${SDKMANAGER}" "build-tools;36.0.0" >/dev/null
+          fi
+          echo "BUILD_TOOLS=${BUILD_TOOLS}" >> "$GITHUB_ENV"
+
       - name: Decode keystore
         shell: bash
         env:
@@ -171,68 +255,138 @@ jobs:
           fi
           KEYSTORE_FILE="${RUNNER_TEMP}/keystore.jks"
           printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_FILE}"
+          chmod 600 "${KEYSTORE_FILE}"
           if [ ! -s "${KEYSTORE_FILE}" ]; then
             echo "::error::Decoded keystore is empty."
             exit 1
           fi
-          echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
 
-      - name: Build signed release (WebView only)
-        run: ./gradlew :app:assembleGenericRelease
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-
-      - name: Verify signature, rename artifact, and generate SHA-256
+      - name: Align, sign, verify, and generate SHA-256
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          APK_DIR="app/build/outputs/apk/generic/release"
-          SRC_APK="${APK_DIR}/app-generic-release.apk"
-          if [ -f "${APK_DIR}/app-generic-release-unsigned.apk" ] || [ ! -f "${SRC_APK}" ]; then
-            echo "::error::Expected signed APK at ${SRC_APK}; directory contains:"
-            ls -la "${APK_DIR}" || true
+          UNSIGNED_APK="${RUNNER_TEMP}/unsigned/app-generic-release-unsigned.apk"
+          if [ ! -f "${UNSIGNED_APK}" ]; then
+            echo "::error::Unsigned APK not found at ${UNSIGNED_APK}"
             exit 1
           fi
-          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose "${SRC_APK}"
+          ALIGNED_APK="${RUNNER_TEMP}/aligned.apk"
+          OUT_DIR="${RUNNER_TEMP}/signed"
           DEST_NAME="simple-browser-${INPUT_VERSION}-generic.apk"
-          mv "${SRC_APK}" "${APK_DIR}/${DEST_NAME}"
-          (cd "${APK_DIR}" && sha256sum "${DEST_NAME}" > "${DEST_NAME}.sha256")
-          echo "RELEASE_APK=${APK_DIR}/${DEST_NAME}" >> "$GITHUB_ENV"
-          echo "RELEASE_SHA=${APK_DIR}/${DEST_NAME}.sha256" >> "$GITHUB_ENV"
+          SIGNED_APK="${OUT_DIR}/${DEST_NAME}"
+          mkdir -p "${OUT_DIR}"
+
+          if "${BUILD_TOOLS}/zipalign" -c -p 4 "${UNSIGNED_APK}"; then
+            cp "${UNSIGNED_APK}" "${ALIGNED_APK}"
+          else
+            "${BUILD_TOOLS}/zipalign" -p 4 "${UNSIGNED_APK}" "${ALIGNED_APK}"
+            "${BUILD_TOOLS}/zipalign" -c -p 4 "${ALIGNED_APK}"
+          fi
+
+          "${BUILD_TOOLS}/apksigner" sign \
+            --ks "${RUNNER_TEMP}/keystore.jks" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "${KEY_ALIAS}" \
+            --key-pass env:KEY_PASSWORD \
+            --out "${SIGNED_APK}" \
+            "${ALIGNED_APK}"
+
+          "${BUILD_TOOLS}/apksigner" verify --verbose "${SIGNED_APK}"
+          (cd "${OUT_DIR}" && sha256sum "${DEST_NAME}" > "${DEST_NAME}.sha256")
+          rm -f "${ALIGNED_APK}"
 
       - name: Remove temporary keystore
         if: always()
         shell: bash
         run: rm -f "${RUNNER_TEMP}/keystore.jks"
 
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    runs-on: ubuntu-latest
+    needs:
+      - validate-and-build
+      - sign
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Validate version input
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid version format: ${INPUT_VERSION}"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          persist-credentials: false
+
+      - name: Download signed APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release
+          path: ${{ runner.temp }}/signed
+          digest-mismatch: error
+
+      - name: Download release notes artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+          digest-mismatch: error
+
+      - name: Verify APK checksum before publishing
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          (cd "${RUNNER_TEMP}/signed" && sha256sum -c "simple-browser-${INPUT_VERSION}-generic.apk.sha256")
+
       - name: Create release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: v${{ inputs.version }}
           name: v${{ inputs.version }}
-          body_path: ${{ runner.temp }}/RELEASE_NOTES.md
+          body_path: ${{ runner.temp }}/release-notes/RELEASE_NOTES.md
           prerelease: ${{ inputs.prerelease == 'pre-release' }}
           fail_on_unmatched_files: true
           files: |
-            ${{ env.RELEASE_APK }}
-            ${{ env.RELEASE_SHA }}
+            ${{ runner.temp }}/signed/simple-browser-${{ inputs.version }}-generic.apk
+            ${{ runner.temp }}/signed/simple-browser-${{ inputs.version }}-generic.apk.sha256
 
       - name: Sync latest_version.json
         if: inputs.prerelease == 'release'
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          USER_NOTES_PATH: ${{ runner.temp }}/USER_RELEASE_NOTES.md
-          USER_NOTES_I18N_PATH: ${{ runner.temp }}/USER_RELEASE_NOTES_I18N.json
+          VERSION_CODE: ${{ needs.validate-and-build.outputs.version_code }}
+          VERSION_NAME: ${{ needs.validate-and-build.outputs.version_name }}
+          USER_NOTES_PATH: ${{ runner.temp }}/release-notes/USER_RELEASE_NOTES.md
+          USER_NOTES_I18N_PATH: ${{ runner.temp }}/release-notes/USER_RELEASE_NOTES_I18N.json
+          RELEASE_SHA_PATH: ${{ runner.temp }}/signed/simple-browser-${{ inputs.version }}-generic.apk.sha256
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           python3 - <<'EOF'
-          import json, os, pathlib
+          import json, os, pathlib, re, sys
 
           MAX_CHANGELOG_ENTRIES = 10
           code = int(os.environ["VERSION_CODE"])
@@ -241,6 +395,12 @@ jobs:
           notes = pathlib.Path(os.environ["USER_NOTES_PATH"]).read_text(encoding="utf-8").strip()
           i18n_path = pathlib.Path(os.environ["USER_NOTES_I18N_PATH"])
           notes_i18n = json.loads(i18n_path.read_text(encoding="utf-8")) if i18n_path.is_file() else {}
+          sha_text = pathlib.Path(os.environ["RELEASE_SHA_PATH"]).read_text(encoding="utf-8").strip()
+          sha_match = re.match(r"^([0-9a-f]{64})\s+\S+$", sha_text)
+          if not sha_match:
+              print(f"::error::Invalid SHA-256 file contents: {sha_text!r}")
+              sys.exit(1)
+          apk_sha256 = sha_match.group(1)
 
           latest_path = pathlib.Path("latest_version.json")
           existing_changelog = []
@@ -274,6 +434,7 @@ jobs:
                   "latestVersionName": name,
                   "minAPI": 24,
                   "url": f"https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v{ver}/simple-browser-{ver}-generic.apk",
+                  "sha256": apk_sha256,
               }],
               "changelog": merged,
           }
@@ -287,14 +448,14 @@ jobs:
             exit 0
           fi
           git -c user.name="Simple Software" -c user.email="dev@simplesoftware.br" commit -q -m "Update latest_version.json for v${INPUT_VERSION}"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
           for attempt in 1 2 3; do
-            if git push -q origin HEAD:master; then
+            if git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push -q origin HEAD:master; then
               echo "Pushed latest_version.json for v${INPUT_VERSION}."
               exit 0
             fi
             echo "Push attempt ${attempt} failed; rebasing onto origin/master and retrying..."
-            git pull --rebase origin master
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" pull --rebase origin master
           done
           echo "::error::Failed to push latest_version.json after 3 attempts."
           exit 1
