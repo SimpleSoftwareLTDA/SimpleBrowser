@@ -39,6 +39,7 @@ class WebViewTeardownTest {
                 clearCallbacks = { wv.calls += "clearCallbacks" },
                 detachElementHiding = { wv.calls += "detachElementHiding" },
                 detachMediaControls = { wv.calls += "detachMediaControls" },
+                detachBlobDownloads = { wv.calls += "detachBlobDownloads" },
             )
             assertEquals(
                 listOf(
@@ -47,6 +48,7 @@ class WebViewTeardownTest {
                     "removeJs:SimpleBrowser",
                     "detachElementHiding",
                     "detachMediaControls",
+                    "detachBlobDownloads",
                 ),
                 wv.calls,
             )

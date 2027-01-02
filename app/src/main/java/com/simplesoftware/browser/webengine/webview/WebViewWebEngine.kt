@@ -409,6 +409,9 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
             return callback?.getActivity()
         }
 
+        override fun isCurrentTab(): Boolean =
+            callback != null && webView?.let { it.isAttachedToWindow && it.isShown } == true
+
         override fun onOpenInNewTabRequested(url: String) {
             callback?.onOpenInNewTabRequested(url, true)
         }
@@ -487,8 +490,8 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
             callback?.onReceivedIcon(icon)
         }
 
-        override fun shouldOverrideUrlLoading(url: String): Boolean {
-            return callback?.shouldOverrideUrlLoading(url) ?: false
+        override fun shouldOverrideUrlLoading(url: String, hasGesture: Boolean, isMainFrame: Boolean): Boolean {
+            return callback?.shouldOverrideUrlLoading(url, hasGesture, isMainFrame) ?: false
         }
 
         override fun switchSiteView(url: String): Boolean {
@@ -665,6 +668,7 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 
                 override fun onBrowsingModeChanged() {
                     WebViewPagePermissions.clearGrants()
+                    WebViewGeoPermissions.clearGrants()
                 }
 
                 override fun supportsSiteDataClearing(): Boolean = true
@@ -673,17 +677,29 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                     WebViewSiteData.clear(context, host)
                 }
 
-                override fun sitePermissionsOf(host: String): Set<SitePermission> =
-                    WebViewPagePermissions.grantedResourcesForHost(host).mapNotNullTo(HashSet()) { resource ->
+                override fun sitePermissionsOf(host: String): Set<SitePermission> {
+                    val permissions = WebViewPagePermissions.grantedResourcesForHost(host).mapNotNullTo(HashSet()) { resource ->
                         when (resource) {
                             PermissionRequest.RESOURCE_AUDIO_CAPTURE -> SitePermission.MICROPHONE
                             PermissionRequest.RESOURCE_VIDEO_CAPTURE -> SitePermission.CAMERA
                             else -> null
                         }
                     }
+                    if (WebViewGeoPermissions.grantedForHost(host).isNotEmpty()) {
+                        permissions.add(SitePermission.LOCATION)
+                    }
+                    return permissions
+                }
 
                 override fun revokeSitePermissions(host: String) {
                     WebViewPagePermissions.clearGrantsForHost(host)
+                    val clearedGeoOrigins = WebViewGeoPermissions.clearGrantsForHost(host)
+                    if (clearedGeoOrigins.isNotEmpty()) {
+                        val geoPermissions = WebViewProfiles.geolocationPermissions()
+                        for (origin in clearedGeoOrigins) {
+                            geoPermissions.clear(origin)
+                        }
+                    }
                 }
 
                 override fun onViewCreationFailed(activity: Activity, error: Throwable) {

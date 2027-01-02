@@ -468,9 +468,10 @@ function runGenericInjectsTests() {
         assert.strictEqual(env.getRequested(), 2, "empty contenteditable attribute must be editable");
     }
 
-    // 7. Blob click works on child element inside <a href="blob:..."> and respects size cap / defaultPrevented
+    // 7. Blob click uses TVBroBlobDownload.postMessage with JSON, has no SimpleBrowser fallback, and respects size cap / defaultPrevented
     {
         const sentBlobs = [];
+        const legacyCalls = [];
         const xhrCalls = [];
         class MockXHR {
             open(m, u) { xhrCalls.push([m, u]); }
@@ -492,7 +493,10 @@ function runGenericInjectsTests() {
             tvBroTvUi: false,
             addEventListener() {},
             SimpleBrowser: {
-                takeBlobDownloadData(data, name, url, mime) { sentBlobs.push({ data, name, url, mime }); },
+                takeBlobDownloadData(...args) { legacyCalls.push(args); },
+            },
+            TVBroBlobDownload: {
+                postMessage(payload) { sentBlobs.push(JSON.parse(payload)); },
             },
             MutationObserver: class { observe() {} },
         };
@@ -532,9 +536,19 @@ function runGenericInjectsTests() {
         assert.strictEqual(xhrCalls.length, 0, "defaultPrevented click must be ignored");
         clickFn({ target: span, button: 0, defaultPrevented: false, preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
         assert.strictEqual(sentBlobs.length, 1);
-        assert.strictEqual(sentBlobs[0].name, "file.txt");
+        assert.strictEqual(sentBlobs[0].fileName, "file.txt");
+        assert.strictEqual(sentBlobs[0].url, "blob:https://example.com/123");
+        assert.strictEqual(sentBlobs[0].mimeType, "text/plain");
+        assert.strictEqual(sentBlobs[0].base64, "data:text/plain;base64,QQ==");
+        assert.strictEqual(legacyCalls.length, 0, "must never fall back to SimpleBrowser.takeBlobDownloadData");
         assert.strictEqual(prevented, 1);
         assert.strictEqual(stopped, 1);
+
+        // When TVBroBlobDownload is absent, clicking a blob link must safely no-op
+        delete win.TVBroBlobDownload;
+        clickFn({ target: span, button: 0, defaultPrevented: false, preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+        assert.strictEqual(xhrCalls.length, 1);
+        assert.strictEqual(legacyCalls.length, 0);
     }
 }
 

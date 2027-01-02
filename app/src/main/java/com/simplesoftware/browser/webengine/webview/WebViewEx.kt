@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -50,6 +49,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -69,6 +69,7 @@ import com.simplesoftware.browser.webengine.ErrorPageTemplate
 import com.simplesoftware.browser.webengine.LoadErrorKind
 import com.simplesoftware.browser.webengine.LoadErrorPage
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -100,6 +101,8 @@ open class WebViewEx(
         private var genericInjectsBase: String? = null
         @Volatile
         private var genericInjectsPhone: String? = null
+        @Volatile
+        private var webrtcProxyGuardScript: String? = null
         @Volatile
         private var certificateWarningTemplate: String? = null
         @Volatile
@@ -164,13 +167,15 @@ open class WebViewEx(
     private var webChromeClient_: WebChromeClient
     private var fullscreenViewCallback: WebChromeClient.CustomViewCallback? = null
     private var pickFileCallback: ValueCallback<Array<Uri>>? = null
-    private var permRequestDialog: AlertDialog? = null
-    private var geoPermissionOrigin: String? = null
-    private var geoPermissionsCallback: GeolocationPermissions.Callback? = null
+    private var httpAuthDialog: AlertDialog? = null
+    private var webrtcGuardScript: ScriptHandler? = null
     var lastSSLError: SslError? = null
     internal val certificateExceptions = CertificateExceptions()
     @Volatile
     var currentOriginalUrl: Uri? = null
+    /** Whether the current page load targeted the configured proxy host (blocks proxy auth auto-proceed) */
+    @Volatile
+    private var pageRequestedProxyHost = false
     /**
      * The page the requests come from, for ad blocking: the page that started, or the main frame request of the
      * navigation in progress (requests of the new page can come before [WebViewClient.onPageStarted] reaches
@@ -200,6 +205,13 @@ open class WebViewEx(
         { callback.onMediaVideoChanged(it) },
         detectPageVideos = isTvUi,
         allFrames = documentStart && supportsWebMessageListener(),
+    )
+    private val blobDownloads = WebViewBlobDownloads(
+        webView = this,
+        supported = supportsWebMessageListener(),
+        getActivity = { callback.getActivity() },
+        isCurrentTab = { callback.isCurrentTab() },
+        onConfirmed = { request -> jsInterface.dispatchBlobDownload(request) },
     )
     private val elementHiding = WebViewElementHiding(
         this,
@@ -237,9 +249,33 @@ open class WebViewEx(
             return dialog::dismiss
         }
     })
+    private val geoPermissions = WebViewGeoPermissions(object : WebViewGeoPermissions.Host {
+        override fun hasAndroidPermission(permission: String): Boolean =
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+        override fun requestAndroidPermissions(permissions: Array<String>) {
+            callback.requestPermissions(permissions, true)
+        }
+
+        override fun showDialog(origin: String, onAnswer: (Boolean) -> Unit): (() -> Unit)? {
+            val activity = callback.getActivity() ?: return null
+            if (activity.isFinishing || activity.isDestroyed) return null
+            val displayOrigin = origin.ifBlank { activity.getString(R.string.web_perm_unknown_site) }
+            val dialog = AlertDialog.Builder(activity)
+                .setMessage(activity.getString(R.string.web_perm_site_request_confirmation,
+                    displayOrigin, activity.getString(R.string.location)))
+                .setCancelable(false)
+                .setNegativeButton(R.string.deny) { _, _ -> onAnswer(false) }
+                .setPositiveButton(R.string.allow) { _, _ -> onAnswer(true) }
+                .create()
+            dialog.show()
+            return dialog::dismiss
+        }
+    })
 
     interface Callback {
         fun getActivity(): Activity?
+        fun isCurrentTab(): Boolean = true
         fun onOpenInNewTabRequested(url: String)
         fun onDownloadRequested(url: String)
         fun onThumbnailError()
@@ -250,7 +286,7 @@ open class WebViewEx(
         fun onShowFileChooser(intent: Intent): Boolean
         fun onReceivedIcon(icon: Bitmap)
         fun requestPermissions(array: Array<String>, geo: Boolean)
-        fun shouldOverrideUrlLoading(url: String): Boolean
+        fun shouldOverrideUrlLoading(url: String, hasGesture: Boolean = true, isMainFrame: Boolean = true): Boolean
         /**
          * The page goes to [url]: gives the view the site view of its host.
          * @return true if the view changed (the navigation starts again with it)
@@ -413,38 +449,11 @@ open class WebViewEx(
             }
 
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
-                val activity = this@WebViewEx.callback.getActivity() ?: return
-                geoPermissionOrigin = origin
-                geoPermissionsCallback = callback
-                val dialog = AlertDialog.Builder(activity)
-                        .setMessage(activity.getString(R.string.web_perm_request_confirmation, activity.getString(R.string.location)))
-                        .setCancelable(false)
-                        .setNegativeButton(R.string.deny) { _, _ ->
-                            geoPermissionsCallback?.invoke(geoPermissionOrigin, false, false)
-                            permRequestDialog = null
-                            geoPermissionsCallback = null
-                            geoPermissionOrigin = null
-                        }
-                        .setPositiveButton(R.string.allow) { _, _ ->
-                            if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                                this@WebViewEx.callback.requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), true)
-                            } else {
-                                geoPermissionsCallback?.invoke(geoPermissionOrigin, true, true)
-                                geoPermissionsCallback = null
-                                geoPermissionOrigin = null
-                            }
-                            permRequestDialog = null
-                        }
-                        .create()
-                permRequestDialog = dialog
-                dialog.show()
+                geoPermissions.onRequest(origin, callback)
             }
 
             override fun onGeolocationPermissionsHidePrompt() {
-                permRequestDialog?.dismiss()
-                permRequestDialog = null
-                geoPermissionsCallback = null
-                geoPermissionOrigin = null
+                geoPermissions.onHidePrompt()
             }
 
             override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
@@ -491,7 +500,7 @@ open class WebViewEx(
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (BuildConfig.DEBUG) Log.d(TAG, "shouldOverrideUrlLoading url: ${request.url}")
                 val url = request.url.toString()
-                if (callback.shouldOverrideUrlLoading(url)) return true
+                if (callback.shouldOverrideUrlLoading(url, request.hasGesture(), request.isForMainFrame)) return true
                 //the page of another site may need another view; the User-Agent of a navigation is chosen
                 //when it starts, so it starts again (POST requests and redirects do not come here,
                 //the browser core loads such pages again after they start)
@@ -504,11 +513,18 @@ open class WebViewEx(
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                //every tab asks, also one in the background (its callbacks are not set then)
-                val blocker = WebEngineFactory.adBlocker ?: return super.shouldInterceptRequest(view, request)
                 val requestUrl = request.url
                 val isMainFrame = request.isForMainFrame
-                if (isMainFrame) requestPageUrl = requestUrl
+                val proxy = AppProxy.settings
+                val targetsProxy = proxy != null && proxy.isProxyAddress(requestUrl.host, proxy.port)
+                if (isMainFrame) {
+                    requestPageUrl = requestUrl
+                    pageRequestedProxyHost = targetsProxy
+                } else if (targetsProxy) {
+                    pageRequestedProxyHost = true
+                }
+                //every tab asks, also one in the background (its callbacks are not set then)
+                val blocker = WebEngineFactory.adBlocker ?: return super.shouldInterceptRequest(view, request)
                 if (isNonNetworkScheme(requestUrl.scheme)) return super.shouldInterceptRequest(view, request)
                 val page = if (isMainFrame) requestUrl else requestPageUrl ?: currentOriginalUrl
                 // ResourceType ignores Accept for main-frame documents, so skip reading requestHeaders (JNI map copy)
@@ -530,6 +546,10 @@ open class WebViewEx(
                 certificateExceptions.onLoad(url)
                 currentOriginalUrl = url.toUri()
                 requestPageUrl = currentOriginalUrl
+                val proxy = AppProxy.settings
+                if (proxy != null && proxy.isProxyAddress(currentOriginalUrl?.host, proxy.port)) {
+                    pageRequestedProxyHost = true
+                }
                 mediaControls.onPageStarted()
                 elementHiding.onPageStarted()
                 callback.onPageStarted(url)
@@ -628,37 +648,13 @@ open class WebViewEx(
                 host: String?,
                 realm: String?
             ) {
-                //the proxy asks for its login (it is the host): the saved one, unless it was refused already
-                val proxyCredentials = AppProxy.settings?.takeIf { it.isProxyAddress(host, it.port) }?.credentials
-                if (proxyCredentials != null && handler?.useHttpAuthUsernamePassword() == true) {
-                    handler.proceed(proxyCredentials.first, proxyCredentials.second)
-                    return
-                }
-                val userNameEdit = EditText(context).also {
-                    it.hint = context.getString(com.simplesoftware.browser.common.R.string.username)
-                    it.isSingleLine = true
-                }
-                val passwordEdit = EditText(context).also {
-                    it.hint = context.getString(com.simplesoftware.browser.common.R.string.password)
-                    it.isSingleLine = true
-                    it.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                }
-                val container = LinearLayout(context).also {
-                    it.orientation = LinearLayout.VERTICAL
-                    it.addView(userNameEdit)
-                    it.addView(passwordEdit)
-                }
-                AlertDialog.Builder(context)
-                    .setTitle(R.string.http_auth_title)
-                    .setCancelable(false)
-                    .setView(container)
-                    .setPositiveButton(android.R.string.ok) { _: DialogInterface, _:Int ->
-                        handler?.proceed(userNameEdit.text.toString(), passwordEdit.text.toString())
-                    }
-                    .setNegativeButton(android.R.string.cancel) { _: DialogInterface, _:Int ->
-                        handler?.cancel()
-                    }
-                    .show()
+                handleHttpAuthRequest(
+                    host = host,
+                    realm = realm,
+                    useHttpAuthUsernamePassword = { handler?.useHttpAuthUsernamePassword() == true },
+                    proceed = { user, pass -> handler?.proceed(user, pass) },
+                    cancel = { handler?.cancel() },
+                )
             }
         }
 
@@ -678,6 +674,117 @@ open class WebViewEx(
         addJavascriptInterface(jsInterface, "SimpleBrowser")
         if (documentStart) {
             WebViewCompat.addDocumentStartJavaScript(this, getGenericJSInjects(), setOf("*"))
+        }
+        WebViewProxy.registerWebView(this)
+    }
+
+    internal fun shouldAutoProceedProxyAuth(host: String?): Boolean {
+        val proxy = AppProxy.settings ?: return false
+        if (proxy.credentials == null) return false
+        return proxy.isProxyAddress(host, proxy.port) &&
+            !proxy.isProxyAddress(currentOriginalUrl?.host, proxy.port) &&
+            !pageRequestedProxyHost
+    }
+
+    internal fun handleHttpAuthRequest(
+        host: String?,
+        realm: String?,
+        useHttpAuthUsernamePassword: () -> Boolean,
+        proceed: (String, String) -> Unit,
+        cancel: () -> Unit,
+    ) {
+        val activity = callback.getActivity()
+        if (activity == null || activity.isFinishing || activity.isDestroyed ||
+            !callback.isCurrentTab() || !isAttachedToWindow || !isShown) {
+            cancel()
+            return
+        }
+        // Only auto-send proxy credentials when the current page and its subresources did not target the proxy host
+        val proxyCredentials = if (shouldAutoProceedProxyAuth(host)) AppProxy.settings?.credentials else null
+        if (proxyCredentials != null && useHttpAuthUsernamePassword()) {
+            proceed(proxyCredentials.first, proxyCredentials.second)
+            return
+        }
+        httpAuthDialog?.dismiss()
+        val displayHost = host?.takeIf { it.isNotBlank() } ?: activity.getString(R.string.web_perm_unknown_site)
+        val baseMessage = if (!realm.isNullOrBlank()) {
+            activity.getString(R.string.http_auth_message_host_realm, displayHost, realm)
+        } else {
+            activity.getString(R.string.http_auth_message_host, displayHost)
+        }
+        val normalizedHost = normalizeAuthHost(host)
+        val normalizedCurrentHost = normalizeAuthHost(currentOriginalUrl?.host)
+        val message = if (normalizedHost != null && normalizedCurrentHost != null &&
+            normalizedHost != normalizedCurrentHost) {
+            baseMessage + "\n\n" + activity.getString(
+                R.string.http_auth_cross_origin_warning,
+                displayHost,
+                currentOriginalUrl?.host.orEmpty(),
+            )
+        } else {
+            baseMessage
+        }
+        val userNameEdit = EditText(activity).also {
+            it.hint = activity.getString(com.simplesoftware.browser.common.R.string.username)
+            it.isSingleLine = true
+        }
+        val passwordEdit = EditText(activity).also {
+            it.hint = activity.getString(com.simplesoftware.browser.common.R.string.password)
+            it.isSingleLine = true
+            it.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val container = LinearLayout(activity).also {
+            it.orientation = LinearLayout.VERTICAL
+            it.addView(userNameEdit)
+            it.addView(passwordEdit)
+        }
+        var answered = false
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(R.string.http_auth_title)
+            .setMessage(message)
+            .setView(container)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                answered = true
+                proceed(userNameEdit.text.toString(), passwordEdit.text.toString())
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                answered = true
+                cancel()
+            }
+            .setOnCancelListener {
+                if (!answered) {
+                    answered = true
+                    cancel()
+                }
+            }
+            .setOnDismissListener {
+                httpAuthDialog = null
+                if (!answered) {
+                    answered = true
+                    cancel()
+                }
+            }
+            .create()
+        httpAuthDialog = dialog
+        dialog.show()
+    }
+
+    private fun normalizeAuthHost(host: String?): String? =
+        host?.trim()?.trim('[', ']')?.trimEnd('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+
+    internal fun updateWebRtcProxyGuard(enabled: Boolean) {
+        if (!documentStart) return
+        if (enabled) {
+            if (webrtcGuardScript == null) {
+                webrtcGuardScript = WebViewCompat.addDocumentStartJavaScript(
+                    this,
+                    getWebRtcProxyGuardScript(),
+                    setOf("*"),
+                )
+            }
+        } else {
+            webrtcGuardScript?.remove()
+            webrtcGuardScript = null
         }
     }
 
@@ -744,7 +851,10 @@ open class WebViewEx(
             }
             else -> {
                 certificateExceptions.onLoad(url)
-                currentOriginalUrl = Uri.parse(url)
+                val uri = Uri.parse(url)
+                currentOriginalUrl = uri
+                val proxy = AppProxy.settings
+                pageRequestedProxyHost = proxy != null && proxy.isProxyAddress(uri.host, proxy.port)
                 super.loadUrl(url)
             }
         }
@@ -840,6 +950,11 @@ open class WebViewEx(
         return genericInjectsPhone ?: ("window.tvBroTvUi=false;\n$base").also { genericInjectsPhone = it }
     }
 
+    private fun getWebRtcProxyGuardScript(): String =
+        webrtcProxyGuardScript ?: context.assets.open("webrtc_proxy_guard.js")
+            .bufferedReader().use { it.readText() }
+            .also { webrtcProxyGuardScript = it }
+
     fun renderThumbnail(bitmap: Bitmap?): Bitmap? {
         if (replacingErrorPage) return null
         if (width == 0 || height == 0) return null
@@ -881,20 +996,13 @@ open class WebViewEx(
 
     fun onFilePicked(resultCode: Int, data: Intent?) {
         //WebView needs the result even if the user cancelled, otherwise the page can not pick files again
-        pickFileCallback?.onReceiveValue(fileChooserResult(resultCode, data))
+        pickFileCallback?.onReceiveValue(fileChooserResult(resultCode, data, ownProviderAuthorities(context)))
         pickFileCallback = null
     }
 
     fun onPermissionsResult(permissions: Array<String>, grantResults: IntArray, typeGeo: Boolean) {
         if (typeGeo) {
-            val callback = geoPermissionsCallback
-            val origin = geoPermissionOrigin
-            geoPermissionsCallback = null
-            geoPermissionOrigin = null
-            if (callback != null) {
-                val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-                callback.invoke(origin, granted, granted)
-            }
+            geoPermissions.onAndroidPermissionsResult(permissions, grantResults)
         } else {
             pagePermissions.onAndroidPermissionsResult(permissions, grantResults)
         }
@@ -910,10 +1018,12 @@ open class WebViewEx(
      */
     fun teardown(clearHistory: Boolean) {
         pagePermissions.clearPending()
-        permRequestDialog?.dismiss()
-        permRequestDialog = null
-        geoPermissionsCallback = null
-        geoPermissionOrigin = null
+        geoPermissions.clearPending()
+        httpAuthDialog?.dismiss()
+        httpAuthDialog = null
+        WebViewProxy.unregisterWebView(this)
+        webrtcGuardScript?.remove()
+        webrtcGuardScript = null
         pickFileCallback = null
         replacingErrorPage = false
         teardownWebView(
@@ -927,26 +1037,76 @@ open class WebViewEx(
             },
             detachElementHiding = elementHiding::detach,
             detachMediaControls = mediaControls::detach,
+            detachBlobDownloads = blobDownloads::detach,
         )
     }
+}
+
+/**
+ * Authorities owned by this app's own ContentProviders (explicit defaults plus every provider
+ * registered under [Context.getPackageName]) so the file chooser cannot hand private files to a page.
+ */
+internal fun ownProviderAuthorities(context: Context): Set<String> {
+    val pkg = context.packageName
+    val authorities = HashSet<String>()
+    authorities.add("$pkg.provider")
+    authorities.add("$pkg.channelposters")
+    try {
+        val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                pkg,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_PROVIDERS.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(pkg, PackageManager.GET_PROVIDERS)
+        }
+        packageInfo.providers?.forEach { provider ->
+            provider.authority?.split(';')?.forEach { part ->
+                part.trim().takeIf { it.isNotEmpty() }?.let(authorities::add)
+            }
+        }
+    } catch (_: PackageManager.NameNotFoundException) {
+    }
+    return authorities
 }
 
 /**
  * The files the user picked in the file chooser. A picker that returns several files puts them in
  * [Intent.getClipData], which [WebChromeClient.FileChooserParams.parseResult] does not read, so the clip is
  * read first and the items without a URI are ignored. Otherwise the result is parsed as before.
+ * Only `content:` URIs whose authority is not in [ownAuthorities] are allowed.
  */
-internal fun fileChooserResult(resultCode: Int, data: Intent?): Array<Uri>? {
+internal fun fileChooserResult(
+    resultCode: Int,
+    data: Intent?,
+    ownAuthorities: Set<String> = emptySet(),
+    parseSingleResult: (Int, Intent?) -> Array<Uri>? = WebChromeClient.FileChooserParams::parseResult,
+): Array<Uri>? {
     //a cancelled choice gives no files, even if the intent still carries data
     if (resultCode != Activity.RESULT_OK) return null
     val clipData = data?.clipData
-    if (clipData != null) {
-        val uris = (0 until clipData.itemCount).mapNotNull { clipData.getItemAt(it).uri }
-        if (uris.isNotEmpty()) {
-            return uris.toTypedArray()
+    val rawUris = if (clipData != null) {
+        val clipUris = (0 until clipData.itemCount).mapNotNull { clipData.getItemAt(it).uri }
+        if (clipUris.isNotEmpty()) {
+            clipUris
+        } else {
+            parseSingleResult(resultCode, data)?.toList().orEmpty()
         }
+    } else {
+        parseSingleResult(resultCode, data)?.toList().orEmpty()
     }
-    return WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+    val allowed = rawUris.filter { isAllowedChooserUri(it, ownAuthorities) }
+    return allowed.takeIf { it.isNotEmpty() }?.toTypedArray()
+}
+
+private fun isAllowedChooserUri(uri: Uri, ownAuthorities: Set<String>): Boolean {
+    if (!uri.scheme.equals("content", ignoreCase = true)) return false
+    val authority = uri.authority?.takeIf { it.isNotBlank() } ?: return false
+    val bareAuthority = authority.substringAfterLast('@')
+    return ownAuthorities.none {
+        it.equals(authority, ignoreCase = true) || it.equals(bareAuthority, ignoreCase = true)
+    }
 }
 
 /**
@@ -959,12 +1119,14 @@ internal fun teardownWebView(
     clearCallbacks: () -> Unit,
     detachElementHiding: () -> Unit,
     detachMediaControls: () -> Unit = {},
+    detachBlobDownloads: () -> Unit = {},
 ) {
     clearCallbacks()
     webView.stopLoading()
     webView.removeJavascriptInterface("SimpleBrowser")
     detachElementHiding()
     detachMediaControls()
+    detachBlobDownloads()
     if (clearHistory) {
         webView.clearHistory()
     }

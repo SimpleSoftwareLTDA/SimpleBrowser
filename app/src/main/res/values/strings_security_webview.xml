@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="http_auth_message_host">Server: %1$s</string>
+    <string name="http_auth_message_host_realm">Server: %1$s\nRealm: %2$s</string>
+    <string name="http_auth_cross_origin_warning">Warning: this request comes from %1$s, which differs from the current page (%2$s).</string>
+    <string name="blob_download_confirm_title">Confirm download</string>
+    <string name="blob_download_confirm_message">%1$s wants to save a file:\n\nFile: %2$s\nSize: about %3$s</string>
+    <string name="settings_proxy_webrtc_no_guard">This WebView version cannot block WebRTC while a proxy is enabled.</string>
+</resources>

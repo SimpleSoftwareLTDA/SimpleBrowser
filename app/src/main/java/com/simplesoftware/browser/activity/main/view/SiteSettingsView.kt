@@ -136,9 +136,10 @@ class SiteSettingsView @JvmOverloads constructor(
             vb.vPermissionsSeparator.visibility = permissionsVisibility
             vb.llPermissions.visibility = permissionsVisibility
             if (hasPermissions) {
-                val labels = ArrayList<String>(2)
+                val labels = ArrayList<String>(3)
                 if (SitePermission.MICROPHONE in state.sitePermissions) labels += context.getString(R.string.microphone)
                 if (SitePermission.CAMERA in state.sitePermissions) labels += context.getString(R.string.camera)
+                if (SitePermission.LOCATION in state.sitePermissions) labels += context.getString(R.string.location)
                 vb.tvPermissionsValue.text = labels.joinToString(", ")
                 vb.ivPermissions.setImageResource(
                     if (SitePermission.MICROPHONE in state.sitePermissions) R.drawable.ic_voice_search else R.drawable.ic_site

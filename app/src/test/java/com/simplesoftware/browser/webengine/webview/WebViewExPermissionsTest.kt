@@ -8,10 +8,12 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.model.BrowserTab
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -22,6 +24,12 @@ import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 class WebViewExPermissionsTest {
+    @Before
+    fun setUp() = WebViewGeoPermissions.clearGrantsForTests()
+
+    @After
+    fun tearDown() = WebViewGeoPermissions.clearGrantsForTests()
+
     @Test
     fun emptyGrantResultsOnGeolocationPermissionDoesNotCrashAndDeniesCallback() {
         val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
@@ -35,6 +43,7 @@ class WebViewExPermissionsTest {
         ) { _, method, args ->
             when (method.name) {
                 "getActivity" -> activity
+                "isCurrentTab" -> true
                 "requestPermissions" -> {
                     @Suppress("UNCHECKED_CAST")
                     requestedPermissions += (args[0] as Array<String>).toList() to (args[1] as Boolean)
@@ -54,7 +63,8 @@ class WebViewExPermissionsTest {
         webView.webChromeClient?.onGeolocationPermissionsShowPrompt("https://example.com", geoCallback)
         val dialog = ShadowAlertDialog.getLatestDialog() as? AlertDialog
         assertNotNull(dialog)
-        dialog!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        assertTrue(dialog!!.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString().contains("https://example.com"))
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(listOf(listOf(Manifest.permission.ACCESS_COARSE_LOCATION) to true), requestedPermissions)
@@ -76,6 +86,7 @@ class WebViewExPermissionsTest {
         ) { _, method, _ ->
             when (method.name) {
                 "getActivity" -> activity
+                "isCurrentTab" -> true
                 "isDialogsBlockingEnabled", "shouldOverrideUrlLoading", "switchSiteView", "onShowFileChooser" -> false
                 else -> null
             }

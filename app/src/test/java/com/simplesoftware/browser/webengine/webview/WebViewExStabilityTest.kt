@@ -2,6 +2,7 @@ package com.simplesoftware.browser.webengine.webview
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -10,21 +11,27 @@ import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.widget.FrameLayout
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.model.BrowserTab
+import com.simplesoftware.browser.net.AppProxy
+import com.simplesoftware.browser.net.ProxySettings
 import com.simplesoftware.browser.webengine.EngineAdBlocker
 import com.simplesoftware.browser.webengine.PageHidingStyles
 import com.simplesoftware.browser.webengine.WebEngineFactory
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowAlertDialog
 import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
@@ -35,6 +42,7 @@ class WebViewExStabilityTest {
     ) { _, method, _ ->
         when (method.name) {
             "getActivity" -> activity
+            "isCurrentTab" -> true
             "isDialogsBlockingEnabled", "shouldOverrideUrlLoading", "switchSiteView", "onShowFileChooser" -> false
             else -> null
         }
@@ -258,6 +266,7 @@ class WebViewExStabilityTest {
         ) { _, method, args ->
             when (method.name) {
                 "getActivity" -> activity
+                "isCurrentTab" -> true
                 "onBlockedAd" -> {
                     blocked += args!![0] as Uri
                     null
@@ -303,5 +312,172 @@ class WebViewExStabilityTest {
 
         field.setBoolean(webView, false)
         assertNotNull(webView.renderThumbnail(null))
+    }
+
+    @Test
+    fun fileChooserRejectsNonContentAndOwnProviderAuthorities() {
+        val activity = activity()
+        val own = ownProviderAuthorities(activity)
+        assertTrue("${activity.packageName}.provider" in own)
+        assertTrue("${activity.packageName}.channelposters" in own)
+
+        val external = Uri.parse("content://com.other.files/doc.pdf")
+        val ownFile = Uri.parse("content://${activity.packageName}.provider/secret")
+        val ownUserFile = Uri.parse("content://0@${activity.packageName}.provider/secret")
+        val ownPoster = Uri.parse("content://${activity.packageName}.channelposters/poster.webp")
+        val rawFile = Uri.parse("file:///data/data/${activity.packageName}/files/secret")
+
+        val clip = ClipData.newRawUri("files", external).apply {
+            addItem(ClipData.Item(ownFile))
+            addItem(ClipData.Item(ownUserFile))
+            addItem(ClipData.Item(ownPoster))
+            addItem(ClipData.Item(rawFile))
+        }
+        assertArrayEquals(arrayOf(external), fileChooserResult(Activity.RESULT_OK, Intent().apply { clipData = clip }, own))
+
+        val rejectedClip = Intent().apply {
+            clipData = ClipData.newRawUri("files", rawFile)
+            data = external
+        }
+        assertNull(fileChooserResult(Activity.RESULT_OK, rejectedClip, own))
+        val parseSingle: (Int, Intent?) -> Array<Uri>? = { _, intent -> intent?.data?.let { arrayOf(it) } }
+        assertArrayEquals(arrayOf(external), fileChooserResult(Activity.RESULT_OK, Intent().apply { data = external }, own, parseSingle))
+        assertNull(fileChooserResult(Activity.RESULT_OK, Intent().apply { data = ownFile }, own, parseSingle))
+        assertNull(fileChooserResult(Activity.RESULT_OK, Intent().apply { data = rawFile }, own, parseSingle))
+    }
+
+    @Test
+    fun httpAuthCancelsForBackgroundOrDetachedTabsAndWarnsCrossOrigin() {
+        val activity = activity()
+        var current = false
+        val cb = Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(WebViewEx.Callback::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getActivity" -> activity
+                "isCurrentTab" -> current
+                "isDialogsBlockingEnabled", "shouldOverrideUrlLoading", "switchSiteView", "onShowFileChooser" -> false
+                else -> null
+            }
+        } as WebViewEx.Callback
+        val container = FrameLayout(activity)
+        activity.setContentView(container)
+        val webView = WebViewEx(activity, cb, AndroidJSInterface(WebViewWebEngine(BrowserTab())))
+        container.addView(webView)
+        webView.currentOriginalUrl = Uri.parse("https://site.example/")
+
+        var cancelled = 0
+        var proceeded: Pair<String?, String?>? = null
+
+        // Background tab must cancel without dialog
+        webView.handleHttpAuthRequest(
+            host = "other.example",
+            realm = "Admin",
+            useHttpAuthUsernamePassword = { true },
+            proceed = { u, p -> proceeded = u to p },
+            cancel = { cancelled++ },
+        )
+        assertEquals(1, cancelled)
+        assertNull(ShadowAlertDialog.getLatestDialog())
+
+        // Current attached tab shows host, realm, and cross-origin warning, and cancels on negative button
+        current = true
+        webView.handleHttpAuthRequest(
+            host = "other.example",
+            realm = "Admin",
+            useHttpAuthUsernamePassword = { true },
+            proceed = { u, p -> proceeded = u to p },
+            cancel = { cancelled++ },
+        )
+        val dialog = ShadowAlertDialog.getLatestDialog() as AlertDialog
+        assertTrue(dialog.isShowing)
+        val message = dialog.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString()
+        assertTrue(message, message.contains("other.example"))
+        assertTrue(message, message.contains("Admin"))
+        assertTrue(message, message.contains("site.example"))
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, cancelled)
+        assertNull(proceeded)
+
+        // Detached view cancels without dialog
+        container.removeView(webView)
+        webView.handleHttpAuthRequest(
+            host = "site.example",
+            realm = null,
+            useHttpAuthUsernamePassword = { true },
+            proceed = { u, p -> proceeded = u to p },
+            cancel = { cancelled++ },
+        )
+        assertEquals(3, cancelled)
+    }
+
+    @Test
+    fun proxyAuthAutoProceedsOnlyWhenPageAndSubresourcesDidNotTargetProxyHost() {
+        val previousProxy = AppProxy.settings
+        val previousBlocker = WebEngineFactory.adBlocker
+        try {
+            AppProxy.settings = ProxySettings(ProxySettings.Type.HTTP, "proxy.example.com", 3128, "alice", "secret")
+            WebEngineFactory.adBlocker = null
+            val activity = activity()
+            val container = FrameLayout(activity)
+            activity.setContentView(container)
+            val webView = webView(activity)
+            container.addView(webView)
+
+            webView.loadUrl("https://site.example/")
+            webView.webViewClient.shouldInterceptRequest(
+                webView,
+                resourceRequest("https://site.example/", isMainFrame = true),
+            )
+            assertTrue(webView.shouldAutoProceedProxyAuth("proxy.example.com"))
+
+            var proceeded: Pair<String?, String?>? = null
+            var cancelled = 0
+            webView.handleHttpAuthRequest(
+                host = "proxy.example.com",
+                realm = "Squid",
+                useHttpAuthUsernamePassword = { true },
+                proceed = { u, p -> proceeded = u to p },
+                cancel = { cancelled++ },
+            )
+            assertEquals("alice" to "secret", proceeded)
+            assertEquals(0, cancelled)
+
+            // Subresource hitting the proxy host (even on another port and without adBlocker) blocks auto-proceed
+            webView.webViewClient.shouldInterceptRequest(
+                webView,
+                resourceRequest("http://proxy.example.com:8080/trap", isMainFrame = false),
+            )
+            assertFalse(webView.shouldAutoProceedProxyAuth("proxy.example.com"))
+            proceeded = null
+            webView.handleHttpAuthRequest(
+                host = "proxy.example.com",
+                realm = "Trap",
+                useHttpAuthUsernamePassword = { true },
+                proceed = { u, p -> proceeded = u to p },
+                cancel = { cancelled++ },
+            )
+            assertNull(proceeded)
+            val trapDialog = ShadowAlertDialog.getLatestDialog() as AlertDialog
+            assertTrue(trapDialog.isShowing)
+            trapDialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, cancelled)
+
+            // Next main-frame navigation away from proxy host resets flag; page on proxy host itself blocks auto-proceed
+            webView.webViewClient.shouldInterceptRequest(
+                webView,
+                resourceRequest("https://other.example/", isMainFrame = true),
+            )
+            assertTrue(webView.shouldAutoProceedProxyAuth("proxy.example.com"))
+
+            webView.currentOriginalUrl = Uri.parse("http://proxy.example.com:9000/")
+            assertFalse(webView.shouldAutoProceedProxyAuth("proxy.example.com"))
+        } finally {
+            AppProxy.settings = previousProxy
+            WebEngineFactory.adBlocker = previousBlocker
+        }
     }
 }

@@ -27,8 +27,8 @@ class UrlRouterTest {
         assertEquals(UrlRoute.LOAD, route("about:blank"))
         assertEquals(UrlRoute.LOAD, route("data:text/html,<b>hi</b>"))
         assertEquals(UrlRoute.LOAD, route("blob:https://example.com/0d5c6c4e-7c1a-4b8e-9a43-3e0e2f1c5b9a"))
-        assertEquals(UrlRoute.LOAD, route("javascript:void(0)"))
-        assertEquals(UrlRoute.LOAD, route("JavaScript:void(0)"))
+        assertEquals(UrlRoute.BLOCK, route("javascript:void(0)"))
+        assertEquals(UrlRoute.BLOCK, route("JavaScript:void(0)"))
     }
 
     @Test
