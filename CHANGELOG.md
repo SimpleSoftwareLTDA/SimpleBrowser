@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.7 (2027-01-01)
+
+- Fixed three high-severity security findings: restricted external intents in `MainActivity.handleIntent` to `http` and `https` schemes (`MainActivity.isWebUrl`), switched built-in player cookies to per-request lookup via `PlayerCookies` so redirects and stream segments on other hosts never receive page cookies, and gated certificate warning acceptance (`CertificateExceptions`) behind a one-time token bound to the warned host and certificate (PR #121).
+- Capped and cleaned on-disk storage: limited the favicon disk cache to 20 MB / 500 files (8 MB / 250 files on low-RAM devices) with LRU eviction while preserving incognito privacy and small-icon upgrade schedules, pruned orphaned tab state and thumbnail files (`TabFilesStore.pruneOrphans`) 30 s after first page load, and deleted previous regional ad-block filter files when switching lists (PR #120).
+- Fixed TV D-pad navigation getting stuck after the on-screen keyboard closes itself (`CursorLayout` now bounds soft-input requests to 1.5 s before deferring to window insets on Android 11+), refined editable element detection (`disabled`, `readOnly`, `contenteditable="plaintext-only"`) and view/activity lifecycle guards in `AndroidJSInterface`, and removed unused deprecated `canZoomIn()`/`canZoomOut()` from `WebEngine` (PR #118).
+- Added usage statistics sent to PostHog, on by default after a first-start notice that lists what is sent and what never is, and can turn them off. Nothing is sent or stored until the notice is answered, and nothing in incognito mode; the choice can be changed in *Settings → About → Share usage statistics*. Events carry no addresses, searches, typed text, file names or device model. There is no SDK (`UsageStatsSender` posts through `AppProxy`), and the `foss` build has no statistics. Updated `PRIVACY.md` (PR #116).
+
 ## 1.2.7-rc1 (2027-01-01)
 
 - Added usage statistics sent to PostHog, on by default after a first-start notice that lists what is sent and what never is, and can turn them off. Nothing is sent or stored until the notice is answered, and nothing in incognito mode; the choice can be changed in *Settings → About → Share usage statistics*. Events carry no addresses, searches, typed text, file names or device model. There is no SDK (`UsageStatsSender` posts through `AppProxy`), and the `foss` build has no statistics. Updated `PRIVACY.md` (PR #116).
