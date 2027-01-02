@@ -62,6 +62,9 @@ interface WebEngineProviderCallback {
 
     fun supportsSetting(setting: EngineSpecificSetting): Boolean = false
 
+    /** The engine shrinks only the visual viewport of a page when its view gets the insets of the keyboard */
+    fun handlesKeyboardInsets(): Boolean = false
+
     /** The engine can clear the data of one site ([clearSiteData]) */
     fun supportsSiteDataClearing(): Boolean = false
 
@@ -157,6 +160,8 @@ object WebEngineFactory {
     /** Whether the engine supports [setting] */
     fun supportsSetting(setting: EngineSpecificSetting): Boolean =
         selectedProvider()?.callback?.supportsSetting(setting) ?: false
+
+    fun handlesKeyboardInsets(): Boolean = selectedProvider()?.callback?.handlesKeyboardInsets() == true
 
     fun createWebEngine(tab: BrowserTab): WebEngine {
         return initializedProvider.callback.createWebEngine(tab)

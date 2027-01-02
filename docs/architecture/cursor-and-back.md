@@ -37,6 +37,17 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   of its own, and ignores the D-pad keys made of motion (`isSynthesizedFromMotion`: a joystick source, or a
   fallback key of a game controller).
 
+### Keyboard of page fields
+
+- `generic_injects.js` asks for the keyboard when an editable element gets the focus; while it is up
+  `CursorLayout` leaves the keys to it.
+- On TV, from Android 11 with WebView 139 or newer, the keyboard of a page field covers the page
+  (`PageKeyboardInsets`): the engine gets the insets of the keyboard and shrinks only the visual viewport,
+  like Chrome. Sites tell by `innerHeight > visualViewport.height` that the keyboard is up: when the page shrinks
+  too, Instagram takes the focus off the recipient field of a new message. The injected script scrolls a focused
+  field out from behind the keyboard.
+- Everything else shrinks the window: the fields of the app, older systems and older WebViews.
+
 ### Pointer emulation
 
 - The emulator is a finger (`TouchEmulator`) or a mouse (`MouseEmulator`: hover, primary button press and

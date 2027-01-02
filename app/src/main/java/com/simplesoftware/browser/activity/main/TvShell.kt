@@ -84,6 +84,7 @@ import com.simplesoftware.browser.webengine.pageVideosSupport
 import com.simplesoftware.browser.webengine.PageVideo
 import com.simplesoftware.browser.utils.ExternalVideoPlayer
 import com.simplesoftware.browser.activity.main.view.VideosPanelView
+import com.simplesoftware.browser.webengine.WebEngineFactory
 import com.simplesoftware.browser.widgets.NotificationView
 import com.simplesoftware.browser.widgets.cursor.CursorDrawerDelegate
 import kotlinx.coroutines.Dispatchers
@@ -1038,6 +1039,9 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.ivMiniatures.visibility = View.INVISIBLE
         vb.rlActionBar.visibility = View.GONE
         vb.progressBar.visibility = View.GONE
+
+        PageKeyboardInsets(vb.rlRoot, vb.flWebViewContainer, WebEngineFactory::handlesKeyboardInsets)
+            .install(activity.window)
 
         vb.vTabs.listener = tabsListener
 
