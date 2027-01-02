@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="update_invalid_url">Update download URL was blocked for security reasons.</string>
+    <string name="update_missing_checksum">Update cannot be installed because its checksum is missing or invalid.</string>
+    <string name="update_checksum_mismatch">Update verification failed (checksum mismatch).</string>
+    <string name="update_verification_failed">Update verification failed. The package was discarded.</string>
+    <string name="update_download_too_large">Update file exceeds the maximum allowed size.</string>
+</resources>

@@ -132,6 +132,12 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - `AppContext.get()` and `AppContext.provideConfig()` (initialized in `SimpleBrowser.onCreate`) give
   `:app:common` code access to the Application and the `Config` SharedPreferences wrapper.
 - The prefs are opened with `MODE_PRIVATE`.
+- `backup_rules.xml` (`<full-backup-content>`) and `data_extraction_rules.xml` (`<cloud-backup>` and
+  `<device-transfer>`) use a strict `<include>` allowlist containing only `main.xml.xml` (app settings,
+  since `SimpleBrowser.MAIN_PREFS_NAME = "main.xml"`). Everything else — including `app_webview`,
+  `databases/main.db*`, `files/wvstates`, `files/adblock`, `credentials.xml`, `usage_stats.xml`, and
+  `playback_positions.xml` — is excluded because `main.db` combines bookmarks with history, tabs,
+  downloads, and paired devices (bookmarks remain exportable via HTML and sync).
 - The Room database (`AppDatabase`, its schema version and hand-written migrations are in
   `singleton/AppDatabase.kt`) is opened by `AppContainer.database`.
 - The app and the UI reach the data only through the repositories of `AppContainer.data` (`data` package:
@@ -476,8 +482,13 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   `release` channel; the update channel setting (`Config.updateChannel`) picks from the channels the file
   lists.
 - `UpdateChecker` compares `latestVersionCode` with `BuildConfig.VERSION_CODE`, reads optional
-  `changes_i18n` translations alongside default English `changes`, and downloads the channel's `url`
-  (the generic APK).
+  `changes_i18n` translations alongside default English `changes`, and validates the channel's `url`
+  (`https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/...`, no userinfo or traversal).
+  Downloads disable automatic redirects (allowing only `https` hops to `github.com` release downloads or
+  `*.githubusercontent.com`), write into internal `cacheDir/updates/update.apk` (cleaning legacy
+  `externalCacheDir` copies too), enforce a valid lowercase 64-hex `sha256` checksum while streaming
+  (fail-closed), and verify package name, strictly newer version code, and matching signing certificates
+  via `PackageManager.getPackageArchiveInfo` off the main thread before launching `ACTION_VIEW`.
 - User-facing release notes live in `app/src/main/assets/notices/WHATS_NEW.md` (with localized variants
   such as `WHATS_NEW.pt.md` and `WHATS_NEW.es.md`), separate from the technical `CHANGELOG.md`. The
   update dialog (`dialog_update_available.xml`) and *About → What's new* (`showWhatsNewDialog`, available
