@@ -18,9 +18,11 @@ import com.simplesoftware.browser.browser.DownloadItem
 import com.simplesoftware.browser.browser.decodeBase64Data
 import com.simplesoftware.browser.browser.toDownload
 import com.simplesoftware.browser.model.Download
+import com.simplesoftware.browser.net.ProxySettings
 import com.simplesoftware.browser.service.downloads.DownloadCommands
 import com.simplesoftware.browser.service.downloads.DownloadServiceNeed
 import com.simplesoftware.browser.utils.DownloadFolder
+import com.simplesoftware.browser.utils.DownloadUtils
 import com.simplesoftware.browser.utils.launchForResult
 import com.simplesoftware.browser.webengine.DownloadRequest
 import com.simplesoftware.browser.stats.UsageEvent
@@ -45,6 +47,27 @@ class DownloadLauncher(
 ) {
     companion object {
         private const val TAG = "DownloadLauncher"
+
+        internal fun startCommandData(
+            id: Long,
+            cookies: String?,
+            referer: String?,
+            incognito: Boolean,
+            proxy: ProxySettings?,
+            folder: Uri?,
+            install: Boolean,
+            stream: ParcelFileDescriptor?,
+        ): Bundle = Bundle().apply {
+            putLong(DownloadCommands.KEY_ID, id)
+            putString(DownloadCommands.KEY_COOKIES, cookies)
+            // In incognito mode keep Referer in memory only for HTTP requests (never DB or MediaStore).
+            putString(DownloadCommands.KEY_REFERER, if (incognito && stream != null) null else referer)
+            putBoolean(DownloadCommands.KEY_INCOGNITO, incognito)
+            proxy?.let { putBundle(DownloadCommands.KEY_PROXY, it.toBundle()) }
+            folder?.let { putString(DownloadCommands.KEY_FOLDER, it.toString()) }
+            putBoolean(DownloadCommands.KEY_INSTALL, install)
+            stream?.let { putParcelable(DownloadCommands.KEY_STREAM, it) }
+        }
     }
 
     private val service get() = SimpleBrowser.container.downloadService
@@ -161,6 +184,7 @@ class DownloadLauncher(
         service.send(command(DownloadCommands.RESUME, item.id).apply {
             data.putString(DownloadCommands.KEY_COOKIES, cookies)
             data.putString(DownloadCommands.KEY_REFERER, item.referer)
+            data.putBoolean(DownloadCommands.KEY_INCOGNITO, AppContext.provideConfig().incognitoMode)
             AppProxy.settings?.let { data.putBundle(DownloadCommands.KEY_PROXY, it.toBundle()) }
             //a new file, if the old one is gone
             DownloadFolder.usable(activity, AppContext.provideConfig())
@@ -182,8 +206,12 @@ class DownloadLauncher(
                       onSent: (Boolean) -> Unit = {}) {
         //a page, not about:blank or the like
         val referer = download.referer?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        val incognito = AppContext.provideConfig().incognitoMode
         //incognito downloads do not keep the page they came from
-        download.referer = if (AppContext.provideConfig().incognitoMode) null else referer
+        download.referer = if (incognito) null else referer
+        download.filename = DownloadUtils.safeFileName(
+            DownloadUtils.ensureApkExtension(DownloadUtils.safeFileName(download.filename), download.mimeType)
+        )
         download.status = Download.Status.IN_PROGRESS
         //the row is inserted when the service has checked the rows a dead process left, and it outlives
         //the activity: it is the download now
@@ -195,15 +223,18 @@ class DownloadLauncher(
                     //later than the start of the service: its check of the rows left does not take it
                     download.time = System.currentTimeMillis()
                     download.id = SimpleBrowser.container.data.downloads.insert(download)
-                    val message = command(DownloadCommands.START, download.id).apply {
-                        data.putString(DownloadCommands.KEY_COOKIES, download.cookies)
-                        data.putString(DownloadCommands.KEY_REFERER, referer)
-                        AppProxy.settings?.let { data.putBundle(DownloadCommands.KEY_PROXY, it.toBundle()) }
-                        folder?.let { data.putString(DownloadCommands.KEY_FOLDER, it.toString()) }
-                        data.putBoolean(DownloadCommands.KEY_INSTALL,
-                            download.operationAfterDownload == Download.OperationAfterDownload.INSTALL)
-                        (stream ?: engineInput(download)?.let { pipe(it) })
-                            ?.let { data.putParcelable(DownloadCommands.KEY_STREAM, it) }
+                    val inputStream = stream ?: engineInput(download)?.let { pipe(it) }
+                    val message = Message.obtain(null, DownloadCommands.START).apply {
+                        data = startCommandData(
+                            id = download.id,
+                            cookies = download.cookies,
+                            referer = referer,
+                            incognito = incognito,
+                            proxy = AppProxy.settings,
+                            folder = folder,
+                            install = download.operationAfterDownload == Download.OperationAfterDownload.INSTALL,
+                            stream = inputStream,
+                        )
                     }
                     service.send(message)
                     sent = true

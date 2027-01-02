@@ -14,6 +14,7 @@ import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.net.ProxySettings
+import com.simplesoftware.browser.net.ReferrerPolicy
 import com.simplesoftware.browser.utils.DownloadFileActions
 import com.simplesoftware.browser.utils.DownloadFiles
 import com.simplesoftware.browser.utils.DownloadFolder
@@ -38,7 +39,12 @@ import java.net.HttpURLConnection
  * A new file goes to the [folder] the user chose ([DownloadFolder]), or to the public Downloads directory when
  * there is none or it can not be written.
  */
-abstract class DownloadTask(val download: Download, private val listener: Listener, private val folder: Uri?) : Runnable {
+abstract class DownloadTask(
+    val download: Download,
+    private val listener: Listener,
+    private val folder: Uri?,
+    val incognito: Boolean = false,
+) : Runnable {
     companion object {
         val TAG: String = DownloadTask::class.java.simpleName
         private const val BUFFER_SIZE = 64 * 1024
@@ -91,7 +97,7 @@ abstract class DownloadTask(val download: Download, private val listener: Listen
         try {
             openInput().use { input ->
                 output = try {
-                    if (download.filepath.isEmpty()) openOutput(download, folder) else reopenOutput(download, startOffset)
+                    if (download.filepath.isEmpty()) openOutput(download, folder, incognito) else reopenOutput(download, startOffset)
                 } catch (e: Exception) {
                     throw StorageException(e)
                 }
@@ -103,7 +109,11 @@ abstract class DownloadTask(val download: Download, private val listener: Listen
         } catch (e: HttpException) {
             error = Download.Error.http(e.code)
         } catch (e: StorageException) {
-            Log.e(TAG, "Can not write ${download.filename}", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "Can not write ${download.filename}", e)
+            } else {
+                Log.e(TAG, "Can not write download ${download.id} (${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName})")
+            }
             error = Download.Error.STORAGE
         } catch (e: InterruptedIOException) {
             if (stopRequest == Stop.NONE) {
@@ -192,8 +202,8 @@ abstract class DownloadTask(val download: Download, private val listener: Listen
  * goes to the folder)
  */
 class HttpDownloadTask(download: Download, listener: Listener, folder: Uri?, private val resume: Boolean = false,
-                       private val proxy: ProxySettings? = null) :
-    DownloadTask(download, listener, folder) {
+                       private val proxy: ProxySettings? = null, incognito: Boolean = false) :
+    DownloadTask(download, listener, folder, incognito) {
     private var connection: HttpURLConnection? = null
 
     override fun openInput(): InputStream {
@@ -214,8 +224,9 @@ class HttpDownloadTask(download: Download, listener: Listener, folder: Uri?, pri
 /**
  * Copies the file from a pipe the browser process fills with blob data.
  */
-class StreamDownloadTask(download: Download, private val pipe: ParcelFileDescriptor, listener: Listener, folder: Uri?) :
-    DownloadTask(download, listener, folder) {
+class StreamDownloadTask(download: Download, private val pipe: ParcelFileDescriptor, listener: Listener, folder: Uri?,
+                         incognito: Boolean = false) :
+    DownloadTask(download, listener, folder, incognito) {
 
     override fun openInput(): InputStream = FileInputStream(pipe.fileDescriptor)
 
@@ -244,14 +255,18 @@ private class StorageException(cause: Throwable) : IOException(cause)
  * created. Only choosing and reserving hold [destinationLock]: listing the folder and creating the file, which
  * wait for the storage or a provider, run outside it, so a slow provider does not hold the other downloads.
  */
-private fun openOutput(download: Download, folder: Uri?): OutputStream {
+private fun openOutput(download: Download, folder: Uri?, incognito: Boolean): OutputStream {
     val context = AppContext.get()
     if (folder != null) {
         try {
             return openDocumentOutput(download, folder)
         } catch (e: Exception) {
             //the folder is gone or its grant was revoked: the file goes to Downloads
-            Log.w(DownloadTask.TAG, "Can not create ${download.filename} in $folder", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(DownloadTask.TAG, "Can not create ${download.filename} in $folder", e)
+            } else {
+                Log.w(DownloadTask.TAG, "Can not create download ${download.id} in chosen folder (${e.javaClass.simpleName})")
+            }
             DownloadFiles.delete(context, download.filepath)
             download.filepath = ""
         }
@@ -264,7 +279,7 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
         }
         download.filename = name
         try {
-            return createMediaStoreOutput(download, resolver, name)
+            return createMediaStoreOutput(download, resolver, name, incognito)
         } finally {
             releaseName(DOWNLOADS_DESTINATION, name)
         }
@@ -274,7 +289,7 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
     }
     @Suppress("DEPRECATION")
     val directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-    if (!directory.exists() && !directory.mkdirs()) throw IOException("Can not create $directory")
+    if (!directory.exists() && !directory.mkdirs()) throw IOException("Can not create downloads directory")
     //the public directory is listed and its file created under the lock: both are local and quick, and the
     //reservation ends with the creation
     val file = synchronized(destinationLock) {
@@ -285,16 +300,32 @@ private fun openOutput(download: Download, folder: Uri?): OutputStream {
     return FileOutputStream(file)
 }
 
-/** Creates the pending MediaStore item [name] of the download and opens it to write */
+/** Builds the pending MediaStore row values, omitting URI metadata for incognito downloads. */
 @RequiresApi(Build.VERSION_CODES.R)
-private fun createMediaStoreOutput(download: Download, resolver: android.content.ContentResolver, name: String): OutputStream {
-    val values = ContentValues().apply {
+internal fun mediaStoreContentValues(download: Download, name: String, incognito: Boolean): ContentValues =
+    ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, name)
         download.mimeType?.let { put(MediaStore.Downloads.MIME_TYPE, it) }
-        put(MediaStore.Downloads.DOWNLOAD_URI, download.url)
-        put(MediaStore.Downloads.REFERER_URI, download.refererHeader)
+        if (!incognito) {
+            ReferrerPolicy.stripFragmentAndUserInfo(download.url)?.let {
+                put(MediaStore.Downloads.DOWNLOAD_URI, it)
+            }
+            ReferrerPolicy.originOf(download.refererHeader)?.let {
+                put(MediaStore.Downloads.REFERER_URI, it)
+            }
+        }
         put(MediaStore.Downloads.IS_PENDING, 1)
     }
+
+/** Creates the pending MediaStore item [name] of the download and opens it to write */
+@RequiresApi(Build.VERSION_CODES.R)
+private fun createMediaStoreOutput(
+    download: Download,
+    resolver: android.content.ContentResolver,
+    name: String,
+    incognito: Boolean,
+): OutputStream {
+    val values = mediaStoreContentValues(download, name, incognito)
     val uri = resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
         ?: throw IOException("Can not create the file")
     download.filepath = uri.toString()
@@ -430,10 +461,10 @@ private fun createFreeFile(directory: File, fileName: String): File {
             try {
                 if (file.createNewFile()) return file
             } catch (e: IOException) {
-                throw IOException("Can not create ${file.name}", e)
+                throw IOException("Can not create download file", e)
             }
             //not created, and not there: the directory can not be written
-            if (!file.exists()) throw IOException("Can not create ${file.name}")
+            if (!file.exists()) throw IOException("Can not create download file")
         }
         taken.add(candidate.lowercase())
     }

@@ -80,12 +80,40 @@ class NativePlayerPlaybackTest {
     }
 
     @Test
-    fun theVideoIsRequestedWithTheRefererTheUserAgentAndTheCookiesOfThePage() {
-        player.open(serverVideo(pageUrl = "https://example.com/watch", userAgent = "SimpleBrowserTest/1.0"), cookies = { "sid=42; theme=dark" })
+    fun sameOriginVideoIsRequestedWithTheRefererTheUserAgentAndTheCookiesOfThePage() {
+        val origin = "http://127.0.0.1:" + server.address.port
+        player.open(
+            serverVideo(pageUrl = "$origin/watch#t=10", userAgent = "SimpleBrowserTest/1.0"),
+            cookies = { "sid=42; theme=dark" },
+        )
         val headers = awaitRequest()
-        assertEquals("https://example.com/watch", headers["referer"])
+        assertEquals("$origin/watch", headers["referer"])
         assertEquals("SimpleBrowserTest/1.0", headers["user-agent"])
         assertEquals("sid=42; theme=dark", headers["cookie"])
+    }
+
+    @Test
+    fun crossOriginHttpsPageToHttpVideoOmitsRefererAndCookies() {
+        player.open(
+            serverVideo(pageUrl = "https://example.com/watch", userAgent = "SimpleBrowserTest/1.0"),
+            cookies = { "sid=42; theme=dark" },
+        )
+        val headers = awaitRequest()
+        assertNull(headers["referer"])
+        assertEquals("SimpleBrowserTest/1.0", headers["user-agent"])
+        assertNull(headers["cookie"])
+    }
+
+    @Test
+    fun crossOriginHttpPageToHttpVideoSendsOriginOnlyRefererAndNoCookies() {
+        player.open(
+            serverVideo(pageUrl = "http://other.example/watch?secret=1#frag", userAgent = "SimpleBrowserTest/1.0"),
+            cookies = { "sid=42" },
+        )
+        val headers = awaitRequest()
+        assertEquals("http://other.example/", headers["referer"])
+        assertEquals("SimpleBrowserTest/1.0", headers["user-agent"])
+        assertNull(headers["cookie"])
     }
 
     @Test

@@ -58,4 +58,11 @@ class DownloadUtilsSafeFileNameTest {
         assertFalse(name.startsWith("."))
         assertEquals("x.apk", name)
     }
+
+    @Test
+    fun stripsBidiAndFormatControls() {
+        assertEquals("invoicegpj.apk", DownloadUtils.safeFileName("invoice\u202egpj.apk"))
+        assertEquals("app.apk", DownloadUtils.safeFileName("\u200e\u200f\u202a\u202b\u202c\u202d\u2066\u2067\u2068\u2069\ufeffapp.apk"))
+        assertEquals("file", DownloadUtils.safeFileName("\u202e\u200f\ufeff"))
+    }
 }
