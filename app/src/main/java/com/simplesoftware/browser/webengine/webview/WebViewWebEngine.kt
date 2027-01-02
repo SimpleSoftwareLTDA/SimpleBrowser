@@ -92,6 +92,8 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
 
     override fun getCookies(url: String): String? = WebViewProfiles.cookieManager(profile).getCookie(url)
 
+    override fun cookieReader(): (url: String) -> String? = WebViewProfiles.cookieManager(profile).let { manager -> { manager.getCookie(it) } }
+
     override fun isSameSession(internalRepresentation: Any): Boolean {
         return internalRepresentation == webView
     }

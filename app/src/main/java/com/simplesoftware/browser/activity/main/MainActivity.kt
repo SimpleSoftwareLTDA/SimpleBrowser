@@ -102,6 +102,16 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             Intent(Intent.ACTION_VIEW, Uri.parse(url), context, MainActivity::class.java).putExtra(EXTRA_TAB_ID, tabId)
 
         /**
+         * Whether an intent may open the [url]. Any app can send an intent, past the filters of the manifest too: a
+         * `javascript:` address would run in the page that is open, as the site of that page. The text is parsed
+         * again, as the engine will read it: another app can send a [Uri] of any kind.
+         */
+        internal fun isWebUrl(url: String): Boolean {
+            val scheme = Uri.parse(url).scheme
+            return scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)
+        }
+
+        /**
          * The intent that starts the browser activity of the other mode (incognito or not) in this process.
          * [source] (an intent that came to the activity of the wrong mode: a link to open, a sync link) goes
          * there whole, so it is handled as if it had come there.
@@ -567,16 +577,21 @@ open class MainActivity : AppCompatActivity(), BrowserShell.Host {
             shell.showPage()
             return@traceSection
         }
+        if (!isWebUrl(url)) {
+            Log.w(TAG, "handleIntent: not a web address")
+            if (controller.currentTab.value == null) controller.selectStartTab()
+            return@traceSection
+        }
         if (intent.getBooleanExtra("com.simplesoftware.browser.EXTRA_OPEN_IN_SAME_TAB", false) &&
             controller.tabsStates.isNotEmpty()) {
             if (controller.currentTab.value == null) {
                 controller.changeTab(controller.tabsStates[0])
             }
-            navigate(intent.data.toString())
+            navigate(url)
             return@traceSection
         }
 
-        openInNewTab(intent.data.toString(), controller.tabsStates.size)
+        openInNewTab(url, controller.tabsStates.size)
     }
 
     override fun openInNewTab(url: String, index: Int): BrowserTab? {

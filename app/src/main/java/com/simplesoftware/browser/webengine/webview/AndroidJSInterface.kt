@@ -16,14 +16,14 @@ class AndroidJSInterface(private val webEngine: WebViewWebEngine) {
         private const val MAX_BLOB_BASE64_LENGTH = 16 * 1024 * 1024
     }
 
+    /** "Continue" of the certificate warning; [token]: the one its document got ([CertificateExceptions]) */
     @JavascriptInterface
-    fun reloadWithSslTrust() {
+    fun reloadWithSslTrust(token: String?) {
         val callback = webEngine.callback ?: return
-        val webView = webEngine.getView() as? WebViewEx ?: return
-        if (webView.currentOriginalUrl?.scheme != "file") return
         callback.getActivity().runOnUiThread {
             val view = webEngine.getView() as? WebViewEx ?: return@runOnUiThread
-            view.trustSsl = true
+            //a warning restored with its tab has an old token: its page loads again, with a new warning
+            if (!view.certificateExceptions.accept(token) && view.currentOriginalUrl?.scheme != "file") return@runOnUiThread
             webEngine.tab.url.apply { webEngine.loadUrl(this) }
         }
     }

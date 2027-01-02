@@ -137,7 +137,7 @@ class StartupSyncOptimizationsTest {
             val activity = controller.get()
             val view = PlayerScreenView(activity)
             view.attach(activity.lifecycleScope, object : PlayerScreenView.Callback {
-                override fun cookies(url: String): String? = null
+                override fun cookies(): ((url: String) -> String?)? = null
                 override fun openInOtherApp(video: com.simplesoftware.browser.webengine.PageVideo): Boolean = false
                 override fun onClosed() {}
             })

@@ -81,7 +81,7 @@ class NativePlayerPlaybackTest {
 
     @Test
     fun theVideoIsRequestedWithTheRefererTheUserAgentAndTheCookiesOfThePage() {
-        player.open(serverVideo(pageUrl = "https://example.com/watch", userAgent = "SimpleBrowserTest/1.0"), cookies = "sid=42; theme=dark")
+        player.open(serverVideo(pageUrl = "https://example.com/watch", userAgent = "SimpleBrowserTest/1.0"), cookies = { "sid=42; theme=dark" })
         val headers = awaitRequest()
         assertEquals("https://example.com/watch", headers["referer"])
         assertEquals("SimpleBrowserTest/1.0", headers["user-agent"])
@@ -90,7 +90,7 @@ class NativePlayerPlaybackTest {
 
     @Test
     fun blankHeadersOfThePageAreNotSent() {
-        player.open(serverVideo(pageUrl = " ", userAgent = ""), cookies = "")
+        player.open(serverVideo(pageUrl = " ", userAgent = ""), cookies = { "" })
         val headers = awaitRequest()
         assertFalse(headers.containsKey("referer"))
         assertFalse(headers.containsKey("cookie"))

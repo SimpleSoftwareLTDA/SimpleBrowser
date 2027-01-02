@@ -59,7 +59,7 @@ class PlayerScreenViewTest {
         activity = controller.get()
         view = PlayerScreenView(activity)
         view.attach(activity.lifecycleScope, object : PlayerScreenView.Callback {
-            override fun cookies(url: String): String? = null
+            override fun cookies(): ((url: String) -> String?)? = null
             override fun openInOtherApp(video: PageVideo): Boolean {
                 otherAppVideo = video
                 return otherAppOpens

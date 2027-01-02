@@ -158,6 +158,8 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
     `PhoneSettingsView` over the window, the `PhoneSnackbar` over the page.
 - The shell gets the activity as `BrowserShell.Host` and is told about the engine views, the current tab
   state, UI events, fullscreen and Back.
+- Intents from other apps open only `http` and `https` addresses (`MainActivity.isWebUrl`); other schemes,
+  such as `javascript:`, `data:`, `file:` or `content:`, are ignored.
 - `UiModeSelector` picks the shell from the Interface setting (`Config.interfaceMode`). On Auto, the phone
   UI is for devices that are not a TV, have no leanback feature, have a finger touch screen and are narrower
   than 600dp (no tablets for now). Changing the setting restarts the app.
@@ -327,7 +329,9 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   design system (light and dark through `prefers-color-scheme`, a phone layout under 600px).
 - The engine fills their `{{name}}` holes with `ErrorPageTemplate.fill` (escaped values: localized strings
   of `:app:common`, the host, the error) before loading them, so they need no bridge to show the error. Only
-  "Continue" of the certificate warning calls `SimpleBrowser.reloadWithSslTrust()`.
+  "Continue" of the certificate warning calls `SimpleBrowser.reloadWithSslTrust(token)`: the template
+  carries a one-time token, and the accepted certificate is tied to the host and certificate of the last
+  warning and consumed by the next matching error (`CertificateExceptions`).
 - `LoadErrorPage.create` fills the load error page for a `LoadErrorKind` (insecure, dangerous, crashed,
   network, generic: the state of the page, which picks its glyph and buttons). WebView maps its errors to it
   (`WebViewLoadErrors`).

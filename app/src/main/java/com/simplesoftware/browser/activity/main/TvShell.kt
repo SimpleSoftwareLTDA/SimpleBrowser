@@ -499,7 +499,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     }
 
     private val playerCallback = object : PlayerScreenView.Callback {
-        override fun cookies(url: String): String? = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.getCookies(url)
+        override fun cookies(): ((url: String) -> String?)? = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.cookieReader()
 
         override fun openInOtherApp(video: PageVideo): Boolean = this@TvShell.openInOtherApp(video)
 

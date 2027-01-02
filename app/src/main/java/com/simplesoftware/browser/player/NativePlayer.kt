@@ -110,7 +110,8 @@ class NativePlayer(
     val currentPositionSeconds: Double get() = (player?.currentPosition ?: 0L) / 1000.0
 
     /**
-     * Plays [video] from [startPosition] seconds; [cookies]: of the engine, for the address of the video.
+     * Plays [video] from [startPosition] seconds; [cookies]: of the engine, asked for each address the video leads
+     * to, on any thread ([PlayerCookies]).
      * [ownFrameRate]: the app switches the mode of the display itself ([FrameRateSwitcher]), so the player does
      * not ask the surface for the frame rate (Media3 does it where the switch is seamless).
      * From the beginning ([startPosition] 0) it goes on from the position saved for this video, if there is one
@@ -118,7 +119,7 @@ class NativePlayer(
      */
     fun open(
         video: PageVideo,
-        cookies: String?,
+        cookies: ((url: String) -> String?)?,
         startPosition: Double = 0.0,
         ownFrameRate: Boolean = false,
         playWhenReady: Boolean = true,
@@ -129,13 +130,15 @@ class NativePlayer(
         lastSavedVideo = null
         lastSavedPositionMs = Long.MIN_VALUE
         lastSavedEnded = false
-        val headers = ExternalVideoPlayer.headers(video, cookies)
+        val headers = ExternalVideoPlayer.headers(video, cookies = null)
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(headers - USER_AGENT)
         headers[USER_AGENT]?.let { http.setUserAgent(it) }
+        val sources = DefaultDataSource.Factory(context, http)
         val player = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(
+                if (cookies != null) PlayerCookies.dataSourceFactory(sources, cookies) else sources))
             .setLoadControl(createLoadControl(lowRam))
             //the player takes the audio focus (other apps pause) and pauses when the audio output goes away
             //(a Bluetooth headset disconnects, for example)
