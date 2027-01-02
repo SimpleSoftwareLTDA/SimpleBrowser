@@ -225,7 +225,8 @@ class AppSettingsStore(
             config.matchFrameRate = value
         }
     override var pageVideoHint: Boolean by config::pageVideoHint
-    override val supportsPhoneTyping: Boolean get() = PhoneTypingHint.isSupported(activity)
+    /** Asked once: the rows are made again at each step of a slider */
+    override val supportsPhoneTyping: Boolean by lazy { PhoneTypingHint.isSupported(activity) }
 
     override var keepScreenOn: Boolean
         get() = settingsModel.keepScreenOn.value
