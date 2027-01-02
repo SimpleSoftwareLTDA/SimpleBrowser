@@ -2,13 +2,22 @@
   "channels": [
     {
       "name": "release",
-      "latestVersionCode": 15,
-      "latestVersionName": "1.2.6",
+      "latestVersionCode": 17,
+      "latestVersionName": "1.2.7",
       "minAPI": 24,
-      "url": "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v1.2.6/simple-browser-1.2.6-generic.apk"
+      "url": "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v1.2.7/simple-browser-1.2.7-generic.apk"
     }
   ],
   "changelog": [
+    {
+      "versionCode": 17,
+      "versionName": "1.2.7",
+      "changes": "- Stronger security: external links only open web addresses, the built-in video player only sends site cookies to the host they belong to, and certificate warnings require direct confirmation.\n- Fixed the TV remote arrows getting stuck after closing the on-screen keyboard, and improved detection of editable text fields.\n- Automatic cleanup of cached favicons, leftover tab files, and old regional ad-block lists to keep storage usage under control.\n- Added optional, privacy-focused usage statistics with a clear first-start notice (never active in incognito mode, and controllable anytime in Settings → About).",
+      "changes_i18n": {
+        "es": "- Mayor seguridad: los enlaces externos solo abren direcciones web, el reproductor integrado solo envía cookies al sitio correspondiente y los avisos de certificado requieren confirmación directa.\n- Se corrigió el bloqueo de las flechas del control remoto en la TV al cerrar el teclado en pantalla, con mejor detección de campos de texto.\n- Limpieza automática de caché de íconos, archivos sobrantes de pestañas y listas regionales antiguas del bloqueador de anuncios para mantener el almacenamiento bajo control.\n- Estadísticas de uso opcionales centradas en la privacidad con un aviso claro al iniciar (desactivadas en modo incógnito y configurables en Ajustes → Acerca de).",
+        "pt": "- Mais segurança: links externos só abrem endereços web, o player integrado só envia cookies ao site de origem e os avisos de certificado exigem confirmação direta.\n- Corrigido o travamento das setas do controle remoto na TV após fechar o teclado na tela, além de melhorias na detecção de campos de texto.\n- Limpeza automática do cache de ícones, arquivos órfãos de abas e listas regionais antigas do bloqueador de anúncios para controlar o espaço usado no aparelho.\n- Estatísticas de uso opcionais e focadas em privacidade, com aviso claro no primeiro uso (desativadas no modo anônimo e configuráveis em Configurações → Sobre)."
+      }
+    },
     {
       "versionCode": 15,
       "versionName": "1.2.6",
