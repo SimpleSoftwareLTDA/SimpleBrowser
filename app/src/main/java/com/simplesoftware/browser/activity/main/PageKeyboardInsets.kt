@@ -18,6 +18,7 @@ class PageKeyboardInsets(
     private val root: View,
     private val page: View,
     private val pageHandlesKeyboard: () -> Boolean,
+    private val onPageKeyboard: (up: Boolean) -> Unit = {},
 ) {
     fun install(window: Window) {
         //before Android 11 the insets do not tell the keyboard from the system bars: the window shrinks
@@ -31,7 +32,9 @@ class PageKeyboardInsets(
     internal fun apply(insets: WindowInsetsCompat): WindowInsetsCompat {
         val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
         val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-        val toPage = keyboard.bottom > 0 && page.hasFocus() && pageHandlesKeyboard()
+        val ofPage = keyboard.bottom > 0 && page.hasFocus()
+        onPageKeyboard(ofPage)
+        val toPage = ofPage && pageHandlesKeyboard()
         root.setPadding(bars.left, bars.top, bars.right,
             if (toPage) bars.bottom else maxOf(bars.bottom, keyboard.bottom))
         //the engine must also be told that the keyboard is gone: the page would keep the smaller viewport

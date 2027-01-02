@@ -315,6 +315,10 @@
   <string name="player_error">Không thể phát video này</string>
   <string name="player_back_to_page">Quay lại trang</string>
   <string name="page_video_hint">Xem trong trình phát tích hợp</string>
+  <string name="phone_typing_title">Nhập hoặc dán bằng điện thoại</string>
+  <string name="phone_typing_step_1">1. Trên điện thoại dùng cùng mạng Wi-Fi, mở ứng dụng Google TV</string>
+  <string name="phone_typing_step_2">2. Nhấn nút điều khiển từ xa và chọn TV này</string>
+  <string name="phone_typing_step_3">3. Nhấn biểu tượng bàn phím rồi nhập hoặc dán văn bản</string>
   <string name="key_back">Quay lại</string>
   <string name="playing_on_page">Đang phát trên trang</string>
   <string name="settings_match_frame_rate">Khớp tốc độ khung hình của video</string>

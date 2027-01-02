@@ -148,6 +148,17 @@
         android:layout_marginTop="@dimen/ds_space_screen_top"
         android:layout_marginEnd="@dimen/ds_space_screen_x" />
 
+    <!-- how to type with the phone, while the keyboard of a page field is up -->
+    <ViewStub
+        android:id="@+id/stubPhoneTypingHint"
+        android:inflatedId="@+id/vPhoneTypingHint"
+        android:layout="@layout/stub_tv_phone_typing_hint"
+        android:layout_width="@dimen/phone_typing_hint_width"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="@dimen/ds_space_screen_top"
+        android:layout_marginEnd="@dimen/ds_space_screen_x" />
+
     <!-- above the bar (their elevation is higher) -->
     <ViewStub
         android:id="@+id/stubTabMenu"

@@ -345,6 +345,10 @@
   <string name="player_error">Не удаётся воспроизвести это видео</string>
   <string name="player_back_to_page">Назад на страницу</string>
   <string name="page_video_hint">Смотреть во встроенном плеере</string>
+  <string name="phone_typing_title">Вводите или вставляйте текст с телефона</string>
+  <string name="phone_typing_step_1">1. На телефоне в той же сети Wi-Fi откройте приложение Google TV</string>
+  <string name="phone_typing_step_2">2. Нажмите кнопку пульта и выберите этот телевизор</string>
+  <string name="phone_typing_step_3">3. Нажмите значок клавиатуры и введите или вставьте текст</string>
   <string name="key_back">Назад</string>
   <string name="playing_on_page">Воспроизводится на странице</string>
   <string name="settings_match_frame_rate">Подстраивать частоту кадров под видео</string>

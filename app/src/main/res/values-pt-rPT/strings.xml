@@ -336,6 +336,10 @@
     <string name="player_error">Não é possível reproduzir este vídeo</string>
     <string name="player_back_to_page">Voltar à página</string>
     <string name="page_video_hint">Ver no leitor integrado</string>
+    <string name="phone_typing_title">Escreva ou cole com o telemóvel</string>
+    <string name="phone_typing_step_1">1. No telemóvel, na mesma rede Wi-Fi, abra a app Google TV</string>
+    <string name="phone_typing_step_2">2. Toque no botão do comando e escolha esta TV</string>
+    <string name="phone_typing_step_3">3. Toque no ícone do teclado e escreva ou cole o texto</string>
     <string name="key_back">Retroceder</string>
     <string name="playing_on_page">A reproduzir na página</string>
     <string name="settings_match_frame_rate">Ajustar a taxa de fotogramas aos vídeos</string>

@@ -336,6 +336,10 @@
     <string name="player_error">Não é possível reproduzir este vídeo</string>
     <string name="player_back_to_page">Voltar à página</string>
     <string name="page_video_hint">Assistir no player integrado</string>
+    <string name="phone_typing_title">Digite ou cole pelo celular</string>
+    <string name="phone_typing_step_1">1. No celular, na mesma rede Wi-Fi, abra o app Google TV</string>
+    <string name="phone_typing_step_2">2. Toque no botão do controle remoto e escolha esta TV</string>
+    <string name="phone_typing_step_3">3. Toque no ícone de teclado e digite ou cole o texto</string>
     <string name="key_back">Voltar</string>
     <string name="playing_on_page">Reproduzindo na página</string>
     <string name="settings_match_frame_rate">Ajustar a taxa de quadros aos vídeos</string>

@@ -112,6 +112,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
     override val screenOrientation: Int get() = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
     private var pageVideoHintView: PageVideoHintView? = null
+    private var phoneTypingHintView: View? = null
     private var tabMenu: TabMenuView? = null
     private var sitePanel: SitePanelView? = null
     private var bookmarksPanel: BookmarksPanelView? = null
@@ -796,6 +797,17 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         }
     })
 
+    private val phoneTypingHint = PhoneTypingHint(object : PhoneTypingHint.Host {
+        override var timesShown: Int by AppContext.provideConfig()::phoneTypingHintTimesShown
+
+        override fun isUseful() = PhoneTypingHint.isSupported(activity) && !PhoneTypingHint.isPhoneKeyboard(activity)
+
+        override fun setHintVisible(visible: Boolean) {
+            val view = phoneTypingHintView ?: vb.stubPhoneTypingHint.inflate().also { phoneTypingHintView = it }
+            view.isVisible = visible
+        }
+    })
+
     /** Something covers the page (the hint waits): the bar, a panel, menu or screen, the player, fullscreen */
     private fun isPageCovered(): Boolean {
         if (fullscreen || vb.rlActionBar.isVisible || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -1040,8 +1052,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
         vb.rlActionBar.visibility = View.GONE
         vb.progressBar.visibility = View.GONE
 
-        PageKeyboardInsets(vb.rlRoot, vb.flWebViewContainer, WebEngineFactory::handlesKeyboardInsets)
-            .install(activity.window)
+        PageKeyboardInsets(vb.rlRoot, vb.flWebViewContainer, WebEngineFactory::handlesKeyboardInsets) { up ->
+            //not while the insets are dispatched: the hint changes the views
+            uiHandler.post { phoneTypingHint.onPageKeyboard(up) }
+        }.install(activity.window)
 
         vb.vTabs.listener = tabsListener
 
@@ -1072,6 +1086,7 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
                 syncTabOptionsHintListener(attachedAllowed = false)
                 syncTabOptionsHintFocusListener(attachedAllowed = false)
                 uiHandler.removeCallbacksAndMessages(null)
+                phoneTypingHint.hide()
                 vb.rlActionBar.animate().cancel()
                 syncServerInstance?.destroy()
                 playerScreen?.close()

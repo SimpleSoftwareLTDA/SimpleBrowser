@@ -324,6 +324,10 @@
   <string name="player_error">Dieses Video kann nicht abgespielt werden</string>
   <string name="player_back_to_page">Zurück zur Seite</string>
   <string name="page_video_hint">Im integrierten Player ansehen</string>
+  <string name="phone_typing_title">Mit dem Smartphone tippen oder einfügen</string>
+  <string name="phone_typing_step_1">1. Öffne auf dem Smartphone im selben WLAN die Google TV App</string>
+  <string name="phone_typing_step_2">2. Tippe auf die Fernbedienungstaste und wähle diesen Fernseher</string>
+  <string name="phone_typing_step_3">3. Tippe auf das Tastatursymbol und gib den Text ein oder füge ihn ein</string>
   <string name="key_back">Zurück</string>
   <string name="playing_on_page">Wird auf der Seite abgespielt</string>
   <string name="settings_match_frame_rate">Bildrate an Videos anpassen</string>

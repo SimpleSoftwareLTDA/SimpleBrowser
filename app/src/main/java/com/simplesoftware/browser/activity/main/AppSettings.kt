@@ -225,6 +225,7 @@ class AppSettingsStore(
             config.matchFrameRate = value
         }
     override var pageVideoHint: Boolean by config::pageVideoHint
+    override val supportsPhoneTyping: Boolean get() = PhoneTypingHint.isSupported(activity)
 
     override var keepScreenOn: Boolean
         get() = settingsModel.keepScreenOn.value

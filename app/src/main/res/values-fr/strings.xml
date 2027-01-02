@@ -336,6 +336,10 @@
     <string name="player_error">Impossible de lire cette vidéo</string>
     <string name="player_back_to_page">Retour à la page</string>
     <string name="page_video_hint">Regarder dans le lecteur intégré</string>
+    <string name="phone_typing_title">Saisir ou coller avec le téléphone</string>
+    <string name="phone_typing_step_1">1. Sur le téléphone, sur le même réseau Wi-Fi, ouvrez l’application Google TV</string>
+    <string name="phone_typing_step_2">2. Touchez le bouton de la télécommande et choisissez cette TV</string>
+    <string name="phone_typing_step_3">3. Touchez l’icône du clavier, puis saisissez ou collez le texte</string>
     <string name="key_back">Retour</string>
     <string name="playing_on_page">Lecture sur la page</string>
     <string name="settings_match_frame_rate">Adapter la fréquence d’images aux vidéos</string>

@@ -325,6 +325,10 @@
   <string name="player_error">این ویدیو قابل پخش نیست</string>
   <string name="player_back_to_page">بازگشت به صفحه</string>
   <string name="page_video_hint">تماشا در پخش‌کننده داخلی</string>
+  <string name="phone_typing_title">با تلفن بنویسید یا جای‌گذاری کنید</string>
+  <string name="phone_typing_step_1">1. در تلفن، روی همان شبکه Wi-Fi، برنامه Google TV را باز کنید</string>
+  <string name="phone_typing_step_2">2. روی دکمه ریموت بزنید و این تلویزیون را انتخاب کنید</string>
+  <string name="phone_typing_step_3">3. روی نماد صفحه‌کلید بزنید و متن را بنویسید یا جای‌گذاری کنید</string>
   <string name="key_back">برگشت</string>
   <string name="playing_on_page">در حال پخش در صفحه</string>
   <string name="settings_match_frame_rate">تطبیق نرخ فریم با ویدیو</string>

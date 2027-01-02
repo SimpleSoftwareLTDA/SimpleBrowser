@@ -345,6 +345,10 @@
   <string name="player_error">Nie można odtworzyć tego filmu</string>
   <string name="player_back_to_page">Wróć do strony</string>
   <string name="page_video_hint">Oglądaj we wbudowanym odtwarzaczu</string>
+  <string name="phone_typing_title">Pisz lub wklejaj z telefonu</string>
+  <string name="phone_typing_step_1">1. Na telefonie w tej samej sieci Wi-Fi otwórz aplikację Google TV</string>
+  <string name="phone_typing_step_2">2. Kliknij przycisk pilota i wybierz ten telewizor</string>
+  <string name="phone_typing_step_3">3. Kliknij ikonę klawiatury i wpisz lub wklej tekst</string>
   <string name="key_back">Wstecz</string>
   <string name="playing_on_page">Odtwarzany na stronie</string>
   <string name="settings_match_frame_rate">Dopasuj liczbę klatek do filmu</string>

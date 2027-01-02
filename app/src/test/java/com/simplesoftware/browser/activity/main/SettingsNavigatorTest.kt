@@ -94,6 +94,7 @@ class SettingsNavigatorTest {
             return true
         }
         override var pageVideoHint = true
+        override var supportsPhoneTyping = true
         override var interfaceMode = Config.InterfaceMode.AUTO
         override var theme = Config.Theme.SYSTEM
         override var supportsDarkening = true
@@ -515,6 +516,18 @@ class SettingsNavigatorTest {
         assertEquals(Shortcut.entries.size, rows().count { it is Row.ShortcutKey })
         navigator.act(rows().first { it is Row.ShortcutKey })
         assertEquals("capture ${Shortcut.entries.first()}", log.last())
+    }
+
+    @Test
+    fun stepsOfPhoneTypingOnlyWhereTheTvSupportsIt() {
+        val navigator = navigator(tvUi = true)
+        navigator.show(Category.REMOTE)
+        val row = rows().first() as Row.Info
+        assertEquals(Key.PHONE_TYPING, row.key)
+        assertEquals(3, row.summary!!.lines().size)
+        store.supportsPhoneTyping = false
+        navigator.show(Category.REMOTE)
+        assertFalse(Key.PHONE_TYPING in keys())
     }
 
     @Test

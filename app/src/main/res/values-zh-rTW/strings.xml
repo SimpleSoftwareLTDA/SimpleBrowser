@@ -315,6 +315,10 @@
     <string name="player_error">無法播放此影片</string>
     <string name="player_back_to_page">返回頁面</string>
     <string name="page_video_hint">在內建播放器中觀看</string>
+    <string name="phone_typing_title">用手機輸入或貼上</string>
+    <string name="phone_typing_step_1">1. 在連上同一個 Wi-Fi 的手機上開啟 Google TV 應用程式</string>
+    <string name="phone_typing_step_2">2. 輕觸遙控器按鈕，然後選擇這台電視</string>
+    <string name="phone_typing_step_3">3. 輕觸鍵盤圖示，然後輸入或貼上文字</string>
     <string name="key_back">返回</string>
     <string name="playing_on_page">正在頁面中播放</string>
     <string name="settings_match_frame_rate">配合影片的畫面更新率</string>

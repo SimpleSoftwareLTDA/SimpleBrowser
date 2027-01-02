@@ -39,6 +39,7 @@ class Config(
         const val MATCH_FRAME_RATE_KEY = "match_frame_rate"
         const val PLAYER_PLAYBACK_SPEED_KEY = "player_playback_speed"
         const val PAGE_VIDEO_HINT_KEY = "page_video_hint"
+        const val PHONE_TYPING_HINT_TIMES_SHOWN_KEY = "phone_typing_hint_times_shown"
         /** When true, analog stick / hat axes from generic motion events are not translated to DPAD keys. */
         const val DISABLE_MOTION_AXES_DPAD_NAVIGATION_KEY = "disable_motion_axes_dpad_navigation"
         /** Percent of built-in default (100 = default). Range [CURSOR_PHYSICS_PERCENT_MIN], [CURSOR_PHYSICS_PERCENT_MAX]. */
@@ -166,6 +167,13 @@ class Config(
         get() = prefs.getBoolean(PAGE_VIDEO_HINT_KEY, true)
         set(value) {
             prefs.edit().putBoolean(PAGE_VIDEO_HINT_KEY, value).apply()
+        }
+
+    /** How many times the TV told how to type with the phone */
+    var phoneTypingHintTimesShown: Int
+        get() = prefs.getInt(PHONE_TYPING_HINT_TIMES_SHOWN_KEY, 0)
+        set(value) {
+            prefs.edit().putInt(PHONE_TYPING_HINT_TIMES_SHOWN_KEY, value).apply()
         }
 
     var disableMotionAxesDpadNavigation: Boolean

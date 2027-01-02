@@ -345,6 +345,10 @@
   <string name="player_error">לא ניתן לנגן את הסרטון הזה</string>
   <string name="player_back_to_page">חזרה לדף</string>
   <string name="page_video_hint">צפה בנגן המובנה</string>
+  <string name="phone_typing_title">הקלדה או הדבקה מהטלפון</string>
+  <string name="phone_typing_step_1">1. בטלפון, באותה רשת Wi-Fi, פותחים את אפליקציית Google TV</string>
+  <string name="phone_typing_step_2">2. מקישים על לחצן השלט ובוחרים את הטלוויזיה הזו</string>
+  <string name="phone_typing_step_3">3. מקישים על סמל המקלדת ומקלידים או מדביקים את הטקסט</string>
   <string name="key_back">חזרה</string>
   <string name="playing_on_page">מתנגן בדף</string>
   <string name="settings_match_frame_rate">התאם את קצב הפריימים לסרטונים</string>
