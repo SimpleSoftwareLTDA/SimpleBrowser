@@ -261,6 +261,19 @@ class AdBlockServiceTest {
     }
 
     @Test
+    fun switchingTheRegionalListDeletesTheOldFile() = runBlocking {
+        val s = started()
+        s.update(force = false)
+        fetcher.lists[FilterListCatalog.find("easylistgermany")!!.url] = "||de.example^\n"
+        fetcher.lists[FilterListCatalog.find("listefr")!!.url] = "||fr.example^\n"
+        s.setRegionalList("easylistgermany").join()
+        assertTrue(listFile("easylistgermany").exists())
+        s.setRegionalList("listefr").join()
+        assertFalse(listFile("easylistgermany").exists())
+        assertTrue(listFile("listefr").exists())
+    }
+
+    @Test
     fun anHtmlPageIsNotAList() = runBlocking {
         fetcher.lists[easyList] = "<!DOCTYPE html><html>Sign in to the Wi-Fi</html>"
         val s = started()

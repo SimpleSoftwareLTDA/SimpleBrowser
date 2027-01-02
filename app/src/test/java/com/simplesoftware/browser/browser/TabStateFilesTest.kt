@@ -215,4 +215,34 @@ class TabStateFilesTest {
         store.saveEngineState(tab)
         assertNotEquals(1000L, file.lastModified())
     }
+
+    @Test
+    fun pruneOrphansDeletesStaleUnreferencedFilesWhileKeepingActiveAndLegacyFiles() {
+        statesDir.mkdirs()
+        thumbnailsDir.mkdirs()
+        val now = 10_000_000L
+        val oldTime = now - TabFilesStore.ORPHAN_GRACE_MS - 1_000L
+
+        val activeState = File(statesDir, "active_state").apply { writeText("keep"); setLastModified(oldTime) }
+        val orphanState = File(statesDir, "orphan_state").apply { writeText("drop"); setLastModified(oldTime) }
+        val freshOrphanState = File(statesDir, "fresh_state").apply { writeText("wait"); setLastModified(now - 1_000L) }
+
+        val activeThumb = File(thumbnailsDir, "active.webp").apply { writeText("keep"); setLastModified(oldTime) }
+        val legacyActiveThumb = File(thumbnailsDir, "legacyhash.png").apply { writeText("keep"); setLastModified(oldTime) }
+        val orphanThumb = File(thumbnailsDir, "orphan.webp").apply { writeText("drop"); setLastModified(oldTime) }
+
+        val removed = store.pruneOrphans(
+            activeStateFiles = setOf("wv:active_state"),
+            activeThumbnailFiles = setOf("active.webp", "legacyhash"),
+            nowMs = now
+        )
+
+        assertEquals(2, removed)
+        assertTrue(activeState.exists())
+        assertFalse(orphanState.exists())
+        assertTrue(freshOrphanState.exists())
+        assertTrue(activeThumb.exists())
+        assertTrue(legacyActiveThumb.exists())
+        assertFalse(orphanThumb.exists())
+    }
 }

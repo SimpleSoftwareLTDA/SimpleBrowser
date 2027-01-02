@@ -114,6 +114,7 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   or reading the body; when its fingerprint (the compiler version and the files of the enabled lists) fits,
   it maps `engine.bin`, else it builds the engine from the lists in the background.
 - `BrowserController` waits for the load (not a build) up to a second before restoring tabs.
+- Switching the regional list deletes the file and the metadata of the previous one.
 - The engine is replaced by a write of a volatile reference.
 - The service also deletes the file and the prefs of the old native library.
 

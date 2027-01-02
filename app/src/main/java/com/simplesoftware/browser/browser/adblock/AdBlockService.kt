@@ -247,7 +247,10 @@ class AdBlockService(
         store.enabled.removeAll(regional)
         if (id != null && id in regional) store.enabled += id
         if (store.enabled == before) return@launchConfigChange null
+        val removed = before.filter { it in regional && it != id }
+        removed.forEach(store::forget)
         store.save()
+        removed.forEach { listFile(it).delete() }
         if (id != null && !listFile(id).exists()) {
             PendingUpdate(force = false, only = id)
         } else {
