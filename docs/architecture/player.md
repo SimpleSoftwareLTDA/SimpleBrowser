@@ -13,11 +13,13 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
 
 ## `player/NativePlayer`
 
-- No views. It wraps ExoPlayer, requests the video with the headers of the page
-  (`ExternalVideoPlayer.headers`: the Referer of its frame and the User-Agent) and tells its state as a flow.
-  Cookies are not fixed headers: `PlayerCookies` asks `WebEngine.cookieReader()` for the cookies of each
-  address a request goes to (redirects, segments and keys of a stream included), so another host never gets
-  the cookies of the page.
+- No views. It wraps ExoPlayer, requests the video through `AppProxyHttpDataSource` (using `AppProxy.open`
+  directly, with manual redirects up to 10 hops and non-`http(s)` redirects rejected), and tells its state
+  as a flow. `Cookie` and `Referer` are excluded from default headers: on each hop `Referer` is computed
+  with `ReferrerPolicy.strictOriginWhenCrossOrigin` (fragment and userinfo stripped, origin-only cross-origin,
+  omitted on or after an `https` -> `http` downgrade), and `WebEngine.cookieReader()` is queried only when the initial
+  video host matches `video.pageUrl`'s host, the hop host matches that host, and no `https` -> `http`
+  downgrade has occurred. There is no process-global `CookieHandler` or shared `CookieManager`.
 - **Audio focus:** the player takes the audio focus (other apps pause) and pauses when the audio output goes
   away, for example when a Bluetooth headset disconnects (`setAudioAttributes(..., true)`,
   `setHandleAudioBecomingNoisy(true)`).
@@ -121,14 +123,18 @@ See [AGENTS.md](../../AGENTS.md) for the rules. The videos of the page and the v
 
 ## Proxy
 
-- Media3 opens its connections itself, so the built-in player may go directly when the proxy is down
-  (see [Proxy](ui-and-settings.md#proxy)). External players get no proxy.
+- `AppProxyHttpDataSource` opens every HTTP connection through `AppProxy.open`, so the built-in player does
+  not fall back to a direct connection when the proxy is down (see [Proxy](ui-and-settings.md#proxy)).
+  External players get no proxy.
 
 ## Tests
 
-- `NativePlayerPlaybackTest`: the MIME type of streams, the Referer, User-Agent and cookies sent with the
-  video (local HTTP server), the frame rate strategy, start position, play, pause, seek, speed, repeat and
-  release.
+- `AppProxyHttpDataSourceTest`: proxy enforcement (no direct fallback), manual redirects (http/https,
+  non-http(s) rejection, redirect limit), per-hop `Referer` policy, cookie host/downgrade gating, `Range`
+  requests, header stripping, transfer accounting, and close.
+- `NativePlayerPlaybackTest`: the MIME type of streams, same-origin vs cross-origin/downgrade `Referer`,
+  User-Agent and cookies sent with the video (local HTTP server), the frame rate strategy, start position,
+  play, pause, seek, speed, repeat and release.
 - `PlayerScreenViewTest`: opening and closing, Back, the title and caption, the menu and Back, the media
   keys, the error panel and opening the video in another app.
 - `PlayerScreenViewSessionTest`, `FrameRateSwitcherTest`, `PlaybackScreenOnTest`, `NativePlayerTest`.

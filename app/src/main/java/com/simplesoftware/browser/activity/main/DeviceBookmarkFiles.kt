@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.SimpleBrowser
 import com.simplesoftware.browser.data.BookmarksHtml
 import com.simplesoftware.browser.model.Download
@@ -61,7 +62,11 @@ class DeviceBookmarkFiles(private val activity: ComponentActivity) : BookmarksNa
                 })
                 savedName
             } catch (e: Exception) {
-                Log.e(TAG, "Can not save $name", e)
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "Can not save $name", e)
+                } else {
+                    Log.e(TAG, "Can not save bookmarks file (${e.javaClass.simpleName})")
+                }
                 null
             }
         }
@@ -78,7 +83,8 @@ class DeviceBookmarkFiles(private val activity: ComponentActivity) : BookmarksNa
             put(MediaStore.Downloads.IS_PENDING, 1)
         }) ?: return null
         try {
-            resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IllegalStateException("No output for $uri")
+            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IllegalStateException("No output stream for bookmarks file")
             resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
@@ -175,7 +181,11 @@ class DeviceBookmarkFiles(private val activity: ComponentActivity) : BookmarksNa
                     }
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "No name of $uri", e)
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "No name of $uri", e)
+                } else {
+                    Log.w(TAG, "Can not query bookmark file metadata (${e.javaClass.simpleName})")
+                }
             }
             BookmarksNavigator.FileInfo(name ?: uri.lastPathSegment ?: uri.toString(), uri.toString(), 0, size)
         }
@@ -188,7 +198,11 @@ class DeviceBookmarkFiles(private val activity: ComponentActivity) : BookmarksNa
                 BookmarksHtml.parse(it.readBytes().toString(Charsets.UTF_8))
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Can not read ${file.uri}", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "Can not read ${file.uri}", e)
+            } else {
+                Log.e(TAG, "Can not read bookmarks file (${e.javaClass.simpleName})")
+            }
             null
         }
     }

@@ -25,7 +25,8 @@ enum class EngineSpecificSetting {
 /** Permissions that a page may have been granted for the current browsing session */
 enum class SitePermission {
     MICROPHONE,
-    CAMERA
+    CAMERA,
+    LOCATION
 }
 
 interface WebEngineProviderCallback {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.webkit.MimeTypeMap
+import com.simplesoftware.browser.BuildConfig
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.browser.DownloadItem
 import com.simplesoftware.browser.model.Download
@@ -44,7 +45,11 @@ class PhoneFileReceiver(
         val incoming = try {
             host.receiveDownload(request)
         } catch (e: IOException) {
-            Log.e(TAG, "can not start $name", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "can not start $name", e)
+            } else {
+                Log.e(TAG, "Can not start received file (${e.javaClass.simpleName})")
+            }
             throw SyncException(SyncRequests.STORAGE)
         } ?: throw SyncException(SyncRequests.NEED_PERMISSION)
         notify(context.getString(R.string.sync_file_receiving, incoming.download.filename, from.name))

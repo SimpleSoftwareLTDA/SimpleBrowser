@@ -30,6 +30,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.Locale
 import java.util.zip.CRC32
@@ -398,7 +399,8 @@ class AdBlockService(
                         item.etag,
                         item.lastModified,
                         temp,
-                    ) { input ->
+                    ) { rawInput ->
+                        val input = LimitedInputStream(rawInput, ListFetcher.MAX_LIST_BYTES, LIST_TOO_LARGE_MSG)
                         // Validate header before creating gzTemp or feeding FilterCompiler
                         val prefix = ByteArray(HEADER_CHECK_BYTES)
                         val prefixLen = readPrefix(input, prefix)
@@ -418,15 +420,16 @@ class AdBlockService(
                                 GZIPOutputStream(buffered, IO_BUFFER_BYTES).use { gzip ->
                                     if (activeCompiler != null) {
                                         try {
-                                            TeeInputStream(combined, gzip).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                                            readLinesBounded(TeeInputStream(combined, gzip)) { lines ->
                                                 parsedStats = activeCompiler.addList(lines)
                                             }
                                         } catch (e: Throwable) {
                                             compilerDirty = true
+                                            compiler = null
                                             throw e
                                         }
                                     } else {
-                                        combined.copyTo(gzip, IO_BUFFER_BYTES)
+                                        readLinesBounded(TeeInputStream(combined, gzip), consume = null)
                                     }
                                     gzip.finish()
                                     buffered.flush()
@@ -445,9 +448,11 @@ class AdBlockService(
                             timestamp = now(),
                         )
                     } else {
+                        if (gzTemp.exists()) gzTemp.delete()
                         outcomes += FetchOutcome.NotModified(source, now())
                     }
                 } catch (e: IOException) {
+                    if (gzTemp.exists()) gzTemp.delete()
                     if (!ctx.isActive) {
                         ok = false
                         break
@@ -455,15 +460,22 @@ class AdBlockService(
                     Log.w(TAG, "Can not update ${source.id}: $e")
                     outcomes += FetchOutcome.Failed(source, now())
                     ok = false
+                } catch (e: OutOfMemoryError) {
+                    compilerDirty = true
+                    compiler = null
+                    if (gzTemp.exists()) gzTemp.delete()
+                    Log.e(TAG, "Out of memory updating ${source.id}", e)
+                    outcomes += FetchOutcome.Failed(source, now())
+                    ok = false
                 } finally {
                     if (temp.exists()) temp.delete()
                 }
             }
 
-            // Commit files, save lists.json once for the batch, and rebuild/swap the engine under the global lock
+            // Build engine from pending gzTemp files + existing list files BEFORE replacing any list file
             lock.withLock {
                 var storeDirty = false
-                var downloaded = false
+                val pendingDownloads = LinkedHashMap<String, FetchOutcome.Downloaded>()
                 val parsedIds = HashSet<String>()
                 val currentEnabledById = store.enabledSources().associateBy { it.id }
 
@@ -479,28 +491,8 @@ class AdBlockService(
                     val meta = store.meta(outcome.source.id)
                     when (outcome) {
                         is FetchOutcome.Downloaded -> {
-                            try {
-                                replace(outcome.gzTemp, listFile(outcome.source.id))
-                                meta.etag = outcome.etag
-                                meta.lastModified = outcome.lastModified
-                                outcome.parsedStats?.let { stats ->
-                                    meta.filters = stats.network
-                                    meta.skipped = stats.skippedTotal
-                                    meta.expiresHours = stats.expiresHours
-                                    parsedIds += outcome.source.id
-                                }
-                                meta.lastSuccess = outcome.timestamp
-                                meta.failures = 0
-                                downloaded = true
-                                storeDirty = true
-                            } catch (e: IOException) {
-                                Log.w(TAG, "Can not save ${outcome.source.id}: $e")
-                                if (outcome.gzTemp.exists()) outcome.gzTemp.delete()
-                                meta.failures++
-                                meta.lastAttempt = outcome.timestamp
-                                storeDirty = true
-                                ok = false
-                            }
+                            pendingDownloads[outcome.source.id] = outcome
+                            if (outcome.parsedStats != null) parsedIds += outcome.source.id
                         }
                         is FetchOutcome.NotModified -> {
                             meta.lastSuccess = outcome.timestamp
@@ -516,9 +508,10 @@ class AdBlockService(
                 }
 
                 val enabled = store.enabledSources()
-                val sources = enabled.filter { listFile(it.id).exists() }
-                publishedSources = sources
-                val fp = if (sources.isEmpty()) 0L else fingerprint(sources)
+                val sources = enabled.filter { it.id in pendingDownloads || listFile(it.id).exists() }
+                val fp = if (sources.isEmpty()) 0L else fingerprint(sources) { id ->
+                    pendingDownloads[id]?.gzTemp ?: listFile(id)
+                }
                 val currentEngine = engine
 
                 if (!ctx.isActive) {
@@ -526,16 +519,35 @@ class AdBlockService(
                     return@withLock false
                 }
 
-                var savedInBuild = false
-                if (downloaded && !compilerDirty && compiler != null && sources.isNotEmpty() && parsedIds.isNotEmpty()) {
+                val savedInBuild: Boolean
+                if (pendingDownloads.isNotEmpty()) {
                     if (savedPriority == null) {
                         savedPriority = Process.getThreadPriority(tid)
                         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
                     }
-                    savedInBuild = finishBuild(compiler, sources, parsedIds, fp, publish = !startedUpdating, pendingStoreDirty = storeDirty) { ctx.isActive }
-                } else if (downloaded || (sources.isNotEmpty() && currentEngine?.fingerprint != fp) || (sources.isEmpty() && currentEngine != null)) {
+                    val usePrepared = !compilerDirty && compiler != null && parsedIds.isNotEmpty()
+                    val buildCompiler = if (usePrepared) compiler!! else FilterCompiler()
+                    val alreadyParsed = if (usePrepared) parsedIds else emptySet()
+                    val buildResult = finishBuild(
+                        compiler = buildCompiler,
+                        sources = sources,
+                        alreadyParsed = alreadyParsed,
+                        pendingDownloads = pendingDownloads,
+                        fp = fp,
+                        publish = !startedUpdating,
+                        pendingStoreDirty = storeDirty,
+                    ) { ctx.isActive }
+                    savedInBuild = buildResult.saved
+                    if (!buildResult.succeeded && !buildResult.cancelled) {
+                        ok = false
+                    }
+                    compiler = null
+                } else if ((sources.isNotEmpty() && currentEngine?.fingerprint != fp) || (sources.isEmpty() && currentEngine != null)) {
                     savedInBuild = rebuild(sources, fp, publish = !startedUpdating, pendingStoreDirty = storeDirty) { ctx.isActive }
+                } else {
+                    savedInBuild = false
                 }
+                publishedSources = availableSources()
                 if (storeDirty && !savedInBuild) {
                     store.save()
                 }
@@ -596,62 +608,129 @@ class AdBlockService(
         if (!temp.renameTo(file)) throw IOException("can not rename $temp")
     }
 
+    private class BuildResult(
+        val succeeded: Boolean,
+        val saved: Boolean,
+        val cancelled: Boolean = false,
+    )
+
     private fun finishBuild(
         compiler: FilterCompiler,
         sources: List<FilterListInfo>,
         alreadyParsed: Set<String>,
+        pendingDownloads: Map<String, FetchOutcome.Downloaded>,
         fp: Long,
         publish: Boolean,
         pendingStoreDirty: Boolean = false,
         isActive: () -> Boolean = { true },
-    ): Boolean = traceSection("AdBlock.rebuild") {
-        val saved = finishBuildLocked(compiler, sources, alreadyParsed, fp, pendingStoreDirty, isActive)
-        if (publish) publish(sources)
-        saved
+    ): BuildResult = traceSection("AdBlock.rebuild") {
+        val result = finishBuildLocked(compiler, sources, alreadyParsed, pendingDownloads, fp, pendingStoreDirty, isActive)
+        if (publish) publish(availableSources())
+        result
     }
 
     private fun finishBuildLocked(
         compiler: FilterCompiler,
         sources: List<FilterListInfo>,
         alreadyParsed: Set<String>,
+        pendingDownloads: Map<String, FetchOutcome.Downloaded>,
         fp: Long,
         pendingStoreDirty: Boolean = false,
         isActive: () -> Boolean,
-    ): Boolean {
+    ): BuildResult {
+        val rebuiltStats = HashMap<String, ParseStats>()
         try {
-            var statsChanged = false
             for (source in sources) {
                 if (source.id in alreadyParsed) continue
-                if (!isActive()) return false
-                val stats = listFile(source.id).inputStream().use { raw ->
-                    GZIPInputStream(raw, IO_BUFFER_BYTES).bufferedReader().useLines { compiler.addList(it) }
+                if (!isActive()) return BuildResult(succeeded = false, saved = false, cancelled = true)
+                val pending = pendingDownloads[source.id]
+                val file = pending?.gzTemp ?: listFile(source.id)
+                var stats: ParseStats? = null
+                file.inputStream().use { raw ->
+                    GZIPInputStream(raw, IO_BUFFER_BYTES).use { gzip ->
+                        readLinesBounded(gzip, skipOversizedLines = pending == null) { lines ->
+                            stats = compiler.addList(lines)
+                        }
+                    }
                 }
-                val meta = store.meta(source.id)
+                stats?.let { rebuiltStats[source.id] = it }
+            }
+            if (!isActive()) return BuildResult(succeeded = false, saved = false, cancelled = true)
+            val built = compiler.build(psl, fp)
+            if (!isActive()) return BuildResult(succeeded = false, saved = false, cancelled = true)
+            built.writeTo(engineFile)
+
+            var storeDirty = pendingStoreDirty
+            var anyReplaceFailed = false
+            val committedIds = HashSet<String>(pendingDownloads.size)
+            for ((id, outcome) in pendingDownloads) {
+                val meta = store.meta(id)
+                try {
+                    replace(outcome.gzTemp, listFile(id))
+                    committedIds += id
+                    meta.etag = outcome.etag
+                    meta.lastModified = outcome.lastModified
+                    val stats = rebuiltStats[id] ?: outcome.parsedStats
+                    if (stats != null) {
+                        meta.filters = stats.network
+                        meta.skipped = stats.skippedTotal
+                        meta.expiresHours = stats.expiresHours
+                    }
+                    meta.lastSuccess = outcome.timestamp
+                    meta.failures = 0
+                    storeDirty = true
+                } catch (e: IOException) {
+                    Log.w(TAG, "Can not save $id: $e")
+                    if (outcome.gzTemp.exists()) outcome.gzTemp.delete()
+                    meta.failures++
+                    meta.lastAttempt = outcome.timestamp
+                    storeDirty = true
+                    anyReplaceFailed = true
+                }
+            }
+            if (anyReplaceFailed) {
+                engineFile.delete()
+                if (storeDirty) store.save()
+                return BuildResult(succeeded = false, saved = storeDirty)
+            }
+            for ((id, stats) in rebuiltStats) {
+                if (id in committedIds) continue
+                val meta = store.meta(id)
                 if (meta.filters != stats.network || meta.skipped != stats.skippedTotal || meta.expiresHours != stats.expiresHours) {
                     meta.filters = stats.network
                     meta.skipped = stats.skippedTotal
                     meta.expiresHours = stats.expiresHours
-                    statsChanged = true
+                    storeDirty = true
                 }
             }
-            if (!isActive()) return false
-            val built = compiler.build(psl, fp)
-            try {
-                built.writeTo(engineFile)
-            } catch (e: IOException) {
-                //the engine still works until the process ends
-                Log.e(TAG, "Can not write the engine file", e)
-            }
-            if (!isActive()) return false
             engine = built
-            val shouldSave = pendingStoreDirty || statsChanged
-            if (shouldSave) store.save()
+            if (storeDirty) store.save()
             Log.i(TAG, "Engine built: ${built.filterCount} filters of ${sources.map { it.id }}")
-            return shouldSave
+            return BuildResult(succeeded = true, saved = storeDirty)
         } catch (e: Exception) {
-            Log.e(TAG, "Can not build the engine", e)
-            return false
+            return handleBuildFailure(pendingDownloads, pendingStoreDirty, "Can not build the engine", e)
+        } catch (e: OutOfMemoryError) {
+            return handleBuildFailure(pendingDownloads, pendingStoreDirty, "Out of memory building the engine", e)
         }
+    }
+
+    private fun handleBuildFailure(
+        pendingDownloads: Map<String, FetchOutcome.Downloaded>,
+        pendingStoreDirty: Boolean,
+        message: String,
+        error: Throwable,
+    ): BuildResult {
+        Log.e(TAG, message, error)
+        var storeDirty = pendingStoreDirty
+        for ((id, outcome) in pendingDownloads) {
+            if (outcome.gzTemp.exists()) outcome.gzTemp.delete()
+            val meta = store.meta(id)
+            meta.failures++
+            meta.lastAttempt = outcome.timestamp
+            storeDirty = true
+        }
+        if (storeDirty) store.save()
+        return BuildResult(succeeded = false, saved = storeDirty)
     }
 
     private fun rebuild(
@@ -669,25 +748,25 @@ class AdBlockService(
         }
         val tid = Process.myTid()
         val priority = Process.getThreadPriority(tid)
-        val saved = try {
+        val result = try {
             //the pages being loaded come first on weak TVs
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-            finishBuildLocked(FilterCompiler(), sources, emptySet(), fp, pendingStoreDirty, isActive)
+            finishBuildLocked(FilterCompiler(), sources, emptySet(), emptyMap(), fp, pendingStoreDirty, isActive)
         } finally {
             Process.setThreadPriority(tid, priority)
         }
         if (publish) publish(sources)
-        saved
+        result.saved
     }
 
     /** The enabled lists that were downloaded */
     private fun availableSources() = store.enabledSources().filter { listFile(it.id).exists() }
 
     /** Of the compiler and of the files of the lists the engine is built of */
-    private fun fingerprint(sources: List<FilterListInfo>): Long {
+    private fun fingerprint(sources: List<FilterListInfo>, fileFor: (String) -> File = ::listFile): Long {
         val key = StringBuilder("compiler ").append(FilterCompiler.VERSION)
         for (source in sources) {
-            val file = listFile(source.id)
+            val file = fileFor(source.id)
             key.append('|').append(source.id).append(' ').append(source.url).append(' ').append(file.length())
                 .append(' ').append(file.lastModified())
         }
@@ -782,9 +861,11 @@ class AdBlockService(
         const val OLD_ENGINE_FILE = "adblock_ser.dat"
         const val OLD_LIST_URL_KEY = "adblock_list_url"
         const val OLD_LAST_UPDATE_KEY = "adblock_last_update"
+        const val MAX_LINE_CHARS = 16 * 1024
 
         private const val HEADER_CHECK_BYTES = 512
         private const val IO_BUFFER_BYTES = ListFetcher.IO_BUFFER_BYTES
+        private const val LIST_TOO_LARGE_MSG = "filter list exceeds ${ListFetcher.MAX_LIST_BYTES} bytes"
         private const val HOUR_MS = 60 * 60 * 1000L
         private const val START_DELAY_MS = 30_000L
         private const val CHECK_INTERVAL_MS = 6 * HOUR_MS
@@ -793,5 +874,120 @@ class AdBlockService(
         private const val MAX_INTERVAL_HOURS = 7 * 24
         /** After the first, second and further failures in a row */
         private val RETRY_DELAYS_MS = longArrayOf(HOUR_MS, 6 * HOUR_MS, 24 * HOUR_MS)
+
+        /**
+         * Reads UTF-8 lines from [input] while enforcing both a byte limit ([maxBytes]) and a single-line
+         * character limit ([maxLineChars]) without buffering unbounded lines in memory.
+         */
+        internal fun readLinesBounded(
+            input: InputStream,
+            maxBytes: Long = ListFetcher.MAX_LIST_BYTES,
+            maxLineChars: Int = MAX_LINE_CHARS,
+            skipOversizedLines: Boolean = false,
+            consume: ((Sequence<String>) -> Unit)?,
+        ) {
+            val limited = LimitedInputStream(input, maxBytes, "filter list exceeds $maxBytes bytes")
+            InputStreamReader(limited, Charsets.UTF_8).use { reader ->
+                val buf = CharArray(8 * 1024)
+                var pos = 0
+                var limit = 0
+                var pendingCr = false
+                var droppingLine = false
+                var skippedLines = 0
+                val sb = if (consume != null) StringBuilder(256) else null
+                var lineLen = 0
+                fun nextLine(): String? {
+                    outer@ while (true) {
+                        if (pos >= limit) {
+                            limit = reader.read(buf)
+                            pos = 0
+                            if (limit < 0) {
+                                if (droppingLine) {
+                                    droppingLine = false
+                                    lineLen = 0
+                                    return null
+                                }
+                                if (lineLen == 0) return null
+                                val line = sb?.toString() ?: ""
+                                sb?.setLength(0)
+                                lineLen = 0
+                                return line
+                            }
+                        }
+                        if (pendingCr) {
+                            pendingCr = false
+                            if (buf[pos] == '\n') {
+                                pos++
+                                continue
+                            }
+                        }
+                        for (i in pos until limit) {
+                            val c = buf[i]
+                            if (c == '\n' || c == '\r') {
+                                if (droppingLine) {
+                                    droppingLine = false
+                                    lineLen = 0
+                                    pos = i + 1
+                                    if (c == '\r') pendingCr = true
+                                    continue@outer
+                                }
+                                val chunkLen = i - pos
+                                val totalLen = lineLen + chunkLen
+                                if (totalLen > maxLineChars) {
+                                    if (!skipOversizedLines) {
+                                        throw IOException("filter list line exceeds $maxLineChars chars")
+                                    }
+                                    skippedLines++
+                                    sb?.setLength(0)
+                                    lineLen = 0
+                                    pos = i + 1
+                                    if (c == '\r') pendingCr = true
+                                    continue@outer
+                                }
+                                val line = if (sb == null) {
+                                    ""
+                                } else if (lineLen == 0) {
+                                    String(buf, pos, chunkLen)
+                                } else {
+                                    sb.append(buf, pos, chunkLen)
+                                    val result = sb.toString()
+                                    sb.setLength(0)
+                                    result
+                                }
+                                lineLen = 0
+                                pos = i + 1
+                                if (c == '\r') pendingCr = true
+                                return line
+                            }
+                        }
+                        if (!droppingLine) {
+                            val chunkLen = limit - pos
+                            lineLen += chunkLen
+                            if (lineLen > maxLineChars) {
+                                if (!skipOversizedLines) {
+                                    throw IOException("filter list line exceeds $maxLineChars chars")
+                                }
+                                skippedLines++
+                                sb?.setLength(0)
+                                droppingLine = true
+                            } else {
+                                sb?.append(buf, pos, chunkLen)
+                            }
+                        }
+                        pos = limit
+                    }
+                }
+                if (consume != null) {
+                    consume(generateSequence { nextLine() })
+                } else {
+                    while (nextLine() != null) {
+                        // Validate only.
+                    }
+                }
+                if (skippedLines > 0) {
+                    Log.w(TAG, "Skipped $skippedLines oversized line(s) from local filter list")
+                }
+            }
+        }
     }
 }

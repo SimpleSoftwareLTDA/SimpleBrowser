@@ -42,7 +42,7 @@
             if (!link || !link.attributes || !link.attributes.href) return;
             var url = link.attributes.href.value;
             if (!url || !url.toLowerCase().startsWith("blob:")) return;
-            if (!window.SimpleBrowser || typeof window.SimpleBrowser.takeBlobDownloadData !== "function") return;
+            if (!window.TVBroBlobDownload || typeof window.TVBroBlobDownload.postMessage !== "function") return;
             var fileName = link.download;
             var xhr = new XMLHttpRequest();
             xhr.open("GET", url, true);
@@ -55,8 +55,13 @@
                 reader.onloadend = function() {
                     const base64data = reader.result;
                     if (typeof base64data === "string" &&
-                        window.SimpleBrowser && typeof window.SimpleBrowser.takeBlobDownloadData === "function") {
-                        window.SimpleBrowser.takeBlobDownloadData(base64data, fileName, url, blob.type);
+                        window.TVBroBlobDownload && typeof window.TVBroBlobDownload.postMessage === "function") {
+                        window.TVBroBlobDownload.postMessage(JSON.stringify({
+                            base64: base64data,
+                            fileName: fileName,
+                            url: url,
+                            mimeType: blob.type
+                        }));
                     }
                 };
                 reader.readAsDataURL(blob);

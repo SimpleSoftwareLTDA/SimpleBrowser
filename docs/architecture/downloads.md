@@ -37,8 +37,10 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ## HTTP and resuming
 
-- `HttpDownloads` requests files (redirects followed by hand, cookies only to the host of the site, no content
-  encoding).
+- `HttpDownloads` requests files (redirects followed by hand up to 10 hops, non-`http(s)` redirects rejected,
+  `Referer` computed on every hop with `ReferrerPolicy.strictOriginWhenCrossOrigin` (and suppressed after
+  an `https` -> `http` downgrade), cookies sent only to the initial host case-insensitively and never after
+  an `https` -> `http` downgrade, no content encoding).
 - A download is resumable when the server gives byte ranges and its size. Pause keeps the file (pending in
   MediaStore on Android 11+), and resume asks for the rest with Range and If-Range (`decideRange`), and only when
   the partial file has a validator of its version: its strong ETag, else its Last-Modified (`ifRangeValidator`).
@@ -47,11 +49,21 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   (`responseIsOtherVersion`), so the rest of another version is never appended to the partial file.
 - Cookies are never stored: resume and "Download again" take them from the engine of the current tab
   (`BrowserShell.Host.downloadCommands`).
-- Incognito downloads keep no `referer` (the page they came from).
+- Incognito downloads keep no `referer` in Room, pass `DownloadCommands.KEY_INCOGNITO`, and omit both
+  `DOWNLOAD_URI` and `REFERER_URI` from MediaStore on Android 11+ (passing `KEY_REFERER` in memory only for
+  HTTP requests). Non-incognito downloads write `ReferrerPolicy.stripFragmentAndUserInfo(download.url)` to
+  `DOWNLOAD_URI` and `ReferrerPolicy.originOf(download.refererHeader)` to `REFERER_URI`.
+- Release logs omit download filenames, paths, folder URIs, and document URIs (detailed messages are gated
+  behind `BuildConfig.DEBUG`).
 
 ## Names
 
 - The name of a download is chosen by `DownloadUtils.guessFileName`, then made safe by `DownloadUtils.safeFileName`.
+- `DownloadUtils.safeFileName` also strips Unicode format and bidi control characters (`Character.FORMAT`,
+  such as U+200E/200F, U+202A–202E, U+2066–2069, and U+FEFF).
+- `DownloadUtils.ensureApkExtension` appends `.apk` when the normalized MIME type is
+  `application/vnd.android.package-archive` and the filename does not already end with `.apk`. It is applied
+  in `guessFileName`, `HttpDownloads.readFile`, `DownloadLauncher`, and `DownloadService`.
 - It comes from the `Content-Disposition` header, else from the last segment of the path of the url. The header
   parameters are read in any order: `filename*` (RFC 5987, also RFC 2231 continuations) before `filename`,
   quoted or not, and RFC 2047 encoded words in `filename` are decoded.

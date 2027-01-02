@@ -16,7 +16,7 @@ interface TabEngineEvents {
     fun onProgressChanged(newProgress: Int)
     fun onReceivedTitle(title: String)
     fun onReceivedIcon(icon: Bitmap)
-    fun shouldOverrideUrlLoading(url: String): Boolean
+    fun shouldOverrideUrlLoading(url: String, hasGesture: Boolean = true, isMainFrame: Boolean = true): Boolean
     fun onPageStarted(url: String?)
     fun onPageFinished(url: String?)
     fun onPageCertificateError(url: String?)

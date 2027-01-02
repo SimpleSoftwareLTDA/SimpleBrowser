@@ -333,8 +333,33 @@ class FilterParserTest {
         assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##.ad}"))
         assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##.ad /* comment"))
         assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##@import url(x)"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##<!--@import url(x)"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##.ad-->@import url(x)"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##.ad;@import url(x)"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##@namespace url(http://www.w3.org/1999/xhtml)"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div@import"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div[a=\"unclosed]"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div[a='unclosed]"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div[a=\"1\""))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div[a=\"1\"]]"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div:not(.a"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div:not(.a))"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div:not([a=1)]"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##div[a=\"x\\\"]"))
         assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##.ad\\"))
+        assertEquals(SkipReason.INVALID_SELECTOR, skipReason("##.ad\\\\\\"))
         assertEquals(SkipReason.INVALID_SELECTOR, skipReason("example.com##"))
+    }
+
+    @Test
+    fun validQuotedAndEscapedSelectorsAreAllowed() {
+        assertEquals("[href*=\"a@b;c\"]", cosmetic("##[href*=\"a@b;c\"]").selector)
+        assertEquals("div[title='x:y;z@w']", cosmetic("##div[title='x:y;z@w']").selector)
+        assertEquals("div[data-x=\"a/*b*/<!--c-->{d}\"]", cosmetic("##div[data-x=\"a/*b*/<!--c-->{d}\"]").selector)
+        assertEquals("div:not([href*=\"a@b;c\"])", cosmetic("##div:not([href*=\"a@b;c\"])").selector)
+        assertEquals(".\\[\\&_x", cosmetic("##.\\[\\&_x").selector)
+        assertEquals(".ad\\\\", cosmetic("##.ad\\\\").selector)
+        assertEquals("div[a=\"b\\\\\"]", cosmetic("##div[a=\"b\\\\\"]").selector)
     }
 
     // --- Hosts files ---

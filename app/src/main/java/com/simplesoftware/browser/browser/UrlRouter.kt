@@ -46,9 +46,13 @@ object UrlRouter {
             return UrlRoute.REQUEST_LOCAL_NETWORK_PERMISSION
         }
 
-        if (URLUtil.isNetworkUrl(url) || uri.scheme.equals("javascript", true) ||
-                uri.scheme.equals("data", true) || uri.scheme.equals("about", true) ||
-                uri.scheme.equals("blob", true)) {
+        if (uri.scheme.equals("javascript", true)) {
+            if (BuildConfig.DEBUG) Log.d(TAG, "route: blocked javascript url")
+            return UrlRoute.BLOCK
+        }
+
+        if (URLUtil.isNetworkUrl(url) || uri.scheme.equals("data", true) ||
+                uri.scheme.equals("about", true) || uri.scheme.equals("blob", true)) {
             if (BuildConfig.DEBUG) Log.d(TAG, "route: network url: $url")
             return UrlRoute.LOAD
         }

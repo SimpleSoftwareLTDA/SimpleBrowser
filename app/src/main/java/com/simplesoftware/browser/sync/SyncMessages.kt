@@ -196,7 +196,7 @@ object SyncRequests {
 }
 
 /**
- * The link of the QR code a TV shows: `https://sb.robsoncassiano.software/sync#v=1&a=…&p=…&k=…&i=…&n=…`. The fragment
+ * The link of the QR code a TV shows: `https://sb.robsoncassiano.software/sync#v=2&a=…&p=…&k=…&i=…&n=…`. The fragment
  * holds the addresses and the port of the TV, the secret of the pairing, the id and the name of the TV;
  * it never goes to the site (browsers do not send the fragment), so the secret stays between the devices.
  * Where the app does not open the link itself, the page of the site at that address opens it as
@@ -244,9 +244,114 @@ data class SyncLink(
             val port = params["p"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
             val secret = params["k"]?.let(SyncCrypto::decode)?.takeIf { it.size == SyncCrypto.KEY_SIZE } ?: return null
             val tvId = params["i"]?.takeIf { it.isNotEmpty() } ?: return null
-            if (addresses.isEmpty()) return null
+            if (addresses.isEmpty() || addresses.any { !isAllowedLocalAddress(it) }) return null
             return SyncLink(addresses, port, secret, tvId, params["n"].orEmpty().take(SyncRequests.MAX_NAME_LENGTH))
         }
+
+        /**
+         * Parses a strict IP literal (no DNS resolution) and verifies it is in a local private or
+         * link-local range: RFC1918 IPv4 (10/8, 172.16/12, 192.168/16), IPv4 link-local (169.254/16),
+         * IPv6 ULA (fc00::/7), or IPv6 link-local (fe80::/10). Loopback (127/8, ::1) is accepted
+         * only when [allowLoopback] is true (tests).
+         * @return the raw 4-byte or 16-byte address, or null if disallowed or not an IP literal
+         */
+        internal fun parseAllowedAddressBytes(address: String, allowLoopback: Boolean = false): ByteArray? {
+            parseIpv4Bytes(address)?.let { b ->
+                val a = b[0].toInt() and 0xFF
+                val c = b[1].toInt() and 0xFF
+                val allowed = a == 10 ||
+                    (a == 172 && c in 16..31) ||
+                    (a == 192 && c == 168) ||
+                    (a == 169 && c == 254) ||
+                    (allowLoopback && a == 127)
+                return if (allowed) b else null
+            }
+            parseIpv6Bytes(address)?.let { b ->
+                val b0 = b[0].toInt() and 0xFF
+                val b1 = b[1].toInt() and 0xFF
+                val isUla = (b0 and 0xFE) == 0xFC
+                val isLinkLocal = b0 == 0xFE && (b1 and 0xC0) == 0x80
+                val isLoopback = (0 until 15).all { b[it] == 0.toByte() } && b[15] == 1.toByte()
+                val allowed = isUla || isLinkLocal || (allowLoopback && isLoopback)
+                return if (allowed) b else null
+            }
+            return null
+        }
+
+        /** Whether [address] is a strict local IP literal allowed for pairing (never resolves DNS) */
+        fun isAllowedLocalAddress(address: String, allowLoopback: Boolean = false): Boolean =
+            parseAllowedAddressBytes(address, allowLoopback) != null
+
+        private fun parseIpv4Bytes(text: String): ByteArray? {
+            val parts = text.split('.')
+            if (parts.size != 4) return null
+            val bytes = ByteArray(4)
+            for (i in 0 until 4) {
+                val part = parts[i]
+                if (part.isEmpty() || part.length > 3 || part.any { it !in '0'..'9' }) return null
+                if (part.length > 1 && part[0] == '0') return null
+                val value = part.toInt()
+                if (value !in 0..255) return null
+                bytes[i] = value.toByte()
+            }
+            return bytes
+        }
+
+        private fun parseIpv6Bytes(raw: String): ByteArray? {
+            val text = when {
+                raw.startsWith('[') && raw.endsWith(']') -> raw.substring(1, raw.length - 1)
+                raw.contains('[') || raw.contains(']') -> return null
+                else -> raw
+            }
+            if (text.isEmpty() || text.length > 45) return null
+            val doubleColonIndex = text.indexOf("::")
+            if (doubleColonIndex != -1 && text.indexOf("::", doubleColonIndex + 2) != -1) return null
+
+            fun parsePart(part: String, allowEmbeddedV4: Boolean): List<Int>? {
+                if (part.isEmpty()) return emptyList()
+                if (part.startsWith(':') || part.endsWith(':')) return null
+                val tokens = part.split(':')
+                val words = ArrayList<Int>(tokens.size + 1)
+                for (i in tokens.indices) {
+                    val token = tokens[i]
+                    if (token.isEmpty()) return null
+                    if (allowEmbeddedV4 && i == tokens.lastIndex && token.contains('.')) {
+                        val v4 = parseIpv4Bytes(token) ?: return null
+                        words += ((v4[0].toInt() and 0xFF) shl 8) or (v4[1].toInt() and 0xFF)
+                        words += ((v4[2].toInt() and 0xFF) shl 8) or (v4[3].toInt() and 0xFF)
+                    } else {
+                        if (token.length > 4 || token.any { !isHexDigit(it) }) return null
+                        words += token.toInt(16)
+                    }
+                }
+                return words
+            }
+
+            val words: List<Int> = if (doubleColonIndex == -1) {
+                val all = parsePart(text, allowEmbeddedV4 = true) ?: return null
+                if (all.size != 8) return null
+                all
+            } else {
+                val left = parsePart(text.substring(0, doubleColonIndex), allowEmbeddedV4 = false) ?: return null
+                val right = parsePart(text.substring(doubleColonIndex + 2), allowEmbeddedV4 = true) ?: return null
+                val missing = 8 - left.size - right.size
+                if (missing < 1) return null
+                ArrayList<Int>(8).apply {
+                    addAll(left)
+                    repeat(missing) { add(0) }
+                    addAll(right)
+                }
+            }
+
+            return ByteArray(16).apply {
+                for (i in 0 until 8) {
+                    this[i * 2] = (words[i] ushr 8).toByte()
+                    this[i * 2 + 1] = words[i].toByte()
+                }
+            }
+        }
+
+        private fun isHexDigit(c: Char): Boolean = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
 
         /** Whether the url is a link of a pairing, maybe of another version */
         fun isSyncUrl(url: String): Boolean {

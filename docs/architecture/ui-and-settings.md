@@ -132,6 +132,12 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - `AppContext.get()` and `AppContext.provideConfig()` (initialized in `SimpleBrowser.onCreate`) give
   `:app:common` code access to the Application and the `Config` SharedPreferences wrapper.
 - The prefs are opened with `MODE_PRIVATE`.
+- `backup_rules.xml` (`<full-backup-content>`) and `data_extraction_rules.xml` (`<cloud-backup>` and
+  `<device-transfer>`) use a strict `<include>` allowlist containing only `main.xml.xml` (app settings,
+  since `SimpleBrowser.MAIN_PREFS_NAME = "main.xml"`). Everything else — including `app_webview`,
+  `databases/main.db*`, `files/wvstates`, `files/adblock`, `credentials.xml`, `usage_stats.xml`, and
+  `playback_positions.xml` — is excluded because `main.db` combines bookmarks with history, tabs,
+  downloads, and paired devices (bookmarks remain exportable via HTML and sync).
 - The Room database (`AppDatabase`, its schema version and hand-written migrations are in
   `singleton/AppDatabase.kt`) is opened by `AppContainer.database`.
 - The app and the UI reach the data only through the repositories of `AppContainer.data` (`data` package:
@@ -214,12 +220,16 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   - the site section of the `PhoneMenuSheet` (rows without icons, no Clear site data).
 - Its rows call `BrowserShell.Host` (`toggleSiteAdBlock`, `choosePopupBlockLevel`, `chooseSiteView`,
   `clearSiteData`; the dialogs are in `MainActivity`). The page reloads and the panel or sheet stays open.
-- Clear site data asks first and removes the cookies, stored data, cache and session-scoped microphone/camera
-  grants of the site (`BrowserController.clearSiteData`), not its settings and history.
+- Clear site data asks first and removes the cookies, stored data, cache and session-scoped microphone,
+  camera and location grants of the site (`BrowserController.clearSiteData`), not its settings and history.
 - `WebViewPagePermissions` allowlists only `RESOURCE_AUDIO_CAPTURE` and `RESOURCE_VIDEO_CAPTURE`, displays
   the requesting origin with localized labels, denies unsupported resources (such as `RESOURCE_MIDI_SYSEX`),
   and exposes active session grants via `WebEngineProviderCallback.sitePermissionsOf` /
   `revokeSitePermissions` so site settings shows a Permissions row with Reset whenever a host holds access.
+- `WebViewGeoPermissions` queues geolocation prompts with `retain = false`, tracks session grants in
+  `SitePermission.LOCATION`, and revokes them from site settings and on mode switches.
+- Blob downloads use `WebMessageListener` (`TVBroBlobDownload`, `WebViewBlobDownloads`) with the real
+  `sourceOrigin` and always require user confirmation before downloading.
 - Android System WebView supports `getUserMedia` (`RESOURCE_AUDIO_CAPTURE`), not the Web Speech API
   (`SpeechRecognition`); in-app voice input uses `VoiceSearchHelper` (`LANGUAGE_MODEL_WEB_SEARCH` for search
   and `LANGUAGE_MODEL_FREE_FORM` via `dictate`).
@@ -446,17 +456,22 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   (`WebEngineFactory.applyProxy`, `EngineSpecificSetting.PROXY`) and reloads the current page, so it applies
   at once.
 - The engine applies `AppProxy.settings` in `initialize`, before any tab loads: WebView with
-  `ProxyController` (`WebViewProxy`, no `DIRECT` rule; it checks the rules itself).
+  `ProxyController` (`WebViewProxy`, no `DIRECT` rule; it checks the rules itself). When a proxy is active,
+  WebView installs `assets/webrtc_proxy_guard.js` via `DOCUMENT_START_SCRIPT` (toggled dynamically by
+  `WebViewProxy.apply`) to block WebRTC peer connections across all frames.
 - **Never touch `ProxyController` before `initialize`**: it loads WebView. Feature checks of the engine
   may run earlier (`supportsIncognito`).
 - The engine answers the login request of the proxy with the saved login unless it was refused
-  (`WebViewEx.onReceivedHttpAuthRequest` for the proxy host).
+  (`WebViewEx.onReceivedHttpAuthRequest` for the proxy host). Proxy credentials auto-proceed only when the
+  current page and its subresources have not targeted the proxy host, and HTTP auth dialogs cancel
+  immediately for background or hidden tabs.
 - The app's own requests (filter lists, updates, favicons, downloads) open connections with `AppProxy.open`,
   never `URL.openConnection()`: a proxy given to the connection is the only one the HTTP client of Android
   (OkHttp 2.7) uses, while after the proxies of a `ProxySelector` fail it tries a direct connection.
-- `AppProxy.install` sets the default `ProxySelector` (web schemes only; sockets such as the sync connect
-  directly) for Media3, which opens its connections itself, so the built-in player may go directly when the
-  proxy is down.
+- The built-in player opens HTTP requests through `AppProxy.open` via `AppProxyHttpDataSource` (no direct
+  fallback when the proxy fails), and the app installs no process-global `CookieHandler` / `CookieManager`.
+- `AppProxy.install`'s default `ProxySelector` (web schemes only; sockets such as the sync connect directly)
+  remains only as a fallback for any third-party code that opens HTTP connections itself.
 - It also sets the default `Authenticator`, which answers only the proxies connections were opened with, once
   per request: OkHttp asks again without end while the proxy refuses the login of a tunnel.
 - **The login is never put on a request (`Proxy-Authorization`)**: the client does not move it to the
@@ -476,8 +491,13 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   `release` channel; the update channel setting (`Config.updateChannel`) picks from the channels the file
   lists.
 - `UpdateChecker` compares `latestVersionCode` with `BuildConfig.VERSION_CODE`, reads optional
-  `changes_i18n` translations alongside default English `changes`, and downloads the channel's `url`
-  (the generic APK).
+  `changes_i18n` translations alongside default English `changes`, and validates the channel's `url`
+  (`https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/...`, no userinfo or traversal).
+  Downloads disable automatic redirects (allowing only `https` hops to `github.com` release downloads or
+  `*.githubusercontent.com`), write into internal `cacheDir/updates/update.apk` (cleaning legacy
+  `externalCacheDir` copies too), enforce a valid lowercase 64-hex `sha256` checksum while streaming
+  (fail-closed), and verify package name, strictly newer version code, and matching signing certificates
+  via `PackageManager.getPackageArchiveInfo` off the main thread before launching `ACTION_VIEW`.
 - User-facing release notes live in `app/src/main/assets/notices/WHATS_NEW.md` (with localized variants
   such as `WHATS_NEW.pt.md` and `WHATS_NEW.es.md`), separate from the technical `CHANGELOG.md`. The
   update dialog (`dialog_update_available.xml`) and *About → What's new* (`showWhatsNewDialog`, available

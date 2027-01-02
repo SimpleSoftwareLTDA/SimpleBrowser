@@ -45,6 +45,39 @@ interface ListFetcher {
 
     companion object {
         const val IO_BUFFER_BYTES = 32 * 1024
+        const val MAX_LIST_BYTES = 64L * 1024 * 1024
+    }
+}
+
+/** Wraps an [InputStream] and throws [IOException] as soon as more than [maxBytes] bytes are read. */
+internal class LimitedInputStream(
+    private val delegate: InputStream,
+    private val maxBytes: Long,
+    private val limitMessage: String = "stream exceeds $maxBytes bytes",
+) : InputStream() {
+    private var totalRead = 0L
+
+    override fun read(): Int {
+        val value = delegate.read()
+        if (value < 0) return -1
+        totalRead++
+        if (totalRead > maxBytes) throw IOException(limitMessage)
+        return value
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (len == 0) return 0
+        val remaining = maxBytes - totalRead
+        val toRead = if (remaining < len.toLong()) (remaining + 1L).toInt() else len
+        val count = delegate.read(b, off, toRead)
+        if (count < 0) return -1
+        totalRead += count
+        if (totalRead > maxBytes) throw IOException(limitMessage)
+        return count
+    }
+
+    override fun close() {
+        delegate.close()
     }
 }
 
@@ -84,7 +117,7 @@ class HttpListFetcher : ListFetcher {
         consume: (InputStream) -> Unit,
     ): ListFetcher.Result {
         val connection = try {
-            AppProxy.open(URL(url)) as? HttpURLConnection ?: throw IOException("not an http address: $url")
+            AppProxy.open(URL(url)) as? HttpURLConnection ?: throw IOException("not an http address")
         } catch (e: IllegalArgumentException) {
             throw IOException(e)
         }
@@ -98,9 +131,16 @@ class HttpListFetcher : ListFetcher {
             when (val code = connection.responseCode) {
                 HttpURLConnection.HTTP_NOT_MODIFIED -> return ListFetcher.Result.NotModified
                 HttpURLConnection.HTTP_OK -> {}
-                else -> throw IOException("HTTP $code for $url")
+                else -> throw IOException("HTTP $code")
             }
-            connection.inputStream.buffered(ListFetcher.IO_BUFFER_BYTES).use(consume)
+            if (connection.contentLengthLong > ListFetcher.MAX_LIST_BYTES) {
+                throw IOException("filter list exceeds ${ListFetcher.MAX_LIST_BYTES} bytes")
+            }
+            LimitedInputStream(
+                connection.inputStream,
+                ListFetcher.MAX_LIST_BYTES,
+                "filter list exceeds ${ListFetcher.MAX_LIST_BYTES} bytes",
+            ).buffered(ListFetcher.IO_BUFFER_BYTES).use(consume)
             return ListFetcher.Result.Downloaded(connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified"))
         } finally {
             activeConnections -= connection

@@ -18,6 +18,7 @@ import com.simplesoftware.browser.AppContext
 import com.simplesoftware.browser.Config
 import com.simplesoftware.browser.R
 import com.simplesoftware.browser.SimpleBrowser
+import com.simplesoftware.browser.activity.main.TabUiHost
 import com.simplesoftware.browser.model.HomePageLink
 import com.simplesoftware.browser.model.HostConfig
 import com.simplesoftware.browser.model.BrowserTab
@@ -1184,7 +1185,7 @@ class BrowserController : ActiveModel() {
             }
         }
 
-        override fun shouldOverrideUrlLoading(url: String): Boolean {
+        override fun shouldOverrideUrlLoading(url: String, hasGesture: Boolean, isMainFrame: Boolean): Boolean {
             if (HomePageUrl.isBuiltInHome(url, config)) {
                 val fromLiveWebPage = tab.isWebEngineCreated && !HomePageUrl.isBuiltInHomeUrl(tab.url)
                 showHome(tab, backToEngine = fromLiveWebPage, forwardToEngine = false)
@@ -1199,7 +1200,13 @@ class BrowserController : ActiveModel() {
                     return true
                 }
                 UrlRouter.UrlRoute.OPEN_INTENT_URI -> {
-                    sendUiEvent(BrowserUiEvent.OpenInExternalApp(url))
+                    if (!hasGesture) return true
+                    val intent = TabUiHost.parseSafeExternalIntent(url, AppContext.get()) ?: return true
+                    if (intent.resolveActivity(AppContext.get().packageManager) != null) {
+                        sendUiEvent(BrowserUiEvent.AskToOpenInExternalApp(url, intent))
+                    } else {
+                        sendUiEvent(BrowserUiEvent.NoAppToOpenUrl)
+                    }
                     return true
                 }
                 UrlRouter.UrlRoute.OPEN_IN_EXTERNAL_APP -> {}

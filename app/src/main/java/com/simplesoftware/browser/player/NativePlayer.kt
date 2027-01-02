@@ -17,12 +17,12 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import com.simplesoftware.browser.AppContext
+import com.simplesoftware.browser.net.ReferrerPolicy
 import com.simplesoftware.browser.utils.ExternalVideoPlayer
 import com.simplesoftware.browser.webengine.MediaState
 import com.simplesoftware.browser.webengine.PageVideo
@@ -110,8 +110,9 @@ class NativePlayer(
     val currentPositionSeconds: Double get() = (player?.currentPosition ?: 0L) / 1000.0
 
     /**
-     * Plays [video] from [startPosition] seconds; [cookies]: of the engine, asked for each address the video leads
-     * to, on any thread ([PlayerCookies]).
+     * Plays [video] from [startPosition] seconds; [cookies]: of the engine, asked on any thread through
+     * [AppProxyHttpDataSource] only when the initial video host matches [PageVideo.pageUrl]'s host and
+     * no `https` -> `http` downgrade occurred.
      * [ownFrameRate]: the app switches the mode of the display itself ([FrameRateSwitcher]), so the player does
      * not ask the surface for the frame rate (Media3 does it where the switch is seamless).
      * From the beginning ([startPosition] 0) it goes on from the position saved for this video, if there is one
@@ -131,14 +132,23 @@ class NativePlayer(
         lastSavedPositionMs = Long.MIN_VALUE
         lastSavedEnded = false
         val headers = ExternalVideoPlayer.headers(video, cookies = null)
-        val http = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(headers - USER_AGENT)
-        headers[USER_AGENT]?.let { http.setUserAgent(it) }
+        val userAgent = headers[USER_AGENT]
+        val defaultHeaders = headers.filterKeys {
+            !it.equals(USER_AGENT, ignoreCase = true) &&
+                !it.equals(COOKIE, ignoreCase = true) &&
+                !it.equals(REFERER, ignoreCase = true)
+        }
+        val refererSource = video.pageUrl?.takeIf { it.isNotBlank() }
+        val allowCookies = refererSource != null && ReferrerPolicy.isSameHost(video.url, refererSource)
+        val http = AppProxyHttpDataSource.Factory()
+            .setUserAgent(userAgent)
+            .setDefaultRequestProperties(defaultHeaders)
+            .setRefererSource(refererSource)
+            .setCookiesOf(if (allowCookies) cookies else null)
+            .setAllowCookies(allowCookies)
         val sources = DefaultDataSource.Factory(context, http)
         val player = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(
-                if (cookies != null) PlayerCookies.dataSourceFactory(sources, cookies) else sources))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(sources))
             .setLoadControl(createLoadControl(lowRam))
             //the player takes the audio focus (other apps pause) and pauses when the audio output goes away
             //(a Bluetooth headset disconnects, for example)
@@ -489,6 +499,8 @@ class NativePlayer(
 
     companion object {
         private const val USER_AGENT = "User-Agent"
+        private const val COOKIE = "Cookie"
+        private const val REFERER = "Referer"
         private const val SESSION_ID = "SimpleBrowserPlayer"
         private val nextSessionId = AtomicInteger()
 

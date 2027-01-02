@@ -13,10 +13,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.w3c.dom.Element
 import java.io.File
 import java.io.IOException
 import java.net.ServerSocket
 import java.net.URL
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
@@ -127,11 +129,46 @@ class UsageStatsTest {
 
     @Test
     fun theIdIsLeftOutOfBackups() {
-        for (name in listOf("backup_rules", "data_extraction_rules")) {
-            val xml = File("src/main/res/xml/$name.xml").readText()
-            val scopes = if (name == "backup_rules") 1 else 2
-            assertEquals(scopes, Regex("path=\"${UsageStats.PREFS_NAME}\\.xml\"").findAll(xml).count())
+        val sensitive = listOf(
+            "sharedpref" to "${UsageStats.PREFS_NAME}.xml",
+            "sharedpref" to "credentials.xml",
+            "database" to "main.db",
+            "root" to "app_webview"
+        )
+        val sections = listOf(
+            "backup_rules" to parseXml("src/main/res/xml/backup_rules.xml"),
+        ) + childElements(parseXml("src/main/res/xml/data_extraction_rules.xml"))
+            .filter { it.tagName == "cloud-backup" || it.tagName == "device-transfer" }
+            .map { "data_extraction_rules/${it.tagName}" to it }
+        assertEquals(3, sections.size)
+
+        for ((label, section) in sections) {
+            val entries = childElements(section)
+            val includes = entries.filter { it.tagName == "include" }
+            val excludes = entries.filter { it.tagName == "exclude" }
+            if (includes.isNotEmpty()) {
+                for ((domain, path) in sensitive) {
+                    val included = includes.any { it.matchesPath(domain, path) }
+                    val excluded = excludes.any { it.matchesPath(domain, path) }
+                    assertFalse("$label must not back up $domain:$path", included && !excluded)
+                }
+            } else {
+                val excluded = excludes.any { it.matchesPath("sharedpref", "${UsageStats.PREFS_NAME}.xml") }
+                assertTrue("$label must exclude sharedpref:${UsageStats.PREFS_NAME}.xml", excluded)
+            }
         }
+    }
+
+    private fun parseXml(path: String): Element =
+        DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(path)).documentElement
+
+    private fun childElements(parent: Element): List<Element> =
+        (0 until parent.childNodes.length).map { parent.childNodes.item(it) }.filterIsInstance<Element>()
+
+    private fun Element.matchesPath(domain: String, targetPath: String): Boolean {
+        if (getAttribute("domain") != domain) return false
+        val rulePath = getAttribute("path")
+        return rulePath.isEmpty() || rulePath == "." || rulePath == targetPath
     }
 
     @Test

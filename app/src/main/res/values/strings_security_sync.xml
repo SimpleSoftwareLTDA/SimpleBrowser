@@ -1,0 +1,8 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="sync_pair_confirm_title">Pair with TV?</string>
+    <!-- %1$s: TV name, %2$s: IP addresses, %3$d: port -->
+    <string name="sync_pair_confirm_message">Pair with %1$s at %2$s:%3$d?</string>
+    <!-- %1$s: TV name, %2$s: IP addresses, %3$d: port, %4$s: existing paired TV name -->
+    <string name="sync_pair_confirm_replace_message">Pair with %1$s at %2$s:%3$d?\n\nThis will replace your existing pairing with %4$s.</string>
+    <string name="sync_pair_confirm_button">Pair</string>
+</resources>

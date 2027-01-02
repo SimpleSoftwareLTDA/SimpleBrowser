@@ -23,6 +23,8 @@ import com.simplesoftware.browser.sync.SyncTab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -63,6 +65,11 @@ class PhoneSyncNavigator(
         /** The bookmarks of this phone changed */
         fun onBookmarksChanged()
         fun confirmForget(tv: PairedDevice, onConfirm: () -> Unit)
+        /**
+         * Asks the user to confirm pairing with the TV of [link]. If [replacingName] is non-null,
+         * pairing will replace the existing saved pairing with that name.
+         */
+        fun confirmPairing(link: SyncLink, replacingName: String?, onConfirm: () -> Unit, onCancel: () -> Unit)
         /** The pages of the tabs of the phone, and the index of the current one (-1 if none) */
         fun tabs(): Pair<List<SyncTab>, Int>
         /** Lets the user choose files; [onPicked] does not come if the user chose none */
@@ -114,6 +121,7 @@ class PhoneSyncNavigator(
         cancel()
         tvsJob?.cancel()
         tvsJob = null
+        tvsLoaded = false
         stack.clear()
         selection = null
     }
@@ -206,9 +214,11 @@ class PhoneSyncNavigator(
     }
 
     private var tvs: List<PairedDevice> = emptyList()
+    private var tvsLoaded = false
 
     private fun updateTvs(tvs: List<PairedDevice>) {
         this.tvs = tvs
+        this.tvsLoaded = true
         val index = stack.indexOfFirst { it is Screen.Tvs }
         if (index == -1) return
         stack[index] = Screen.Tvs(tvs.map { TvItem(it, statuses[it.pairingId] ?: TvStatus.CHECKING) })
@@ -242,26 +252,38 @@ class PhoneSyncNavigator(
         render()
     }
 
-    /** Pairs with the TV of the QR code; its screen opens when it is done, after [onPaired] */
+    /** Pairs with the TV of the QR code after user confirmation; its screen opens when done, after [onPaired] */
     fun pair(link: SyncLink, onPaired: () -> Unit) {
         if (stack.isEmpty()) start()
-        host.ensureLocalNetworkAccess {
-            work(context.getString(R.string.sync_pairing, link.tvName), null) {
-                val tv = try {
-                    client.pair(link)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "pairing failed", e)
-                    host.showMessage(context.getString(R.string.sync_pairing_failed))
-                    return@work
-                }
-                onPaired()
-                statuses[tv.pairingId] = TvStatus.FOUND
-                host.showMessage(context.getString(R.string.sync_paired, tv.name))
-                while (stack.size > 1) stack.removeAt(stack.lastIndex)
-                stack += Screen.Tv(tv)
-            }
+        scope.launch {
+            val currentTvs = if (tvsLoaded) tvs else devices.observe(PairedDevice.KIND_TV).first()
+            if (!isActive || stack.isEmpty()) return@launch
+            val replacingName = currentTvs.firstOrNull { it.peerId == link.tvId }?.name
+            host.confirmPairing(
+                link = link,
+                replacingName = replacingName,
+                onConfirm = {
+                    host.ensureLocalNetworkAccess {
+                        work(context.getString(R.string.sync_pairing, link.tvName), null) {
+                            val tv = try {
+                                client.pair(link)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "pairing failed", e)
+                                host.showMessage(context.getString(R.string.sync_pairing_failed))
+                                return@work
+                            }
+                            onPaired()
+                            statuses[tv.pairingId] = TvStatus.FOUND
+                            host.showMessage(context.getString(R.string.sync_paired, tv.name))
+                            while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                            stack += Screen.Tv(tv)
+                        }
+                    }
+                },
+                onCancel = {}
+            )
         }
     }
 

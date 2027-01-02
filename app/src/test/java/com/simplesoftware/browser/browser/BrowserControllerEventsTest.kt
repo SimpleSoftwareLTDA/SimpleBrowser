@@ -645,10 +645,44 @@ class BrowserControllerEventsTest {
         assertTrue(events.isEmpty())
 
         assertTrue(tab.callback.shouldOverrideUrlLoading("intent://scan/#Intent;end"))
-        assertEquals(BrowserUiEvent.OpenInExternalApp("intent://scan/#Intent;end"), events.last())
+        assertEquals(BrowserUiEvent.NoAppToOpenUrl, events.last())
 
         assertTrue(tab.callback.shouldOverrideUrlLoading("unknown-scheme://x"))
         assertEquals(BrowserUiEvent.NoAppToOpenUrl, events.last())
+    }
+
+    @Test
+    fun intentUrlsRequireUserGestureAndAskConfirmation() {
+        val component = android.content.ComponentName("com.other.scanner", "com.other.scanner.Main")
+        val pm = shadowOf(context.packageManager)
+        pm.addActivityIfNotPresent(component)
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_VIEW).apply {
+            addCategory(android.content.Intent.CATEGORY_DEFAULT)
+            addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+            addDataScheme("https")
+        }
+        pm.addIntentFilterForActivity(component, filter)
+
+        val tab = open("https://a.com/")
+        events.clear()
+        val intentUrl = "intent://other.example/path#Intent;scheme=https;action=android.intent.action.VIEW;component=com.other.scanner/.Secret;end"
+
+        // Without gesture: silently blocked
+        assertTrue(tab.callback.shouldOverrideUrlLoading(intentUrl, hasGesture = false, isMainFrame = true))
+        assertTrue(events.isEmpty())
+
+        // Malformed or own-package intent with gesture: silently blocked
+        assertTrue(tab.callback.shouldOverrideUrlLoading("intent://example.com/#Intent;launchFlags=zz;end", hasGesture = true))
+        assertTrue(tab.callback.shouldOverrideUrlLoading("intent://example.com/#Intent;scheme=https;package=${context.packageName};end", hasGesture = true))
+        assertTrue(events.isEmpty())
+
+        // Valid external intent with gesture: asks confirmation with sanitized intent
+        assertTrue(tab.callback.shouldOverrideUrlLoading(intentUrl, hasGesture = true, isMainFrame = true))
+        val event = events.single() as BrowserUiEvent.AskToOpenInExternalApp
+        assertEquals(intentUrl, event.url)
+        assertNull(event.intent.component)
+        assertNull(event.intent.selector)
+        assertTrue(event.intent.hasCategory(android.content.Intent.CATEGORY_BROWSABLE))
     }
 
     @Test

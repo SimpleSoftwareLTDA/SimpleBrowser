@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.simplesoftware.browser.BuildConfig
 import java.io.File
 import java.io.IOException
 
@@ -64,7 +65,11 @@ object DownloadFiles {
                 Kind.DOCUMENT -> DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(filepath))
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Can not delete $filepath", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Can not delete $filepath", e)
+            } else {
+                Log.w(TAG, "Can not delete download file (${e.javaClass.simpleName})")
+            }
         }
     }
 
@@ -93,7 +98,11 @@ object DownloadFiles {
             context.contentResolver.update(Uri.parse(filepath),
                 ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         } catch (e: Exception) {
-            Log.e(TAG, "Can not publish $filepath", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "Can not publish $filepath", e)
+            } else {
+                Log.e(TAG, "Can not publish download file (${e.javaClass.simpleName})")
+            }
         }
     }
 }

@@ -19,8 +19,10 @@ class SyncSettings(private val context: Context, private val prefs: SharedPrefer
     }
 
     val deviceId: String
-        get() = prefs.getString(DEVICE_ID_KEY, null) ?: SyncCrypto.randomId().also {
-            prefs.edit().putString(DEVICE_ID_KEY, it).apply()
+        get() = prefs.getString(DEVICE_ID_KEY, null) ?: synchronized(this) {
+            prefs.getString(DEVICE_ID_KEY, null) ?: SyncCrypto.randomId().also {
+                prefs.edit().putString(DEVICE_ID_KEY, it).apply()
+            }
         }
 
     /** The name the user gave the device, else its model */

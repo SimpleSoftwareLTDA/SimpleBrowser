@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,15 +22,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.EOFException
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Semaphore
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * The server of a TV: paired phones connect to it to open tabs and to send bookmarks and files, a new phone pairs
@@ -51,12 +53,16 @@ class SyncServer(
     /** Advertises the server in the network (none in tests) */
     private val discovery: SyncDiscovery? = null,
     /** The thread of [Host]: the main one; tests use their own, so they do not set Dispatchers.Main */
-    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    /** Overall deadline for accept() + handshake + initial DeviceInfo exchange; overridable in tests */
+    private val handshakeTimeoutMs: Int = HANDSHAKE_TIMEOUT
 ) {
     companion object {
         private const val TAG = "SyncServer"
-        private const val MAX_CONCURRENT_SESSIONS = 4
-        private const val HANDSHAKE_TIMEOUT = 15_000
+        internal const val MAX_CONCURRENT_SESSIONS = 4
+        internal const val MAX_SESSIONS_PER_ADDRESS = 2
+        internal const val MAX_UNAUTH_SESSIONS = 2
+        internal const val HANDSHAKE_TIMEOUT = 15_000
         /** A phone keeps its session while its sync page is open */
         private const val IDLE_TIMEOUT = 120_000
         /** How long the download of a file that came whole may take to be saved */
@@ -95,13 +101,54 @@ class SyncServer(
         suspend fun awaitSaved(): String
     }
 
+    private class SessionEntry(
+        val address: String?,
+        @Volatile var pairingId: String? = null,
+        var authenticated: Boolean = false
+    )
+
+    private class DeadlineInputStream(
+        private val socket: Socket,
+        @Volatile private var deadlineNanos: Long?
+    ) : InputStream() {
+        private val raw = socket.getInputStream()
+
+        fun clearDeadline() {
+            deadlineNanos = null
+        }
+
+        private fun applyRemaining() {
+            val deadline = deadlineNanos ?: return
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            if (remainingMs <= 0L) throw SocketTimeoutException("handshake deadline exceeded")
+            socket.soTimeout = remainingMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
+
+        override fun read(): Int {
+            applyRemaining()
+            return raw.read()
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            applyRemaining()
+            return raw.read(b, off, len)
+        }
+
+        override fun available(): Int = raw.available()
+
+        override fun close() = raw.close()
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
-    private val sessionDispatcher = Dispatchers.IO.limitedParallelism(MAX_CONCURRENT_SESSIONS)
-    private val sessionSlots = Semaphore(MAX_CONCURRENT_SESSIONS)
+    private val sessionExecutor = Executors.newFixedThreadPool(MAX_CONCURRENT_SESSIONS) { runnable ->
+        Thread(runnable, "SyncServer-session").apply { isDaemon = true }
+    }
+    private val sessionDispatcher = sessionExecutor.asCoroutineDispatcher()
+    private val sessionsLock = Any()
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     /** The connections of the sessions: cancelling a coroutine does not end a blocked read, closing its socket does */
-    private val sessionSockets: MutableSet<Socket> = Collections.newSetFromMap(ConcurrentHashMap())
+    private val sessions = ConcurrentHashMap<Socket, SessionEntry>()
     @Volatile
     private var destroyed = false
 
@@ -132,22 +179,19 @@ class SyncServer(
                     } catch (e: IOException) {
                         break
                     }
-                    if (!sessionSlots.tryAcquire()) {
-                        Log.w(TAG, "rejecting connection: max concurrent sessions ($MAX_CONCURRENT_SESSIONS) reached")
+                    val entry = tryAdmit(client)
+                    if (entry == null) {
                         try {
                             client.close()
                         } catch (e: IOException) {
                         }
                         continue
                     }
-                    sessionSockets += client
-                    //destroy() may have closed the sessions before this one was added
-                    if (destroyed) closeSessions()
+                    val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(handshakeTimeoutMs.toLong())
                     try {
-                        scope.launch(sessionDispatcher) { handle(client) }
+                        scope.launch(sessionDispatcher) { handle(client, entry, deadlineNanos) }
                     } catch (e: Exception) {
-                        sessionSockets -= client
-                        sessionSlots.release()
+                        removeSession(client)
                         try {
                             client.close()
                         } catch (io: IOException) {
@@ -155,6 +199,32 @@ class SyncServer(
                     }
                 }
             }
+        }
+    }
+
+    private fun tryAdmit(client: Socket): SessionEntry? {
+        val address = client.inetAddress?.hostAddress
+        synchronized(sessionsLock) {
+            if (destroyed) return null
+            if (sessions.size >= MAX_CONCURRENT_SESSIONS) {
+                Log.w(TAG, "rejecting connection: max concurrent sessions ($MAX_CONCURRENT_SESSIONS) reached")
+                return null
+            }
+            if (address != null && sessions.values.count { it.address == address } >= MAX_SESSIONS_PER_ADDRESS) {
+                Log.w(TAG, "rejecting connection: max sessions per address ($MAX_SESSIONS_PER_ADDRESS) reached")
+                return null
+            }
+            if (sessions.values.count { !it.authenticated } >= MAX_UNAUTH_SESSIONS) {
+                Log.w(TAG, "rejecting connection: max unauthenticated sessions ($MAX_UNAUTH_SESSIONS) reached")
+                return null
+            }
+            return SessionEntry(address = address).also { sessions[client] = it }
+        }
+    }
+
+    private fun removeSession(socket: Socket) {
+        synchronized(sessionsLock) {
+            sessions.remove(socket)
         }
     }
 
@@ -167,22 +237,37 @@ class SyncServer(
         } catch (e: IOException) {
         }
         serverSocket = null
+        closeSessions()
         updatePairingLink()
+    }
+
+    /** Ends any open session belonging to [pairingId] */
+    fun closePairing(pairingId: String) {
+        for ((socket, entry) in sessions.entries) {
+            if (entry.pairingId == pairingId) {
+                try {
+                    socket.close()
+                } catch (e: IOException) {
+                }
+            }
+        }
     }
 
     /** Ends the sessions too */
     fun destroy() {
-        destroyed = true
+        synchronized(sessionsLock) {
+            destroyed = true
+        }
         stop()
         scope.cancel()
         closeSessions()
+        sessionDispatcher.close()
+        sessionExecutor.shutdownNow()
     }
 
     private fun closeSessions() {
-        //the iterator of a concurrent set is safe while sessions remove their sockets (a copy made with
-        //toList() is not: it reads the size first, then fails when a socket is gone before it is taken)
-        for (socket in sessionSockets) {
-            sessionSockets -= socket
+        //the iterator of a concurrent map is safe while sessions remove their sockets
+        for (socket in sessions.keys) {
             try {
                 socket.close()
             } catch (e: IOException) {
@@ -224,13 +309,13 @@ class SyncServer(
         return null
     }
 
-    private suspend fun handle(socket: Socket) {
-        val address = socket.inetAddress?.hostAddress
+    private suspend fun handle(socket: Socket, entry: SessionEntry, handshakeDeadlineNanos: Long) {
+        val address = entry.address
         try {
             socket.use {
-                socket.soTimeout = HANDSHAKE_TIMEOUT
+                socket.soTimeout = handshakeTimeoutMs
                 socket.tcpNoDelay = true
-                session(socket)
+                session(socket, entry, handshakeDeadlineNanos)
             }
         } catch (e: SyncException) {
             Log.w(TAG, "session of $address: ${e.code}")
@@ -241,32 +326,42 @@ class SyncServer(
         } catch (e: IOException) {
             //after destroy() it is the closed socket
             if (!destroyed) Log.w(TAG, "session of $address", e)
+        } catch (e: OutOfMemoryError) {
+            //primary defense is the 4 KB pre-auth cap and chunked frame reads; close cleanly if still exhausted
+            Log.e(TAG, "session of $address out of memory")
         } catch (e: Exception) {
             //any device of the network can open a session: nothing it sends may stop the app
             Log.e(TAG, "session of $address", e)
         } finally {
-            sessionSockets -= socket
-            sessionSlots.release()
+            removeSession(socket)
         }
     }
 
-    private suspend fun session(socket: Socket) {
+    private suspend fun session(socket: Socket, entry: SessionEntry, handshakeDeadlineNanos: Long) {
         val repo = data().pairedDevices
         //the secret is read once: pairing with it ends it
         val secret = pairingSecret
-        val accepted = SyncChannel.accept(socket.getInputStream(), socket.getOutputStream()) { pairingId ->
+        val handshakeIn = DeadlineInputStream(socket, handshakeDeadlineNanos)
+        val accepted = SyncChannel.accept(handshakeIn, socket.getOutputStream()) { pairingId ->
             if (pairingId == null) secret else {
                 repo.findByPairingId(pairingId)?.takeIf { it.kind == PairedDevice.KIND_PHONE }?.let(repo::keyOf)
             }
         }
+        if (accepted.pairingId != null) {
+            entry.pairingId = accepted.pairingId
+        }
         val channel = accepted.channel
         val phone = DeviceInfo.fromJson(channel.receive())
+        synchronized(sessionsLock) {
+            entry.authenticated = true
+        }
         var device: PairedDevice
         val reply: DeviceInfo
         if (accepted.pairingId == null) {
             if (pairingSecret !== secret) throw SyncException(SyncChannel.PAIRING_CLOSED)
             val pairing = NewPairing(SyncCrypto.randomId(), SyncCrypto.randomBytes(SyncCrypto.KEY_SIZE))
             device = repo.add(pairing.id, phone.id, PairedDevice.KIND_PHONE, phone.name, pairing.key)
+            entry.pairingId = device.pairingId
             reply = DeviceInfo(settings.deviceId, settings.deviceName, appVersion, SyncRequests.TV_CAPABILITIES, pairing)
         } else {
             device = repo.findByPairingId(accepted.pairingId) ?: throw SyncException(SyncChannel.UNKNOWN_PAIRING)
@@ -282,11 +377,16 @@ class SyncServer(
             }
         }
 
+        handshakeIn.clearDeadline()
         socket.soTimeout = IDLE_TIMEOUT
         while (true) {
             val request = channel.receive()
             val id = request.optLong("id")
             val type = request.optString("type")
+            if (repo.findByPairingId(device.pairingId) == null) {
+                channel.send(SyncRequests.error(SyncChannel.UNKNOWN_PAIRING).put("re", id))
+                return
+            }
             if (type == SyncRequests.SEND_FILE) {
                 receiveFile(socket, channel, device, id, request)
                 continue

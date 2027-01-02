@@ -84,5 +84,11 @@ class TabUiHostExternalAppTest {
         TabUiHost.openInExternalApp(activity, "intent://example.com/#Intent;scheme=https;end")
 
         assertNull(shadowOf(activity).nextStartedActivity)
+        assertNull(
+            TabUiHost.parseSafeExternalIntent(
+                "intent://example.com/#Intent;scheme=https;package=${activity.packageName};end",
+                activity,
+            )
+        )
     }
 }

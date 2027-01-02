@@ -3,12 +3,15 @@ package com.simplesoftware.browser.service.downloads
 import com.simplesoftware.browser.model.Download
 import com.simplesoftware.browser.net.AppProxy
 import com.simplesoftware.browser.net.ProxySettings
+import com.simplesoftware.browser.net.ReferrerPolicy
 import com.simplesoftware.browser.utils.DownloadUtils
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLConnection
 
 /** What the response to a request of the bytes of a file from an offset means for the part already there */
 enum class RangeDecision {
@@ -97,9 +100,18 @@ object HttpDownloads {
         retryDelay: Long = RETRY_DELAY,
         proxy: ProxySettings? = null,
         shouldStop: () -> Boolean = { false },
+    ): HttpResponse = openWith(download, offset, retryDelay, proxy, shouldStop) { url, p -> AppProxy.open(url, p) }
+
+    internal fun openWith(
+        download: Download,
+        offset: Long,
+        retryDelay: Long = RETRY_DELAY,
+        proxy: ProxySettings? = null,
+        shouldStop: () -> Boolean = { false },
+        opener: (URL, ProxySettings?) -> URLConnection,
     ): HttpResponse {
         if (offset > 0 && ifRangeValidator(download.etag, download.lastModified) != null) {
-            val connection = connect(download, offset, retryDelay, proxy, shouldStop)
+            val connection = connect(download, offset, retryDelay, proxy, shouldStop, opener)
             val code = connection.responseCode
             val contentRange = connection.getHeaderField("Content-Range")
             val decision = decideRange(code, offset, contentRangeStart(contentRange), download.size)
@@ -133,7 +145,7 @@ object HttpDownloads {
                 }
             }
         }
-        val connection = connect(download, 0, retryDelay, proxy, shouldStop)
+        val connection = connect(download, 0, retryDelay, proxy, shouldStop, opener)
         val code = connection.responseCode
         if (code != HttpURLConnection.HTTP_OK) {
             connection.disconnect()
@@ -160,13 +172,32 @@ object HttpDownloads {
         retryDelay: Long,
         proxy: ProxySettings?,
         shouldStop: () -> Boolean,
+        opener: (URL, ProxySettings?) -> URLConnection,
     ): HttpURLConnection {
         var url = URL(download.url)
-        val siteHost = url.host
+        val siteScheme = url.protocol.lowercase()
+        if (siteScheme != "http" && siteScheme != "https") {
+            throw IOException("Unsupported URL scheme")
+        }
+        val siteHost = url.host.lowercase()
+        val refererIsHttps = download.refererHeader?.trim()?.startsWith("https://", ignoreCase = true) == true
+        var downgraded = refererIsHttps && siteScheme == "http"
         var redirects = 0
         var retries = 0
         while (true) {
-            val connection = (AppProxy.open(url, proxy) as HttpURLConnection).apply {
+            val currentScheme = url.protocol.lowercase()
+            if (currentScheme != "http" && currentScheme != "https") {
+                throw IOException("Unsupported URL scheme")
+            }
+            if (siteScheme == "https" && currentScheme == "http") {
+                downgraded = true
+            }
+            val referer = if (downgraded) null
+                else ReferrerPolicy.strictOriginWhenCrossOrigin(download.refererHeader, url.toString())
+            val sendCookies = url.host.equals(siteHost, ignoreCase = true) &&
+                !downgraded &&
+                !(siteScheme == "https" && url.protocol.equals("http", ignoreCase = true))
+            val connection = (opener(url, proxy) as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 readTimeout = 10000
                 connectTimeout = 20000
@@ -175,8 +206,8 @@ object HttpDownloads {
                 setRequestProperty("Accept-Encoding", "identity")
                 download.userAgentString?.let { setRequestProperty("User-Agent", it) }
                 download.mimeType?.takeIf { it != "application/octet-stream" }?.let { setRequestProperty("Accept", it) }
-                download.refererHeader?.takeIf { it.isNotEmpty() }?.let { setRequestProperty("Referer", it) }
-                if (url.host == siteHost) download.cookies?.let { setRequestProperty("Cookie", it) }
+                referer?.let { setRequestProperty("Referer", it) }
+                if (sendCookies) download.cookies?.let { setRequestProperty("Cookie", it) }
                 if (offset > 0) {
                     setRequestProperty("Range", "bytes=$offset-")
                     ifRangeValidator(download.etag, download.lastModified)?.let { setRequestProperty("If-Range", it) }
@@ -188,7 +219,13 @@ object HttpDownloads {
                 code in 300..399 && code != HttpURLConnection.HTTP_NOT_MODIFIED && location != null -> {
                     connection.disconnect()
                     if (++redirects > MAX_REDIRECTS) throw HttpException(code)
-                    url = URL(url, location)
+                    val nextUrl = URL(url, location)
+                    val nextScheme = nextUrl.protocol.lowercase()
+                    if (nextScheme != "http" && nextScheme != "https") throw HttpException(code)
+                    if (currentScheme == "https" && nextScheme == "http") {
+                        downgraded = true
+                    }
+                    url = nextUrl
                 }
                 code == HttpURLConnection.HTTP_UNAVAILABLE || code == HttpURLConnection.HTTP_GATEWAY_TIMEOUT -> {
                     connection.disconnect()
@@ -212,13 +249,22 @@ object HttpDownloads {
         download.resumable = download.size > 0 &&
             (partial || connection.getHeaderField("Accept-Ranges")?.trim().equals("bytes", ignoreCase = true))
         val contentType = connection.getHeaderField("Content-Type")
+        val normalizedContentType = contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
+        if (download.mimeType == null && normalizedContentType != null) {
+            download.mimeType = normalizedContentType
+        } else if (normalizedContentType.equals(DownloadUtils.APK_MIME_TYPE, ignoreCase = true)) {
+            download.mimeType = DownloadUtils.APK_MIME_TYPE
+        }
         if (whole) {
             connection.getHeaderField("Content-Disposition")?.let {
                 download.filename = DownloadUtils.safeFileName(DownloadUtils.guessFileName(download.url, it, contentType))
             }
-        }
-        if (download.mimeType == null && contentType != null) {
-            download.mimeType = contentType.substringBefore(';').trim()
+            val effectiveMime = normalizedContentType ?: download.mimeType
+            if (effectiveMime.equals(DownloadUtils.APK_MIME_TYPE, ignoreCase = true)) {
+                download.filename = DownloadUtils.safeFileName(
+                    DownloadUtils.ensureApkExtension(DownloadUtils.safeFileName(download.filename), effectiveMime)
+                )
+            }
         }
     }
 }

@@ -30,6 +30,8 @@ object DownloadCommands {
     const val KEY_FOLDER = "folder"
     /** Open the installer when the download completes */
     const val KEY_INSTALL = "install"
+    /** Whether the download was initiated from incognito mode (omit MediaStore URI metadata) */
+    const val KEY_INCOGNITO = "incognito"
     /**
      * The read end of a pipe with the contents of the file, for blob downloads.
      */

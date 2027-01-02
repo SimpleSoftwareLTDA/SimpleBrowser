@@ -90,14 +90,30 @@ class MainActivityIntentTest {
     }
 
     @Test
-    fun aWebAddressOfAnotherAppStillOpensInTheSameTab() {
+    fun untrustedSameTabExtraOpensInANewTab() {
         start("https://bank.example/")
         await { loadedUrls.isNotEmpty() }
 
         activity.newIntent(intent("HTTP://other.example/"))
-        await { loadedUrls.size == 2 }
+        await { controller.tabsStates.size == 2 && loadedUrls.isNotEmpty() }
 
         assertEquals("HTTP://other.example/", loadedUrls.last())
+        assertEquals(2, controller.tabsStates.size)
+        assertEquals("https://bank.example/", controller.tabsStates[0].url)
+    }
+
+    @Test
+    fun signedInternalSameTabIntentReusesTheCurrentTab() {
+        start("https://bank.example/")
+        await { loadedUrls.isNotEmpty() }
+
+        val internalIntent = MainActivity.markOpenInSameTab(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://other.example/"))
+        )
+        activity.newIntent(internalIntent)
+        await { loadedUrls.size == 2 }
+
+        assertEquals("https://other.example/", loadedUrls.last())
         assertEquals(1, controller.tabsStates.size)
     }
 
