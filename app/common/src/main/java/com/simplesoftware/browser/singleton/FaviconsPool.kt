@@ -384,6 +384,9 @@ object FaviconsPool {
         return faviconFileName
     }
 
+    /** Size and date are read once: sorting would read them on every comparison, and they may change meanwhile */
+    private class DiskIcon(val file: File, val bytes: Long, val modifiedMs: Long)
+
     /** Evicts stale temp files and oldest PNG favicons when the disk cache exceeds size or file count caps. */
     fun trimDiskCache(
         dir: File = File(favIconsDir()),
@@ -397,7 +400,7 @@ object FaviconsPool {
         val fileCap = maxFiles ?: maxDiskCacheFiles(lowRam)
         val files = dir.listFiles() ?: return 0
         var removed = 0
-        val icons = ArrayList<File>(files.size)
+        val icons = ArrayList<DiskIcon>(files.size)
         var totalBytes = 0L
         for (file in files) {
             if (!file.isFile) continue
@@ -408,19 +411,19 @@ object FaviconsPool {
                     }
                 }
                 file.name.endsWith(".png") -> {
-                    icons += file
-                    totalBytes += file.length()
+                    val icon = DiskIcon(file, file.length(), file.lastModified())
+                    icons += icon
+                    totalBytes += icon.bytes
                 }
             }
         }
         if (totalBytes <= byteCap && icons.size <= fileCap) return removed
-        icons.sortBy { it.lastModified() }
+        icons.sortBy { it.modifiedMs }
         var remaining = icons.size
-        for (file in icons) {
+        for (icon in icons) {
             if (totalBytes <= byteCap && remaining <= fileCap) break
-            val len = file.length()
-            if (file.delete()) {
-                totalBytes -= len
+            if (icon.file.delete()) {
+                totalBytes -= icon.bytes
                 remaining--
                 removed++
             }
