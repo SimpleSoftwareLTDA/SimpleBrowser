@@ -620,6 +620,10 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
     }
 
     companion object {
+        /** From version 139 WebView shrinks the visual viewport by the insets of the keyboard it gets */
+        internal fun handlesKeyboardInsets(webViewVersion: String?): Boolean =
+            (webViewVersion?.substringBefore('.')?.toIntOrNull() ?: 0) >= 139
+
         init {
             WebEngineFactory.registerProvider(WebEngineProvider("WebView", object : WebEngineProviderCallback {
                 override suspend fun initialize(context: Context, webViewContainer: ViewGroup) {
@@ -648,6 +652,9 @@ class WebViewWebEngine(val tab: BrowserTab) : WebEngine, VirtualCursorSupport, S
                     val webViewPackage = WebViewCompat.getCurrentWebViewPackage(AppContext.get())
                     return (webViewPackage?.packageName ?: "unknown") + ":" + (webViewPackage?.versionName ?: "unknown")
                 }
+
+                override fun handlesKeyboardInsets(): Boolean = handlesKeyboardInsets(
+                    WebViewCompat.getCurrentWebViewPackage(AppContext.get())?.versionName)
 
                 override fun supportsIncognito(): Boolean = WebViewProfiles.isSupported
 

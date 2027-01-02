@@ -150,6 +150,22 @@
                 }
             }, 100);
         }, true);
+
+        // The keyboard covers the bottom of the page: a field focused by the page itself can be behind it
+        if (window.visualViewport) {
+            var lastViewportHeight = window.visualViewport.height;
+            window.visualViewport.addEventListener("resize", function() {
+                var viewport = window.visualViewport;
+                var shrunk = viewport.height < lastViewportHeight;
+                lastViewportHeight = viewport.height;
+                if (!shrunk || viewport.height >= window.innerHeight - 1) return;
+                var field = deepActiveElement();
+                if (!isEditableElement(field) || !field.scrollIntoView) return;
+                if (field.getBoundingClientRect().bottom > viewport.offsetTop + viewport.height) {
+                    field.scrollIntoView({block: "nearest"});
+                }
+            });
+        }
     }
 
     // Embedded video iframes: let the player go fullscreen. A player inside an iframe can only enter fullscreen

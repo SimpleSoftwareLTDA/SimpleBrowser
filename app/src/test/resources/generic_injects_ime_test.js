@@ -60,7 +60,18 @@ const document = {
     },
 };
 
+const viewportListeners = [];
+const visualViewport = {
+    height: 540,
+    offsetTop: 0,
+    addEventListener(type, fn) {
+        if (type === "resize") viewportListeners.push(fn);
+    },
+};
+
 const windowObj = {
+    innerHeight: 540,
+    visualViewport,
     addEventListener() {},
     SimpleBrowser: {
         requestSoftInput() {
@@ -157,5 +168,31 @@ document.activeElement = nonEditable;
 dispatch("focusout", ceTrue, { relatedTarget: nonEditable });
 flushTimers();
 assert.strictEqual(blurred, 1, "moving to non-editable must blur");
+
+// 5. The keyboard covers a field that the page focused itself
+function resizeViewport(height) {
+    visualViewport.height = height;
+    for (const fn of viewportListeners) fn();
+}
+function focusField(bottom, opts) {
+    const field = makeElement("div", opts || { attrs: { contenteditable: "true" } });
+    field.scrolls = 0;
+    field.getBoundingClientRect = () => ({ bottom });
+    field.scrollIntoView = () => field.scrolls++;
+    document.activeElement = field;
+    return field;
+}
+const covered = focusField(520);
+resizeViewport(308);
+assert.strictEqual(covered.scrolls, 1, "a field behind the keyboard must be scrolled into view");
+resizeViewport(540);
+assert.strictEqual(covered.scrolls, 1, "closing the keyboard must not scroll");
+const inView = focusField(100);
+resizeViewport(308);
+assert.strictEqual(inView.scrolls, 0, "a visible field must not be scrolled");
+resizeViewport(540);
+const notField = focusField(520, {});
+resizeViewport(308);
+assert.strictEqual(notField.scrolls, 0, "only editable elements are scrolled");
 
 console.log("OK generic_injects IME detection");
