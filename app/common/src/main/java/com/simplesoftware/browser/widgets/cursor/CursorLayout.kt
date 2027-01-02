@@ -4,12 +4,14 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import androidx.annotation.VisibleForTesting
 import androidx.core.view.ViewCompat
 import androidx.core.view.ViewConfigurationCompat
 import androidx.core.view.WindowInsetsCompat
@@ -22,6 +24,11 @@ import com.simplesoftware.browser.utils.DPADNavigationEventsAdapter
  */
 class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null):
     FrameLayout(context, attrs), PointerTarget {
+    private companion object {
+        /** How long a requested keyboard may take to come up; the keys are left to it meanwhile */
+        const val IME_SHOW_TIMEOUT_MS = 1_500L
+    }
+
     var cursorEnabled: Boolean
         get() = !willNotDraw()
         set(value) {
@@ -32,10 +39,14 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
         }
     lateinit var cursorDrawerDelegate: CursorDrawerDelegate
     private var isSoftInputRequested = false
+    private var softInputRequestTime = 0L
     private val visibleDisplayFrame = Rect()
+    @VisibleForTesting
+    var rootInsetsProvider: () -> WindowInsetsCompat? = { ViewCompat.getRootWindowInsets(rootView) }
 
     fun notifySoftInputRequested() {
         isSoftInputRequested = true
+        softInputRequestTime = SystemClock.uptimeMillis()
     }
 
     fun notifySoftInputBlurred() {
@@ -43,15 +54,24 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
     }
 
     private fun isSoftwareKeyboardVisible(): Boolean {
+        val insets = rootInsetsProvider()
+        val imeVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
         if (isSoftInputRequested) {
-            return true
+            if (imeVisible) return true
+            //before Android 11 the insets do not tell reliably that the keyboard is hidden
+            if (insets == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+            //not up yet
+            if (SystemClock.uptimeMillis() - softInputRequestTime < IME_SHOW_TIMEOUT_MS) return true
+            //closed (or never opened): the keyboard takes Back and every key while it is up, so this view
+            //is not told, and the page keeps the focus
+            notifySoftInputBlurred()
+            return false
         }
         if (!isAttachedToWindow) {
             return false
         }
-        val insets = ViewCompat.getRootWindowInsets(rootView)
         if (insets != null) {
-            if (insets.isVisible(WindowInsetsCompat.Type.ime())) {
+            if (imeVisible) {
                 return true
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -103,7 +123,7 @@ class CursorLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
         }
 
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            isSoftInputRequested = false
+            notifySoftInputBlurred()
         }
 
         if (willNotDraw()) return super.dispatchKeyEvent(event)

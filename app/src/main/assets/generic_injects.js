@@ -90,7 +90,7 @@
         var lastFocusInTime = 0;
 
         function isEditableElement(el) {
-            if (!el) return false;
+            if (!el || el.disabled || el.readOnly) return false;
             var tag = el.tagName ? el.tagName.toUpperCase() : "";
             if (tag === "INPUT") {
                 var type = (el.type || "").toLowerCase();
@@ -104,7 +104,7 @@
                 var contentEditable = el.getAttribute("contenteditable");
                 if (contentEditable !== null && contentEditable !== undefined) {
                     var lowered = String(contentEditable).toLowerCase();
-                    if (lowered === "" || lowered === "true") return true;
+                    if (lowered === "" || lowered === "true" || lowered === "plaintext-only") return true;
                 }
             }
             return false;
