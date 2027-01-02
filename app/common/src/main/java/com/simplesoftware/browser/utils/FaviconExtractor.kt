@@ -18,6 +18,8 @@ class FaviconExtractor {
         const val DEFAULT_ICON_SRC = "/favicon.ico"
         const val DEFAULT_ICON_TYPE = "image/x-icon"
         const val MAX_HTML_HEADER_CHARS = 256 * 1024
+        const val MAX_MANIFEST_CHARS = 256 * 1024
+        const val MAX_TAG_CHARS = 16 * 1024
         /** The size of an apple-touch-icon that tells none (what iOS asks for) */
         const val APPLE_TOUCH_ICON_SIZE = 180
         const val TIMEOUT_MS = 10_000
@@ -77,15 +79,176 @@ class FaviconExtractor {
         private fun decodeEntities(value: String) = if (value.contains('&')) {
             value.replace("&amp;", "&").replace("&#38;", "&").replace("&quot;", "\"")
         } else value
+
+        private fun isAsciiAlphaNum(c: Char): Boolean =
+            c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9'
+
+        private fun isAttrNameTerminator(c: Char): Boolean =
+            c.isWhitespace() || c == '=' || c == '/' || c == '>' || c == '"' || c == '\''
+
+        private fun isUnquotedValueTerminator(c: Char): Boolean =
+            c.isWhitespace() || c == '"' || c == '\'' || c == '>'
+
+        private fun nameEqualsIgnoreCase(source: String, start: Int, end: Int, targetLower: String): Boolean {
+            if (end - start != targetLower.length) return false
+            for (k in targetLower.indices) {
+                val c = source[start + k]
+                val lower = if (c in 'A'..'Z') (c.code + 32).toChar() else c
+                if (lower != targetLower[k]) return false
+            }
+            return true
+        }
+
+        /**
+         * Linear O(n) scanner for `<link ...>` tags in an HTML head fragment.
+         * Skips `<!-- ... -->` comments, stops at `</head>` or `<body>`, handles quoted and unquoted
+         * attribute values, and discards tags exceeding [MAX_TAG_CHARS].
+         */
+        internal fun scanHeadLinks(
+            html: String,
+            onLink: (rel: String?, href: String?, sizes: String?, type: String?) -> Unit,
+        ) {
+            val n = html.length
+            var i = 0
+            while (i < n) {
+                val lt = html.indexOf('<', i)
+                if (lt < 0) break
+                i = lt + 1
+                if (i >= n) break
+                if (html[i] == '!' && i + 2 < n && html[i + 1] == '-' && html[i + 2] == '-') {
+                    val end = html.indexOf("-->", i + 3)
+                    i = if (end < 0) n else end + 3
+                    continue
+                }
+                while (i < n && html[i].isWhitespace()) i++
+                if (i >= n) break
+                if (html[i] == '/') {
+                    i++
+                    while (i < n && html[i].isWhitespace()) i++
+                    val nameStart = i
+                    while (i < n && isAsciiAlphaNum(html[i])) i++
+                    if (nameEqualsIgnoreCase(html, nameStart, i, "head") &&
+                        (i == n || html[i].isWhitespace() || html[i] == '>')) {
+                        return
+                    }
+                    continue
+                }
+                val nameStart = i
+                while (i < n && isAsciiAlphaNum(html[i])) i++
+                val nameEnd = i
+                if (nameEnd == nameStart) continue
+                val isTagBoundary = nameEnd == n || html[nameEnd].isWhitespace() ||
+                    html[nameEnd] == '>' || html[nameEnd] == '/'
+                if (!isTagBoundary) continue
+                if (nameEqualsIgnoreCase(html, nameStart, nameEnd, "body")) {
+                    return
+                }
+                if (!nameEqualsIgnoreCase(html, nameStart, nameEnd, "link")) {
+                    continue
+                }
+
+                val tagLimit = minOf(n, lt + MAX_TAG_CHARS)
+                var rel: String? = null
+                var href: String? = null
+                var sizes: String? = null
+                var type: String? = null
+                var closed = false
+                while (i < tagLimit) {
+                    while (i < tagLimit && (html[i].isWhitespace() || html[i] == '/')) i++
+                    if (i >= tagLimit) break
+                    if (html[i] == '>') {
+                        i++
+                        closed = true
+                        break
+                    }
+                    val attrStart = i
+                    while (i < tagLimit && !isAttrNameTerminator(html[i])) i++
+                    val attrEnd = i
+                    if (attrEnd == attrStart) {
+                        i++
+                        continue
+                    }
+                    while (i < tagLimit && html[i].isWhitespace()) i++
+                    if (i >= tagLimit || html[i] != '=') {
+                        continue
+                    }
+                    i++
+                    while (i < tagLimit && html[i].isWhitespace()) i++
+                    if (i >= tagLimit) break
+                    val valueStart: Int
+                    val valueEnd: Int
+                    when (val ch = html[i]) {
+                        '"', '\'' -> {
+                            i++
+                            valueStart = i
+                            while (i < tagLimit && html[i] != ch) i++
+                            valueEnd = i
+                            if (i >= tagLimit) break
+                            i++
+                        }
+                        '>' -> {
+                            i++
+                            closed = true
+                            break
+                        }
+                        else -> {
+                            valueStart = i
+                            while (i < tagLimit && !isUnquotedValueTerminator(html[i])) i++
+                            valueEnd = i
+                        }
+                    }
+                    if (attrEnd - attrStart <= 5) {
+                        when {
+                            nameEqualsIgnoreCase(html, attrStart, attrEnd, "rel") ->
+                                rel = decodeEntities(html.substring(valueStart, valueEnd).trim())
+                            nameEqualsIgnoreCase(html, attrStart, attrEnd, "href") ->
+                                href = decodeEntities(html.substring(valueStart, valueEnd).trim())
+                            nameEqualsIgnoreCase(html, attrStart, attrEnd, "sizes") ->
+                                sizes = decodeEntities(html.substring(valueStart, valueEnd).trim())
+                            nameEqualsIgnoreCase(html, attrStart, attrEnd, "type") ->
+                                type = decodeEntities(html.substring(valueStart, valueEnd).trim())
+                        }
+                    }
+                }
+                if (closed) {
+                    onLink(rel, href, sizes, type)
+                } else if (i >= tagLimit) {
+                    val gt = html.indexOf('>', i)
+                    i = if (gt < 0) n else gt + 1
+                }
+            }
+        }
+    }
+
+    /** Wraps a [Reader] and throws [IOException] as soon as more than [maxChars] characters are read. */
+    internal class BoundedReader(
+        private val delegate: Reader,
+        private val maxChars: Int,
+    ) : Reader() {
+        private var totalRead = 0L
+
+        override fun read(cbuf: CharArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            val remaining = maxChars.toLong() - totalRead
+            val toRead = if (remaining < len.toLong()) (remaining + 1L).toInt() else len
+            val count = delegate.read(cbuf, off, toRead)
+            if (count < 0) return -1
+            totalRead += count
+            if (totalRead > maxChars.toLong()) {
+                throw IOException("Manifest exceeds $maxChars characters")
+            }
+            return count
+        }
+
+        override fun close() {
+            delegate.close()
+        }
     }
 
     /** Where an icon was found, in the order icons of unknown size are tried */
     enum class Source { MANIFEST, LINK, DEFAULT }
 
     private val headerClosingTagsPattern: Pattern = Pattern.compile("<\\s*(?:body|/\\s*head)(?:\\s+|>)", Pattern.CASE_INSENSITIVE)
-    private val tagsPattern: Pattern = Pattern.compile("<(?!!)(?!/)\\s*([a-zA-Z\\d]+)((?s:.)*?)>")
-    /** name=value with the value in double or single quotes (spaces included) or without them */
-    private val attributePattern: Pattern = Pattern.compile("([^\\s=/>\"']+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))")
 
     class IconInfo (
         var src: String,
@@ -156,28 +319,40 @@ class FaviconExtractor {
         val connection = open(url, "text/html,application/xhtml+xml,*/*;q=0.8")
         //relative addresses are of the page the redirects ended at
         val pageURL = connection.url
-        val code = (connection as? HttpURLConnection)?.responseCode ?: 200
-        val contentType = connection.contentType
-        val (result, manifestHref) = if (code >= 400) {
-            (connection as HttpURLConnection).errorStream?.close()
-            Pair(ArrayList<IconInfo>(), null)
-        } else if (contentType != null && !contentType.contains("html", true)) {
-            //not a web page (file download, media stream, etc.), nothing to parse here
-            connection.getInputStream().close()
-            Pair(ArrayList<IconInfo>(), null)
-        } else {
-            connection.getInputStream().bufferedReader().use { extractFavIconsFromHTML(pageURL, it) }
+        val (result, manifestHref) = try {
+            val code = (connection as? HttpURLConnection)?.responseCode ?: 200
+            val contentType = connection.contentType
+            if (code >= 400) {
+                (connection as HttpURLConnection).errorStream?.close()
+                Pair(ArrayList<IconInfo>(), null)
+            } else if (contentType != null && !contentType.contains("html", true)) {
+                //not a web page (file download, media stream, etc.), nothing to parse here
+                connection.getInputStream().close()
+                Pair(ArrayList<IconInfo>(), null)
+            } else {
+                connection.getInputStream().bufferedReader().use { extractFavIconsFromHTML(pageURL, it) }
+            }
+        } finally {
+            (connection as? HttpURLConnection)?.disconnect()
         }
         if (manifestHref != null) {
+            var manifestConnection: URLConnection? = null
             try {
-                val manifestConnection = open(URL(pageURL, manifestHref), "application/manifest+json,application/json,*/*;q=0.8")
-                val manifestURL = manifestConnection.url
-                val manifestIcons = manifestConnection.getInputStream().bufferedReader()
-                    .use { extractFavIconsFromWebManifest(manifestURL, it) }
-                result.addAll(manifestIcons)
+                manifestConnection = open(URL(pageURL, manifestHref), "application/manifest+json,application/json,*/*;q=0.8")
+                val code = (manifestConnection as? HttpURLConnection)?.responseCode ?: 200
+                if (code >= 400) {
+                    (manifestConnection as HttpURLConnection).errorStream?.close()
+                } else {
+                    val manifestURL = manifestConnection.url
+                    val manifestIcons = manifestConnection.getInputStream().bufferedReader()
+                        .use { extractFavIconsFromWebManifest(manifestURL, it) }
+                    result.addAll(manifestIcons)
+                }
             } catch (e: Exception) {
                 //the icons of the page are enough then
                 e.printStackTrace()
+            } finally {
+                (manifestConnection as? HttpURLConnection)?.disconnect()
             }
         }
         val defaultIcon = IconInfo(DEFAULT_ICON_SRC, DEFAULT_ICON_TYPE, null, null, pageURL, Source.DEFAULT)
@@ -189,7 +364,7 @@ class FaviconExtractor {
 
     fun extractFavIconsFromWebManifest(manifestURL: URL?, manifest: Reader): ArrayList<IconInfo> {
         val iconInfos = ArrayList<IconInfo>()
-        val jsonReader = JsonReader(manifest)
+        val jsonReader = JsonReader(BoundedReader(manifest, MAX_MANIFEST_CHARS))
         jsonReader.isLenient = true
         jsonReader.use {
             jsonReader.beginObject()
@@ -275,48 +450,24 @@ class FaviconExtractor {
             return Pair(iconInfos, null)
         }
 
-        val matcher = tagsPattern.matcher(headerPartOfHTML.toString())
-        while (matcher.find()) {
-            val tagName = matcher.group(1) ?: continue
-            when {
-                tagName.equals("link", true) -> {
-                    val attributes = matcher.group(2) ?: continue
-                    val attributeMatcher = attributePattern.matcher(attributes)
-                    var rel: String? = null
-                    var href: String? = null
-                    var sizes: String? = null
-                    var type: String? = null
-                    while (attributeMatcher.find()) {
-                        val attributeName = attributeMatcher.group(1) ?: continue
-                        val attributeValue = decodeEntities(
-                            (attributeMatcher.group(2) ?: attributeMatcher.group(3) ?: attributeMatcher.group(4) ?: continue).trim())
-                        when (attributeName.lowercase()) {
-                            "rel" -> rel = attributeValue
-                            "href" -> href = attributeValue
-                            "sizes" -> sizes = attributeValue
-                            "type" -> type = attributeValue
-                        }
-                    }
-                    if (href.isNullOrEmpty() || rel == null) {
-                        continue
-                    }
-                    val relTokens = rel.lowercase().split(Regex("\\s+"))
-                    if (relTokens.any { it in ICON_RELS }) {
-                        if (sizes == null && relTokens.any { it.startsWith("apple-touch-icon") }) {
-                            sizes = "${APPLE_TOUCH_ICON_SIZE}x$APPLE_TOUCH_ICON_SIZE"
-                        }
-                        try {
-                            iconInfos.add(IconInfo(href, type, rel, sizes, baseURL))
-                        } catch (e: Exception) {
-                            //a malformed address: the other icons are still good
-                        }
-                    } else if (relTokens.contains("manifest")) {
-                        manifestHref = href
-                    }
+        scanHeadLinks(headerPartOfHTML.toString()) { rel, href, sizes, type ->
+            if (href.isNullOrEmpty() || rel == null) {
+                return@scanHeadLinks
+            }
+            val relTokens = rel.lowercase().split(Regex("\\s+"))
+            if (relTokens.any { it in ICON_RELS }) {
+                val iconSizes = if (sizes == null && relTokens.any { it.startsWith("apple-touch-icon") }) {
+                    "${APPLE_TOUCH_ICON_SIZE}x$APPLE_TOUCH_ICON_SIZE"
+                } else {
+                    sizes
                 }
-                tagName.equals("body", true) -> {
-                    break
+                try {
+                    iconInfos.add(IconInfo(href, type, rel, iconSizes, baseURL))
+                } catch (e: Exception) {
+                    //a malformed address: the other icons are still good
                 }
+            } else if (relTokens.contains("manifest")) {
+                manifestHref = href
             }
         }
 

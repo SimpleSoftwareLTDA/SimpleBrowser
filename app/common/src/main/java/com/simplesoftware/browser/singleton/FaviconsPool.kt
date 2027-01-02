@@ -484,11 +484,15 @@ object FaviconsPool {
             Base64.decode(src.substring(comma + 1), Base64.DEFAULT)
         } else {
             val connection = FaviconExtractor.open(URL(src), "image/png,image/*;q=0.9,*/*;q=0.8")
-            if (connection is HttpURLConnection && connection.responseCode >= 400) {
-                connection.errorStream?.close()
-                return null
+            try {
+                if (connection is HttpURLConnection && connection.responseCode >= 400) {
+                    connection.errorStream?.close()
+                    return null
+                }
+                connection.getInputStream().use { readLimited(it, connection.contentLength) } ?: return null
+            } finally {
+                (connection as? HttpURLConnection)?.disconnect()
             }
-            connection.getInputStream().use { readLimited(it, connection.contentLength) } ?: return null
         }
         return decodeIcon(bytes)
     }

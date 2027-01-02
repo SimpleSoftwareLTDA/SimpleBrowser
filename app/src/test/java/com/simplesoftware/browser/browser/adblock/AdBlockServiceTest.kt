@@ -407,4 +407,273 @@ class AdBlockServiceTest {
             assertEquals(ListFetcher.Result.Downloaded("\"v1\"", null), result)
         }
     }
+
+    @Test
+    fun limitedInputStreamEnforcesExactByteCap() {
+        val payload = "abcdef".toByteArray(Charsets.UTF_8)
+        LimitedInputStream(payload.inputStream(), maxBytes = 6).use { input ->
+            assertEquals("abcdef", input.readBytes().toString(Charsets.UTF_8))
+        }
+        var failed = false
+        try {
+            LimitedInputStream(payload.inputStream(), maxBytes = 5).use { input ->
+                val buf = ByteArray(16)
+                while (input.read(buf) >= 0) {}
+            }
+        } catch (_: IOException) {
+            failed = true
+        }
+        assertTrue(failed)
+
+        var singleByteFailed = false
+        try {
+            LimitedInputStream(payload.inputStream(), maxBytes = 5).use { input ->
+                while (input.read() >= 0) {}
+            }
+        } catch (_: IOException) {
+            singleByteFailed = true
+        }
+        assertTrue(singleByteFailed)
+    }
+
+    @Test
+    fun httpListFetcherRejectsOversizedContentLengthAndBody() {
+        val oversizedLength = ListFetcher.MAX_LIST_BYTES + 1L
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            val t = thread {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    val response = "HTTP/1.1 200 OK\r\n" +
+                        "Content-Length: $oversizedLength\r\n" +
+                        "Connection: close\r\n\r\n"
+                    socket.getOutputStream().write(response.toByteArray(Charsets.US_ASCII))
+                    socket.getOutputStream().flush()
+                }
+            }
+            var threw = false
+            try {
+                HttpListFetcher().fetch(
+                    "http://127.0.0.1:${server.localPort}/huge.txt",
+                    etag = null,
+                    lastModified = null,
+                    destination = File(temp.root, "huge.txt"),
+                ) {}
+            } catch (_: IOException) {
+                threw = true
+            }
+            t.join(5_000)
+            assertTrue(threw)
+        }
+
+        // Also verify streaming without Content-Length stops once MAX_LIST_BYTES is exceeded
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            val t = thread {
+                try {
+                    server.accept().use { socket ->
+                        val reader = socket.getInputStream().bufferedReader()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        val out = socket.getOutputStream()
+                        out.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                        val chunk = ByteArray(64 * 1024) { 'a'.code.toByte() }
+                        var sent = 0L
+                        val target = ListFetcher.MAX_LIST_BYTES + 128 * 1024L
+                        while (sent < target) {
+                            out.write(chunk)
+                            sent += chunk.size
+                        }
+                        out.flush()
+                    }
+                } catch (_: IOException) {
+                    // Expected when client disconnects at limit.
+                }
+            }
+            var threw = false
+            try {
+                HttpListFetcher().fetch(
+                    "http://127.0.0.1:${server.localPort}/stream.txt",
+                    etag = null,
+                    lastModified = null,
+                    destination = File(temp.root, "stream.txt"),
+                ) { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (input.read(buf) >= 0) {}
+                }
+            } catch (_: IOException) {
+                threw = true
+            }
+            t.join(5_000)
+            assertTrue(threw)
+        }
+    }
+
+    @Test
+    fun readLinesBoundedEnforcesByteAndLineLengthCaps() {
+        val exact = "a".repeat(AdBlockService.MAX_LINE_CHARS)
+        val parsed = ArrayList<String>()
+        AdBlockService.readLinesBounded("$exact\r\nb\nc".byteInputStream(Charsets.UTF_8)) { lines ->
+            lines.forEach { parsed += it }
+        }
+        assertEquals(listOf(exact, "b", "c"), parsed)
+
+        var lineOverflow = false
+        try {
+            val tooLong = "a".repeat(AdBlockService.MAX_LINE_CHARS + 1)
+            AdBlockService.readLinesBounded(tooLong.byteInputStream(Charsets.UTF_8), consume = null)
+        } catch (_: IOException) {
+            lineOverflow = true
+        }
+        assertTrue(lineOverflow)
+
+        var byteOverflow = false
+        try {
+            AdBlockService.readLinesBounded(
+                "abcd\nefgh\n".byteInputStream(Charsets.UTF_8),
+                maxBytes = 6,
+                maxLineChars = 100,
+                consume = null,
+            )
+        } catch (_: IOException) {
+            byteOverflow = true
+        }
+        assertTrue(byteOverflow)
+    }
+
+    @Test
+    fun oversizedSingleLineFailsAndPreservesPreviousListAndEngine() = runBlocking {
+        val s = started()
+        assertTrue(s.update(force = false))
+        val oldEngine = s.engine
+        val oldListBytes = listFile(FilterListCatalog.EASYLIST).readBytes()
+        val oldUpdated = s.status.value.lists.first { it.id == FilterListCatalog.EASYLIST }.lastUpdate
+
+        time += 5 * 24 * 3600_000L
+        fetcher.lists[easyList] = "! Title: EasyList\n" + "a".repeat(AdBlockService.MAX_LINE_CHARS + 1) + "\n||new.example^\n"
+        assertFalse(s.update(force = false))
+
+        assertSame(oldEngine, s.engine)
+        assertTrue(oldListBytes.contentEquals(listFile(FilterListCatalog.EASYLIST).readBytes()))
+        assertTrue(s.blocks("https://ads.example.net/a.js"))
+        assertFalse(s.blocks("https://new.example/a.js"))
+        assertTrue(tmpFiles().isEmpty())
+        val easyState = s.status.value.lists.first { it.id == FilterListCatalog.EASYLIST }
+        assertTrue(easyState.failed)
+        assertEquals(oldUpdated, easyState.lastUpdate)
+    }
+
+    @Test
+    fun compilerDirtyRebuildsWithFreshCompilerUsingPendingTempAndOldLists() = runBlocking {
+        val s = started()
+        assertTrue(s.update(force = false))
+        val oldEasyBytes = listFile(FilterListCatalog.EASYLIST).readBytes()
+
+        time += 5 * 24 * 3600_000L
+        // EasyList fails mid-stream (marks compilerDirty = true); EasyPrivacy succeeds as a pending gzTemp
+        fetcher.lists[easyList] = "! Title: EasyList\n||partial.example^\n" + "x".repeat(AdBlockService.MAX_LINE_CHARS + 1)
+        fetcher.lists[easyPrivacy] = "! Title: EasyPrivacy\n||tracker-v2.example.org^\$third-party\n"
+        assertFalse(s.update(force = false))
+
+        assertTrue(oldEasyBytes.contentEquals(listFile(FilterListCatalog.EASYLIST).readBytes()))
+        assertTrue(s.blocks("https://ads.example.net/a.js"))
+        assertFalse(s.blocks("https://partial.example/a.js"))
+        assertTrue(s.blocks("https://tracker-v2.example.org/t.js"))
+        assertTrue(s.status.value.lists.first { it.id == FilterListCatalog.EASYLIST }.failed)
+        assertFalse(s.status.value.lists.first { it.id == FilterListCatalog.EASYPRIVACY }.failed)
+        assertTrue(tmpFiles().isEmpty())
+    }
+
+    @Test
+    fun engineWriteFailureKeepsOldListsAndEngineAndBacksOff() = runBlocking {
+        val s = started()
+        assertTrue(s.update(force = false))
+        val oldEngine = s.engine
+        val oldEasyBytes = listFile(FilterListCatalog.EASYLIST).readBytes()
+        val oldPrivacyBytes = listFile(FilterListCatalog.EASYPRIVACY).readBytes()
+        val engineFile = File(dir, AdBlockService.ENGINE_FILE)
+        val oldEngineBytes = engineFile.readBytes()
+
+        // Force EngineFile.write() to fail with IOException without touching existing engine.bin
+        val blocker = File(dir, "${AdBlockService.ENGINE_FILE}.tmp").apply {
+            mkdirs()
+            File(this, "keep").writeText("x")
+        }
+        try {
+            time += 5 * 24 * 3600_000L
+            fetcher.lists[easyList] = "! Title: EasyList\n||ads-v2.example.net^\n"
+            fetcher.lists[easyPrivacy] = "! Title: EasyPrivacy\n||tracker-v2.example.org^\$third-party\n"
+            assertFalse(s.update(force = false))
+
+            assertSame(oldEngine, s.engine)
+            assertTrue(oldEasyBytes.contentEquals(listFile(FilterListCatalog.EASYLIST).readBytes()))
+            assertTrue(oldPrivacyBytes.contentEquals(listFile(FilterListCatalog.EASYPRIVACY).readBytes()))
+            assertTrue(oldEngineBytes.contentEquals(engineFile.readBytes()))
+            assertTrue(s.blocks("https://ads.example.net/a.js"))
+            assertFalse(s.blocks("https://ads-v2.example.net/a.js"))
+            assertTrue(tmpFiles().isEmpty())
+            assertTrue(s.status.value.lists.first { it.id == FilterListCatalog.EASYLIST }.failed)
+            assertTrue(s.status.value.lists.first { it.id == FilterListCatalog.EASYPRIVACY }.failed)
+
+            // No crash loop: immediate retry backs off
+            fetcher.fetched.clear()
+            assertTrue(s.update(force = false))
+            assertTrue(fetcher.fetched.isEmpty())
+        } finally {
+            blocker.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun outOfMemoryDuringFetchIsCaughtAndPreservesOldListsAndEngine() = runBlocking {
+        val oomState = object {
+            var failEasyPrivacyWithOom = false
+        }
+        val oomFetcher = object : ListFetcher {
+            override fun fetch(url: String, etag: String?, lastModified: String?, destination: File): ListFetcher.Result {
+                return fetcher.fetch(url, etag, lastModified, destination)
+            }
+
+            override fun fetch(
+                url: String,
+                etag: String?,
+                lastModified: String?,
+                destination: File,
+                consume: (InputStream) -> Unit,
+            ): ListFetcher.Result {
+                if (oomState.failEasyPrivacyWithOom && url == easyPrivacy) {
+                    val stream = object : InputStream() {
+                        private val prefix = "! Title: EasyPrivacy\n".toByteArray(Charsets.UTF_8)
+                        private var idx = 0
+                        override fun read(): Int {
+                            if (idx < prefix.size) return prefix[idx++].toInt() and 0xFF
+                            throw OutOfMemoryError("simulated OOM")
+                        }
+                    }
+                    stream.use(consume)
+                    return ListFetcher.Result.Downloaded("oom", null)
+                }
+                return super.fetch(url, etag, lastModified, destination, consume)
+            }
+        }
+        val s = AdBlockService(dir, scope, AppContext.provideConfig(), { psl }, oomFetcher, { time }, "en")
+        s.initialize()
+        assertTrue(s.update(force = false))
+        val oldPrivacyBytes = listFile(FilterListCatalog.EASYPRIVACY).readBytes()
+
+        time += 5 * 24 * 3600_000L
+        oomState.failEasyPrivacyWithOom = true
+        fetcher.lists[easyList] = "! Title: EasyList\n||ads-after-oom.example.net^\n"
+        assertFalse(s.update(force = false))
+
+        assertTrue(oldPrivacyBytes.contentEquals(listFile(FilterListCatalog.EASYPRIVACY).readBytes()))
+        assertTrue(s.blocks("https://tracker.example.org/t.js"))
+        assertTrue(s.blocks("https://ads-after-oom.example.net/a.js"))
+        assertTrue(s.status.value.lists.first { it.id == FilterListCatalog.EASYPRIVACY }.failed)
+        assertTrue(tmpFiles().isEmpty())
+    }
 }
