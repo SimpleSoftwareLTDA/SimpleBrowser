@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -21,7 +22,9 @@ class SyncClient(
     private val repo: () -> PairedDevicesRepository,
     /** Where a paired TV may be now, besides where it was last (found in the network) */
     private val discovery: suspend (tvId: String) -> List<InetSocketAddress> = { emptyList() },
-    private val appVersion: Int = BuildConfig.VERSION_CODE
+    private val appVersion: Int = BuildConfig.VERSION_CODE,
+    /** Allows loopback literals (127/8, ::1) in pairing links for unit tests only */
+    private val allowLoopback: Boolean = false
 ) {
     companion object {
         private const val TAG = "SyncClient"
@@ -146,15 +149,30 @@ class SyncClient(
 
     /**
      * Pairs with the TV of the [link]: the TV gives the key of the pairing, which is saved.
-     * @throws SyncException [UNREACHABLE] if no address of the link answers, or the code of the TV
+     * @throws SyncException [UNREACHABLE] if no address of the link answers, [SyncChannel.BAD_MESSAGE]
+     *   if any address is not an allowed local IP literal or the TV id does not match, or the code of the TV
      */
     suspend fun pair(link: SyncLink): PairedDevice = withContext(Dispatchers.IO) {
-        val addresses = nearestFirst(link.addresses).map { InetSocketAddress(it, link.port) }
+        if (link.port !in 1..65535 || link.addresses.isEmpty()) {
+            throw SyncException(SyncChannel.BAD_MESSAGE)
+        }
+        val validated = link.addresses.map { literal ->
+            val bytes = SyncLink.parseAllowedAddressBytes(literal, allowLoopback)
+                ?: throw SyncException(SyncChannel.BAD_MESSAGE, "disallowed pairing address")
+            literal to bytes
+        }
+        val addresses = nearestFirst(validated.map { it.first }).map { literal ->
+            val bytes = validated.first { it.first == literal }.second
+            InetSocketAddress(InetAddress.getByAddress(bytes), link.port)
+        }
         val (socket, address) = connect(addresses)
         socket.use {
+            socket.soTimeout = HANDSHAKE_TIMEOUT
             val channel = SyncChannel.connect(socket.getInputStream(), socket.getOutputStream(), link.secret, pairingId = null)
             channel.send(ownInfo().toJson())
             val info = DeviceInfo.fromJson(channel.receive())
+            socket.soTimeout = READ_TIMEOUT
+            if (info.id != link.tvId) throw SyncException(SyncChannel.BAD_MESSAGE, "device id mismatch")
             val pairing = info.pairing ?: throw SyncException(SyncChannel.BAD_MESSAGE)
             repo().add(pairing.id, info.id, PairedDevice.KIND_TV, info.name, pairing.key,
                 host = address.address?.hostAddress ?: address.hostString, port = address.port)

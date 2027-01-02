@@ -491,6 +491,39 @@ class PhoneShell(private val host: BrowserShell.Host) : BrowserShell {
                 .show()
         }
 
+        override fun confirmPairing(link: SyncLink, replacingName: String?, onConfirm: () -> Unit, onCancel: () -> Unit) {
+            val name = link.tvName.ifBlank { link.tvId }
+            val addresses = link.addresses.joinToString(", ")
+            val message = if (replacingName != null) {
+                activity.getString(R.string.sync_pair_confirm_replace_message, name, addresses, link.port, replacingName)
+            } else {
+                activity.getString(R.string.sync_pair_confirm_message, name, addresses, link.port)
+            }
+            var decided = false
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.sync_pair_confirm_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.sync_pair_confirm_button) { _, _ ->
+                    if (!decided) {
+                        decided = true
+                        onConfirm()
+                    }
+                }
+                .setNegativeButton(R.string.cancel) { _, _ ->
+                    if (!decided) {
+                        decided = true
+                        onCancel()
+                    }
+                }
+                .setOnCancelListener {
+                    if (!decided) {
+                        decided = true
+                        onCancel()
+                    }
+                }
+                .show()
+        }
+
         /** The tabs with web pages */
         override fun tabs(): Pair<List<SyncTab>, Int> {
             val tabs = controller.tabsStates.filter { SyncRequests.isAllowedUrl(it.url) }

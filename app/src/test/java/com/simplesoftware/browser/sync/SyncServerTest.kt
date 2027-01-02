@@ -89,7 +89,7 @@ class SyncServerTest {
     }
 
     private lateinit var server: SyncServer
-    private val client = SyncClient(phoneSettings, { phoneData.pairedDevices })
+    private val client = SyncClient(phoneSettings, { phoneData.pairedDevices }, allowLoopback = true)
 
     @Before
     fun setUp() {
@@ -422,5 +422,219 @@ class SyncServerTest {
             }
         }
         assertEquals(SyncClient.UNREACHABLE, code { client.session(tv) {} })
+    }
+
+    @Test
+    fun productionClientRejectsLoopbackPublicAndHostnamePairingLinks() {
+        val prodClient = SyncClient(phoneSettings, { phoneData.pairedDevices })
+        val loopbackLink = pairingLink()
+        assertEquals(SyncChannel.BAD_MESSAGE, code { prodClient.pair(loopbackLink) })
+        assertEquals(SyncChannel.BAD_MESSAGE, code { prodClient.pair(loopbackLink.copy(addresses = listOf("8.8.8.8"))) })
+        assertEquals(SyncChannel.BAD_MESSAGE, code { prodClient.pair(loopbackLink.copy(addresses = listOf("evil.example"))) })
+        assertEquals(SyncChannel.BAD_MESSAGE, code { prodClient.pair(loopbackLink.copy(addresses = listOf("0.0.0.0"))) })
+        assertTrue(paired.isEmpty())
+    }
+
+    @Test
+    fun pairingRejectsMismatchedTvId() = runBlocking {
+        val link = pairingLink().copy(tvId = "wrong-tv-id")
+        assertEquals(SyncChannel.BAD_MESSAGE, code { client.pair(link) })
+        assertNull(phoneData.pairedDevices.findByPairingId(link.tvId))
+        val phoneTvs = phoneData.pairedDevices.observe(PairedDevice.KIND_TV).first()
+        assertTrue(phoneTvs.isEmpty())
+    }
+
+    @Test
+    fun perAddressCapRejectsThirdConcurrentSocketFromSameIp() {
+        val s1 = java.net.Socket("127.0.0.1", server.port).apply { soTimeout = 2000 }
+        val s2 = java.net.Socket("127.0.0.1", server.port).apply { soTimeout = 2000 }
+        try {
+            //wait briefly so both sockets are admitted into sessions
+            Thread.sleep(100)
+            java.net.Socket("127.0.0.1", server.port).use { s3 ->
+                s3.soTimeout = 2000
+                assertEquals(-1, s3.getInputStream().read())
+            }
+        } finally {
+            s1.close()
+            s2.close()
+        }
+    }
+
+    @Test
+    fun trickleHandshakeExceedingTotalDeadlineIsClosed() = runBlocking {
+        val shortServer = SyncServer(
+            tvSettings,
+            { tvData },
+            tvBookmarks,
+            object : SyncServer.Host {
+                override fun openTabs(from: PairedDevice, tabs: List<SyncTab>) {}
+                override fun onBookmarksReplaced(from: PairedDevice, changes: BookmarksReplacer.Changes) {}
+                override fun onPaired(device: PairedDevice) {}
+                override fun onForgotten(device: PairedDevice) {}
+                override suspend fun receiveFile(from: PairedDevice, name: String, mimeType: String?, size: Long) =
+                    throw SyncException(SyncRequests.FAILED)
+            },
+            appVersion = 1,
+            bindAddress = InetAddress.getLoopbackAddress(),
+            mainDispatcher = Dispatchers.Unconfined,
+            handshakeTimeoutMs = 300
+        )
+        shortServer.start()
+        try {
+            waitFor { shortServer.port != 0 }
+            java.net.Socket("127.0.0.1", shortServer.port).use { socket ->
+                socket.soTimeout = 2000
+                val out = socket.getOutputStream()
+                val start = System.currentTimeMillis()
+                //send frame length 100 and trickle 1 byte every 80 ms (each read < 300 ms, total > 300 ms)
+                out.write(byteArrayOf(0, 0, 0, 100))
+                out.flush()
+                var closed = false
+                for (i in 0 until 10) {
+                    Thread.sleep(80)
+                    try {
+                        out.write(i)
+                        out.flush()
+                    } catch (_: java.io.IOException) {
+                        closed = true
+                        break
+                    }
+                    if (socket.getInputStream().available() == 0 && i >= 4) {
+                        if (socket.getInputStream().read() == -1) {
+                            closed = true
+                            break
+                        }
+                    }
+                }
+                val elapsed = System.currentTimeMillis() - start
+                assertTrue("Expected trickle handshake to be closed within ~1s, closed=$closed elapsed=${elapsed}ms",
+                    closed && elapsed < 2000)
+            }
+        } finally {
+            shortServer.destroy()
+        }
+    }
+
+    @Test
+    fun stopClosesOpenSessionsImmediately() = runBlocking {
+        val tv = pair()
+        val (failure, millis) = client.session(tv) { session ->
+            session.openTabs(listOf(SyncTab("https://a.com/", "A")))
+            server.stop()
+            val start = System.currentTimeMillis()
+            val failure = try {
+                session.openTabs(listOf(SyncTab("https://b.com/", "B")))
+                null
+            } catch (e: java.io.IOException) {
+                e
+            }
+            failure to System.currentTimeMillis() - start
+        }
+        assertNotNull(failure)
+        assertFalse(failure is SyncException)
+        assertTrue("took $millis ms", millis < 5000)
+    }
+
+    @Test
+    fun closePairingEndsOnlyMatchingActiveSession() = runBlocking {
+        val tv1 = pair()
+        val phone2Db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val phone2Data = DataRepositories(phone2Db)
+        val phone2Settings = SyncSettings(context, context.getSharedPreferences("phone2", Context.MODE_PRIVATE))
+        val client2 = SyncClient(phone2Settings, { phone2Data.pairedDevices }, allowLoopback = true)
+        try {
+            val tv2 = client2.pair(pairingLink())
+            val bothOpen = java.util.concurrent.CountDownLatch(2)
+            val revoked = java.util.concurrent.CountDownLatch(1)
+            val failure1 = java.util.concurrent.CompletableFuture<Throwable?>()
+            val result2 = java.util.concurrent.CompletableFuture<Int>()
+            val t1 = Thread {
+                try {
+                    runBlocking {
+                        client.session(tv1) { s ->
+                            s.openTabs(listOf(SyncTab("https://one.com/", "1")))
+                            bothOpen.countDown()
+                            revoked.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                            val f = try {
+                                s.openTabs(listOf(SyncTab("https://one-after.com/", "1b")))
+                                null
+                            } catch (e: java.io.IOException) {
+                                e
+                            }
+                            failure1.complete(f)
+                        }
+                    }
+                } catch (e: Throwable) {
+                    failure1.complete(e)
+                }
+            }
+            val t2 = Thread {
+                try {
+                    result2.complete(runBlocking {
+                        client2.session(tv2) { s ->
+                            s.openTabs(listOf(SyncTab("https://two.com/", "2")))
+                            bothOpen.countDown()
+                            revoked.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                            s.openTabs(listOf(SyncTab("https://two-after.com/", "2b")))
+                        }
+                    })
+                } catch (e: Throwable) {
+                    result2.completeExceptionally(e)
+                }
+            }
+            t1.start()
+            t2.start()
+            assertTrue(bothOpen.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            server.closePairing(tv1.pairingId)
+            revoked.countDown()
+            val f1 = failure1.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertNotNull(f1)
+            assertFalse(f1 is SyncException)
+            assertEquals(1, result2.get(5, java.util.concurrent.TimeUnit.SECONDS))
+            t1.join(2000)
+            t2.join(2000)
+        } finally {
+            phone2Db.close()
+        }
+    }
+
+    @Test
+    fun closePairingRevokesLiveSessionImmediately() = runBlocking {
+        val tv = pair()
+        val phone = tvData.pairedDevices.findByPairingId(tv.pairingId)!!
+        val (failure, millis) = client.session(tv) { session ->
+            session.openTabs(listOf(SyncTab("https://a.com/", "A")))
+            server.closePairing(phone.pairingId)
+            val start = System.currentTimeMillis()
+            val failure = try {
+                session.openTabs(listOf(SyncTab("https://b.com/", "B")))
+                null
+            } catch (e: java.io.IOException) {
+                e
+            }
+            failure to System.currentTimeMillis() - start
+        }
+        assertNotNull(failure)
+        assertFalse(failure is SyncException)
+        assertTrue("took $millis ms", millis < 5000)
+    }
+
+    @Test
+    fun deletingPairingFromDbRejectsNextRequestOnOpenSession() = runBlocking {
+        val tv = pair()
+        val phone = tvData.pairedDevices.findByPairingId(tv.pairingId)!!
+        val errorCode = client.session(tv) { session ->
+            assertEquals(1, session.openTabs(listOf(SyncTab("https://a.com/", "A"))))
+            runBlocking { tvData.pairedDevices.delete(phone) }
+            try {
+                session.openTabs(listOf(SyncTab("https://b.com/", "B")))
+                null
+            } catch (e: SyncException) {
+                e.code
+            }
+        }
+        assertEquals(SyncChannel.UNKNOWN_PAIRING, errorCode)
+        assertEquals(listOf("https://a.com/"), opened.map { it.url })
     }
 }
