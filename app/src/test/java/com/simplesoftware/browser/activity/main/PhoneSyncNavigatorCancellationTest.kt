@@ -79,6 +79,12 @@ class PhoneSyncNavigatorCancellationTest {
             override fun confirmBookmarks(title: String, changes: BookmarksReplacer.Changes, onConfirm: () -> Unit) {}
             override fun onBookmarksChanged() {}
             override fun confirmForget(tv: PairedDevice, onConfirm: () -> Unit) {}
+            override fun confirmPairing(
+                link: com.simplesoftware.browser.sync.SyncLink,
+                replacingName: String?,
+                onConfirm: () -> Unit,
+                onCancel: () -> Unit
+            ) {}
             override fun tabs(): Pair<List<SyncTab>, Int> = emptyList<SyncTab>() to -1
             override fun pickFiles(onPicked: (List<Uri>) -> Unit) {}
             override fun keepScreenOn(on: Boolean) {}

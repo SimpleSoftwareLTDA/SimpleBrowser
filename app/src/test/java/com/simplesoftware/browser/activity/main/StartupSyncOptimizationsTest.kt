@@ -156,4 +156,17 @@ class StartupSyncOptimizationsTest {
         val second = Utils.isFireTV(context)
         assertEquals(first, second)
     }
+
+    @Test
+    fun tvShellSameHostChecksVideoAndPageHostsCaseInsensitively() {
+        assertTrue(TvShell.sameHost("https://Example.COM/video.mp4", "https://example.com/watch"))
+        assertTrue(TvShell.sameHost("http://media.local/a.m3u8", "https://MEDIA.LOCAL/player"))
+        assertFalse(TvShell.sameHost("https://bank.com/private.mp4", "https://evil.com/page"))
+        assertFalse(TvShell.sameHost("https://cdn.example.com/v.mp4", "https://example.com/page"))
+        assertFalse(TvShell.sameHost("https://a.github.io/v.mp4", "https://b.github.io/page"))
+        assertFalse(TvShell.sameHost("https://example.com/v.mp4", null))
+        assertFalse(TvShell.sameHost("https://example.com/v.mp4", ""))
+        assertFalse(TvShell.sameHost("file:///sdcard/v.mp4", "file:///sdcard/index.html"))
+        assertFalse(TvShell.sameHost("https://example.com/v.mp4", "not a valid uri"))
+    }
 }

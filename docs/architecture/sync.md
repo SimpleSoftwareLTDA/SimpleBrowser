@@ -23,6 +23,13 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
   `simplebrowser://sync#…`.
 - `MainActivity` gives the link to `BrowserShell.handleSyncLink`. A link that was used already is ignored,
   because Android gives a recreated activity its first intent again.
+- `SyncLink.parse` only accepts strict local IP literals (no DNS resolution, hostnames, public IPs,
+  `0.0.0.0`, or loopback): RFC1918 IPv4 (`10/8`, `172.16/12`, `192.168/16`), IPv4 link-local
+  (`169.254/16`), IPv6 ULA (`fc00::/7`), and IPv6 link-local (`fe80::/10`).
+- Before pairing, `PhoneSyncNavigator` asks the user to confirm the TV name, addresses, and port (with a
+  replacement warning when a pairing for the same `peerId` already exists). Cancelling does not call
+  `SyncClient.pair` or mark the link used. `SyncClient.pair` re-validates the addresses, applies the
+  5-second handshake timeout, and verifies `info.id == link.tvId` before saving the pairing.
 - Debug builds log the pairing link of the TV (`SyncServer`). It can be opened on a phone with
   `adb shell am start -a android.intent.action.VIEW -d '<link>'` when no camera can scan it.
 - Debug builds always get the `.dev` application id suffix (`app/build.gradle.kts`), so they install next to a
@@ -30,12 +37,29 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 
 ## Encrypted channel
 
-- `SyncChannel` starts with a handshake in the clear (nonces, the pairing id); `SyncChannel.accept` takes a
-  `suspend` key lookup to avoid blocking during handshake, and `SyncServer` bounds concurrent accepted
-  sessions to 4.
-- Then JSON frames are sealed with AES-GCM by keys derived with HKDF from the shared key: the secret of the QR
-  code, then the pairing key the TV gives. Each direction reuses its `Cipher`, `SecretKeySpec`, IV array, and
-  bounded chunk buffers, writing the 4-byte length prefix and ciphertext in one coalesced write.
+- `SyncChannel` uses **PROTOCOL = 2**. It starts with a handshake in the clear (nonces, Base64URL-encoded
+  ephemeral ECDH P-256 X.509 public keys, and the pairing id when already paired); peer public keys are
+  validated to lie on P-256 (invalid keys fail with `BAD_MESSAGE`). `SyncChannel.accept` takes a `suspend`
+  key lookup to avoid blocking during handshake.
+- **Upgrade note:** PROTOCOL = 2 is not wire-compatible with protocol 1 from v1.2.7; devices paired on
+  v1.2.7 must be re-paired after upgrading (older clients receive `BAD_PROTOCOL`).
+- Both sides combine the shared key (the secret of the QR code, then the pairing key the TV gives) with the
+  ephemeral ECDH shared secret and derive per-direction AES-256-GCM keys with HKDF-SHA256 over the full
+  length-prefixed transcript (protocol, pairing id or `"qr"`, both nonces, both public keys) for forward
+  secrecy. Each direction reuses its `Cipher`, `SecretKeySpec`, IV array, and bounded chunk buffers, writing
+  the 4-byte length prefix and ciphertext in one coalesced write.
+- On the server, frames before the first validly decrypted AES-GCM frame are capped at `MAX_HANDSHAKE_FRAME`
+  (4 KB). Frames larger than `REUSABLE_BUF_MAX` (256 KB) are read in 64 KB chunks rather than pre-allocating
+  up to 8 MB before reading bytes. `SyncChannel.parse` enforces a linear JSON nesting depth limit
+  (`MAX_JSON_DEPTH = 96`) before invoking `JSONObject`.
+- `SyncServer` runs accepted sessions on a dedicated fixed-thread executor (shut down in `destroy()`),
+  limiting total concurrent sessions to 4, sessions per IP address to 2, and unauthenticated sessions to 2.
+  A single monotonic 15-second handshake deadline spans `accept()` through the initial `DeviceInfo`
+  exchange (updating `soTimeout` with remaining time before every read).
+- Open sessions are tracked with their `pairingId`. `SyncServer.stop()` closes all active sessions,
+  forgetting a phone on the TV calls `closePairing(pairingId)` immediately after deleting the pairing, and
+  every incoming request rechecks that the pairing still exists in the repository (else sends
+  `UNKNOWN_PAIRING` and closes the socket).
 - Both sides keep the pairing in `paired_devices` (`PairedDevicesRepository`). The key is wrapped by a key of
   the Android keystore (`SyncKeyStore`), so restored backups do not carry it.
 

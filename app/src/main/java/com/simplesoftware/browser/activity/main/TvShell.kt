@@ -97,6 +97,22 @@ import kotlinx.coroutines.launch
 class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Callback {
     companion object {
         private val TAG = TvShell::class.java.simpleName
+
+        /** Only pass cookies when the video URL and reporting page URL share the same HTTP(S) host */
+        internal fun sameHost(videoUrl: String, pageUrl: String?): Boolean {
+            if (pageUrl.isNullOrBlank()) return false
+            val videoHost = hostOf(videoUrl) ?: return false
+            val pageHost = hostOf(pageUrl) ?: return false
+            return videoHost.equals(pageHost, ignoreCase = true)
+        }
+
+        private fun hostOf(url: String): String? = try {
+            val uri = java.net.URI(url)
+            if (!uri.scheme.equals("http", ignoreCase = true) && !uri.scheme.equals("https", ignoreCase = true)) null
+            else uri.host?.takeIf { it.isNotBlank() }
+        } catch (e: java.net.URISyntaxException) {
+            null
+        }
     }
 
     private val activity = host.activity
@@ -476,7 +492,11 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
 
     /** In a player app chosen in the dialog of Android; @return false if there is none (the user is told) */
     private fun openInOtherApp(video: PageVideo): Boolean {
-        val cookies = controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.getCookies(video.url)
+        val cookies = if (sameHost(video.url, video.pageUrl)) {
+            controller.currentTab.value?.takeIf { it.isWebEngineCreated }?.webEngine?.getCookies(video.url)
+        } else {
+            null
+        }
         val opened = ExternalVideoPlayer.open(activity, video, cookies)
         if (!opened) NotificationView.show(vb.rlRoot, R.drawable.ic_video, activity.getString(R.string.err_no_video_player))
         return opened
@@ -966,7 +986,10 @@ class TvShell(private val host: BrowserShell.Host) : BrowserShell, ActionBar.Cal
             AlertDialog.Builder(activity)
                 .setMessage(activity.getString(R.string.sync_forget_phone_confirm, phone.name))
                 .setPositiveButton(R.string.sync_forget) { _, _ ->
-                    lifecycleScope.launch { SimpleBrowser.container.data.pairedDevices.delete(phone) }
+                    lifecycleScope.launch {
+                        SimpleBrowser.container.data.pairedDevices.delete(phone)
+                        syncServerInstance?.closePairing(phone.pairingId)
+                    }
                 }
                 .setNegativeButton(R.string.cancel, null)
                 .show()
