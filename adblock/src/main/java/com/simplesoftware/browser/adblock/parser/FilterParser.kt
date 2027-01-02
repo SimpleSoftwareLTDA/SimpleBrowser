@@ -99,13 +99,62 @@ class FilterParser(
             if (PROCEDURAL_SELECTORS.any { lower.contains(it) }) throw SkipException(SkipReason.PROCEDURAL)
         }
         //a selector goes into a stylesheet: nothing may close its rule, start a comment or an at-rule, or
-        //escape what follows it
-        if (hasOpenBrace || selector.contains('}') || selector.contains("/*") || selector.startsWith('@') ||
-            selector.endsWith('\\')) {
-            throw SkipException(SkipReason.INVALID_SELECTOR)
-        }
+        //leave quotes, brackets, parens, or escapes unbalanced
+        if (!isSafeCssSelector(selector)) throw SkipException(SkipReason.INVALID_SELECTOR)
         val domains = parseDomains(text.substring(0, marker.start), ',')
         return CosmeticFilter(selector, marker.exception, domains, text)
+    }
+
+    /**
+     * Validates a CSS selector in a single linear pass: tracks quoted strings (`'`, `"`), backslash escapes,
+     * and balanced `[]`/`()` pairs, and rejects stylesheet-breaking tokens outside quotes.
+     */
+    private fun isSafeCssSelector(selector: String): Boolean {
+        var quote = '\u0000'
+        var escaped = false
+        var openStack: StringBuilder? = null
+        val len = selector.length
+        var i = 0
+        while (i < len) {
+            val c = selector[i]
+            if (escaped) {
+                escaped = false
+                i++
+                continue
+            }
+            if (quote != '\u0000') {
+                when (c) {
+                    '\\' -> escaped = true
+                    quote -> quote = '\u0000'
+                }
+                i++
+                continue
+            }
+            when (c) {
+                '\\' -> escaped = true
+                '\'', '"' -> quote = c
+                '[', '(' -> {
+                    val stack = openStack ?: StringBuilder().also { openStack = it }
+                    stack.append(c)
+                }
+                ']' -> {
+                    val stack = openStack
+                    if (stack == null || stack.isEmpty() || stack[stack.length - 1] != '[') return false
+                    stack.setLength(stack.length - 1)
+                }
+                ')' -> {
+                    val stack = openStack
+                    if (stack == null || stack.isEmpty() || stack[stack.length - 1] != '(') return false
+                    stack.setLength(stack.length - 1)
+                }
+                '{', '}', ';', '@' -> return false
+                '/' -> if (i + 1 < len && selector[i + 1] == '*') return false
+                '<' -> if (selector.startsWith("<!--", i)) return false
+                '-' -> if (selector.startsWith("-->", i)) return false
+            }
+            i++
+        }
+        return quote == '\u0000' && !escaped && (openStack == null || openStack.isEmpty())
     }
 
     // --- Requests ---

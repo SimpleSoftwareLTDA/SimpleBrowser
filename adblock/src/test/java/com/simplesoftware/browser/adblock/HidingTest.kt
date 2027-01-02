@@ -171,4 +171,17 @@ class HidingTest {
         assertEquals(normal, excepted)
         assertEquals("", e.generic("site.com", emptyList(), emptyList()))
     }
+
+    @Test
+    fun compilerVersionIsBumpedAndQuotedSelectorsReachCss() {
+        assertEquals(8, FilterCompiler.VERSION)
+        val e = compile(
+            "##[href*=\"a@b;c\"]",
+            "##<!--@import url(https://evil.example/x.css)",
+            "##.ad;@import url(https://evil.example/x.css)",
+        )
+        val css = e.page("site.com").css
+        assertTrue(css.contains("[href*=\"a@b;c\"]"))
+        assertFalse(css.contains("@import"))
+    }
 }

@@ -18,6 +18,10 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   `CosmeticFilter`s.
 - A filter with anything the parser does not support (an unknown option, scriptlets, procedural selectors,
   `:has()`, entities as the only domains) is skipped whole and counted in `ParseStats` by reason.
+- Cosmetic selectors pass a linear state-machine validator (`isSafeCssSelector`) that tracks `'`, `"`,
+  backslash escapes, `[]`, and `()`. Outside quoted strings it rejects `<!--`, `-->`, `/*`, `{`, `}`, `;`,
+  and `@`; unbalanced delimiters and trailing `\` are always rejected, while those characters remain valid
+  inside quotes.
 - `ResourceType` holds the request types as bits of a mask.
 
 ### Public suffix list
@@ -88,7 +92,7 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   32-byte header.
 - A file of another version, damaged or truncated raises `AdblockFormatException`.
 - **Raise `FORMAT_VERSION` whenever what is written changes.**
-- **Raise `FilterCompiler.VERSION` (7) whenever the parser or the compiler give other arrays for the same lists.**
+- **Raise `FilterCompiler.VERSION` (8) whenever the parser or the compiler give other arrays for the same lists.**
   The app mixes it into the fingerprint of its lists, so older engine files are built again.
 
 ### Benchmarks and oracle
@@ -126,6 +130,14 @@ The ad blocker lives in the `:adblock` module. The app-side glue lives in
   away on the first start, otherwise 30 s after start and then every 6 h while the process lives.
   Downloads run outside the global service lock so disabling ad blocking or cancelling aborts active
   `HttpURLConnection`s promptly, and `lists.json` is saved once per update batch.
+- `HttpListFetcher` and `AdBlockService` enforce `ListFetcher.MAX_LIST_BYTES` (64 MB) via `LimitedInputStream`,
+  and `AdBlockService` reads list lines with a `MAX_LINE_CHARS` (16 KB) cap instead of unbounded `useLines`
+  (for both downloads and gzipped list reads).
+- Downloaded `*.txt.gz.tmp` files stay pending until `compiler.build` and `engine.writeTo(engine.bin)`
+  succeed (including on the `compilerDirty` fallback path, which builds with a fresh `FilterCompiler`
+  reading pending temp files for new lists and existing `lists/<id>.txt.gz` for unchanged ones). On any
+  failure (including `OutOfMemoryError`), pending temp files are deleted, the previous list files and engine
+  stay intact, `failures` is incremented, and `lists.json` is saved.
 - A failed download keeps the list, its date and the engine, and is tried again after 1 h, 6 h, then a day.
   A page of HTML counts as a failure.
 
