@@ -2,13 +2,23 @@
   "channels": [
     {
       "name": "release",
-      "latestVersionCode": 17,
-      "latestVersionName": "1.2.7",
+      "latestVersionCode": 18,
+      "latestVersionName": "1.2.8",
       "minAPI": 24,
-      "url": "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v1.2.7/simple-browser-1.2.7-generic.apk"
+      "url": "https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v1.2.8/simple-browser-1.2.8-generic.apk",
+      "sha256": "449ff12399ba4c4ec23f9d786100b48a79ba9264d7336429ac94c40428bf98dc"
     }
   ],
   "changelog": [
+    {
+      "versionCode": 18,
+      "versionName": "1.2.8",
+      "changes": "- Major security update across device sync, WebView, downloads, video player, ad blocker, backups, and app updates (with mandatory checksum and signature verification).\n- **Phone and TV sync updated to v2:** both your TV and phone must be on 1.2.8 to pair and sync, and pairing links now ask for confirmation on your phone before connecting.\n- Stricter privacy protections: location and HTTP login prompts now clearly show which site is asking, incognito downloads keep page URLs out of MediaStore, and backups exclude cookies, history, and open tabs.\n- Fixed text fields losing focus on sites like Instagram when the TV keyboard opens, and added a quick hint for typing from your phone.",
+      "changes_i18n": {
+        "es": "- Gran actualización de seguridad en sincronización, WebView, descargas, reproductor de video, bloqueador de anuncios, copias de seguridad y actualizaciones de la app (con verificación obligatoria de checksum y firma).\n- **Sincronización entre móvil y TV actualizada a v2:** tanto la TV como el móvil deben estar en 1.2.8 para emparejarse y sincronizar, y los enlaces de emparejamiento ahora piden confirmación en el móvil.\n- Mayor privacidad: los avisos de ubicación y de inicio de sesión HTTP muestran qué sitio los solicita, las descargas en incógnito no guardan URLs en MediaStore y las copias excluyen cookies, historial y pestañas.\n- Se corrigió la pérdida de foco en campos de texto (como en Instagram) al abrir el teclado en la TV, y se añadió una sugerencia para escribir desde el móvil.",
+        "pt": "- Grande atualização de segurança na sincronização, WebView, downloads, player de vídeo, bloqueador de anúncios, backups e atualizações do app (com verificação obrigatória de checksum e assinatura).\n- **Sincronização entre celular e TV atualizada para v2:** TV e celular precisam estar na versão 1.2.8 para parear e sincronizar, e links de pareamento agora pedem confirmação no celular antes de conectar.\n- Mais privacidade: avisos de localização e login HTTP agora mostram claramente qual site está pedindo acesso, downloads anônimos não gravam URLs no MediaStore e backups excluem cookies, histórico e abas abertas.\n- Corrigida a perda de foco em campos de texto (como no Instagram) ao abrir o teclado na TV, além de uma dica rápida para digitar pelo celular."
+      }
+    },
     {
       "versionCode": 17,
       "versionName": "1.2.7",
