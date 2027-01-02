@@ -1,0 +1,4 @@
+* Security overhaul: ECDH v2 sync pairing with confirmation and private-IP restriction, DoS/frame limits, and immediate revocation
+* Hardened WebView, auth/location prompts, external intents, blob downloads, WebRTC proxy guard, and strict backups
+* Safer player/download redirects, ReferrerPolicy, ad-block CSS/size guards, favicon caps, and SHA-256 update checks
+* TV keyboard focus fix (Instagram) and phone-typing hint

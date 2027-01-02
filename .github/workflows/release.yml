@@ -379,20 +379,7 @@ jobs:
           set -euo pipefail
           (cd "${RUNNER_TEMP}/signed" && sha256sum -c "simple-browser-${INPUT_VERSION}-generic.apk.sha256")
 
-      - name: Create release
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
-        with:
-          tag_name: v${{ inputs.version }}
-          target_commitish: ${{ needs.validate-and-build.outputs.commit_sha }}
-          name: v${{ inputs.version }}
-          body_path: ${{ runner.temp }}/release-notes/RELEASE_NOTES.md
-          prerelease: ${{ inputs.prerelease == 'pre-release' }}
-          fail_on_unmatched_files: true
-          files: |
-            ${{ runner.temp }}/signed/simple-browser-${{ inputs.version }}-generic.apk
-            ${{ runner.temp }}/signed/simple-browser-${{ inputs.version }}-generic.apk.sha256
-
-      - name: Sync latest_version.json
+      - name: Build latest_version.json
         if: inputs.prerelease == 'release'
         shell: bash
         env:
@@ -402,12 +389,13 @@ jobs:
           USER_NOTES_PATH: ${{ runner.temp }}/release-notes/USER_RELEASE_NOTES.md
           USER_NOTES_I18N_PATH: ${{ runner.temp }}/release-notes/USER_RELEASE_NOTES_I18N.json
           RELEASE_SHA_PATH: ${{ runner.temp }}/signed/simple-browser-${{ inputs.version }}-generic.apk.sha256
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUT_DIR: ${{ runner.temp }}/release-meta
         run: |
           set -euo pipefail
-          git fetch origin master
-          git checkout -B master-sync origin/master
-          python3 - <<'EOF'
+          mkdir -p "${OUT_DIR}"
+          git fetch --depth=1 --no-tags origin master
+          EXISTING_JSON="$(git show origin/master:latest_version.json 2>/dev/null || printf '{}')"
+          EXISTING_JSON="${EXISTING_JSON}" python3 - <<'EOF'
           import json, os, pathlib, re, sys
 
           MAX_CHANGELOG_ENTRIES = 10
@@ -424,15 +412,13 @@ jobs:
               sys.exit(1)
           apk_sha256 = sha_match.group(1)
 
-          latest_path = pathlib.Path("latest_version.json")
           existing_changelog = []
-          if latest_path.is_file():
-              try:
-                  old_data = json.loads(latest_path.read_text(encoding="utf-8"))
-                  if isinstance(old_data.get("changelog"), list):
-                      existing_changelog = old_data["changelog"]
-              except Exception:
-                  existing_changelog = []
+          try:
+              old_data = json.loads(os.environ.get("EXISTING_JSON", "{}"))
+              if isinstance(old_data.get("changelog"), list):
+                  existing_changelog = old_data["changelog"]
+          except Exception:
+              existing_changelog = []
 
           entry = {
               "versionCode": code,
@@ -449,35 +435,78 @@ jobs:
           merged.sort(key=lambda item: int(item.get("versionCode", 0)), reverse=True)
           merged = merged[:MAX_CHANGELOG_ENTRIES]
 
+          expected_url = f"https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v{ver}/simple-browser-{ver}-generic.apk"
           data = {
               "channels": [{
                   "name": "release",
                   "latestVersionCode": code,
                   "latestVersionName": name,
                   "minAPI": 24,
-                  "url": f"https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/v{ver}/simple-browser-{ver}-generic.apk",
+                  "url": expected_url,
                   "sha256": apk_sha256,
               }],
               "changelog": merged,
           }
-          with open(latest_path, "w", encoding="utf-8") as f:
+
+          # Sanity-check auto-update contract before publishing.
+          ch = data["channels"][0]
+          assert ch["name"] == "release" and "urls" not in ch and ch["url"] == expected_url
+          assert re.fullmatch(r"[0-9a-f]{64}", ch["sha256"])
+
+          out_path = pathlib.Path(os.environ["OUT_DIR"]) / "latest_version.json"
+          with open(out_path, "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2, ensure_ascii=False)
               f.write("\n")
+          print(f"Generated {out_path} for v{ver} (code={code}, sha256={apk_sha256[:12]}...).")
           EOF
-          git add latest_version.json
-          if git diff --cached --quiet; then
-            echo "latest_version.json already up to date."
-            exit 0
-          fi
-          git -c user.name="Simple Software" -c user.email="dev@simplesoftware.br" commit -q -m "Update latest_version.json for v${INPUT_VERSION}"
-          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
-          for attempt in 1 2 3; do
-            if git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push -q origin HEAD:master; then
-              echo "Pushed latest_version.json for v${INPUT_VERSION}."
-              exit 0
-            fi
-            echo "Push attempt ${attempt} failed; rebasing onto origin/master and retrying..."
-            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" pull --rebase origin master
-          done
-          echo "::error::Failed to push latest_version.json after 3 attempts."
-          exit 1
+
+      - name: Create release
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          tag_name: v${{ inputs.version }}
+          target_commitish: ${{ needs.validate-and-build.outputs.commit_sha }}
+          name: v${{ inputs.version }}
+          body_path: ${{ runner.temp }}/release-notes/RELEASE_NOTES.md
+          prerelease: ${{ inputs.prerelease == 'pre-release' }}
+          fail_on_unmatched_files: true
+          files: |
+            ${{ runner.temp }}/signed/simple-browser-${{ inputs.version }}-generic.apk
+            ${{ runner.temp }}/signed/simple-browser-${{ inputs.version }}-generic.apk.sha256
+
+      - name: Attach latest_version.json to release
+        if: inputs.prerelease == 'release'
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload "v${INPUT_VERSION}" "${RUNNER_TEMP}/release-meta/latest_version.json" --clobber
+
+      - name: Upload latest_version.json artifact
+        if: inputs.prerelease == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latest-version-json
+          path: ${{ runner.temp }}/release-meta/latest_version.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summarize next step for protected master
+        if: inputs.prerelease == 'release'
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cat <<EOF >> "${GITHUB_STEP_SUMMARY}"
+          ### Sync \`latest_version.json\` to \`master\`
+
+          \`latest_version.json\` was generated from the signed APK checksum and attached to release \`v${INPUT_VERSION}\` (and uploaded as the \`latest-version-json\` artifact).
+
+          Because \`master\` is protected by \`protect-master\`, sync it via PR by running:
+
+          \`\`\`bash
+          ./scripts/release.sh sync-latest ${INPUT_VERSION}
+          \`\`\`
+          EOF

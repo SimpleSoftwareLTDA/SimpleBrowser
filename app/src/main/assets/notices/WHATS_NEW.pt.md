@@ -1,5 +1,12 @@
 # Novidades
 
+## 1.2.8 (2027-01-02)
+
+- Grande atualização de segurança na sincronização, WebView, downloads, player de vídeo, bloqueador de anúncios, backups e atualizações do app (com verificação obrigatória de checksum e assinatura).
+- **Sincronização entre celular e TV atualizada para v2:** TV e celular precisam estar na versão 1.2.8 para parear e sincronizar, e links de pareamento agora pedem confirmação no celular antes de conectar.
+- Mais privacidade: avisos de localização e login HTTP agora mostram claramente qual site está pedindo acesso, downloads anônimos não gravam URLs no MediaStore e backups excluem cookies, histórico e abas abertas.
+- Corrigida a perda de foco em campos de texto (como no Instagram) ao abrir o teclado na TV, além de uma dica rápida para digitar pelo celular.
+
 ## 1.2.7 (2027-01-01)
 
 - Mais segurança: links externos só abrem endereços web, o player integrado só envia cookies ao site de origem e os avisos de certificado exigem confirmação direta.

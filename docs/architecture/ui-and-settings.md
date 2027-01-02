@@ -487,9 +487,12 @@ See [AGENTS.md](../../AGENTS.md) for the rules.
 - `BUILT_IN_AUTO_UPDATE` (a BuildConfig field) is true only for `generic`. `google` and `foss` have it
   false (`google`: auto-update violates Google Play policies). `foss` adds the `.foss` applicationId
   suffix.
-- The auto-updater reads `latest_version.json` from `master` on GitHub. The published file has a single
-  `release` channel; the update channel setting (`Config.updateChannel`) picks from the channels the file
-  lists.
+- The auto-updater reads `latest_version.json` from `master` on GitHub. On stable releases,
+  `.github/workflows/release.yml` generates `latest_version.json` from the signed APK checksum and
+  attaches it to the GitHub Release (and workflow artifacts); `scripts/release.sh sync-latest <version>`
+  opens a PR to publish it on protected `master` (see [`docs/releasing.md`](../releasing.md)). The
+  published file has a single `release` channel; the update channel setting (`Config.updateChannel`)
+  picks from the channels the file lists.
 - `UpdateChecker` compares `latestVersionCode` with `BuildConfig.VERSION_CODE`, reads optional
   `changes_i18n` translations alongside default English `changes`, and validates the channel's `url`
   (`https://github.com/SimpleSoftwareLTDA/SimpleBrowser/releases/download/...`, no userinfo or traversal).

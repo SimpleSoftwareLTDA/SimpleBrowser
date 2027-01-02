@@ -1,5 +1,12 @@
 # What's new
 
+## 1.2.8 (2027-01-02)
+
+- Major security update across device sync, WebView, downloads, video player, ad blocker, backups, and app updates (with mandatory checksum and signature verification).
+- **Phone and TV sync updated to v2:** both your TV and phone must be on 1.2.8 to pair and sync, and pairing links now ask for confirmation on your phone before connecting.
+- Stricter privacy protections: location and HTTP login prompts now clearly show which site is asking, incognito downloads keep page URLs out of MediaStore, and backups exclude cookies, history, and open tabs.
+- Fixed text fields losing focus on sites like Instagram when the TV keyboard opens, and added a quick hint for typing from your phone.
+
 ## 1.2.7 (2027-01-01)
 
 - Stronger security: external links only open web addresses, the built-in video player only sends site cookies to the host they belong to, and certificate warnings require direct confirmation.
